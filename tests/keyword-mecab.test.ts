@@ -14,8 +14,11 @@ describe('mecab cmd', () => {
   });
 
   it('rejects after the timeout even when a wrapper leaves stdio open', async () => {
+    const startedAt = Date.now();
+
     await expect(
       cmd('/bin/sh', ['-c', 'sleep 1 & wait'], 'input\n', 50)
     ).rejects.toThrow('mecab timed out after 50ms');
+    expect(Date.now() - startedAt).toBeLessThan(500);
   });
 });
