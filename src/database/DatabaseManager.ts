@@ -155,7 +155,8 @@ export default class DatabaseManager {
     try {
       // 不可逆な変換を行う前に、ディスク上の移行前ファイルを退避する。
       // autosave が走ると移行後の内容で上書きされるため、このタイミングでしか
-      // 移行前の状態を残せない。
+      // 移行前の状態を残せない。バックアップに失敗した場合は移行自体を
+      // 行わず起動を続ける(旧スキーマのままでも読み取りは可能なため)。
       const fromVersion = meta.schemaVersion ?? 1;
       if (
         fromVersion < CURRENT_SCHEMA_VERSION &&
@@ -163,8 +164,17 @@ export default class DatabaseManager {
         fs.existsSync(this.filePath)
       ) {
         const backupPath = `${this.filePath}.v${fromVersion}.bak`;
-        fs.copyFileSync(this.filePath, backupPath);
-        this.log(chalk.blue(`Backed up the memory to ${backupPath}`));
+        try {
+          fs.copyFileSync(this.filePath, backupPath);
+          this.log(chalk.blue(`Backed up the memory to ${backupPath}`));
+        } catch (backupErr) {
+          this.log(
+            chalk.red(
+              `Failed to back up the memory to ${backupPath}; skipping migration: ${String(backupErr)}`
+            )
+          );
+          return;
+        }
       }
 
       const applied = migrate({
