@@ -988,6 +988,7 @@ export default class extends Module<EarthquakeWarningData> {
       );
       if (!replyId) {
         this.processedJmaXmlIds.delete(entry.id);
+        this.pendingJmaXmlEntries.delete(entry.id);
         this.pendingJmaXmlEntries.set(entry.id, {
           entry,
           lastAttempt: Date.now(),
