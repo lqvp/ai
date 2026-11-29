@@ -173,7 +173,7 @@ describe('reversi matchReversi', () => {
     ]);
   });
 
-  it('does not change strength after the game has already started', () => {
+  it('applies pending settai strength even after the game has started', () => {
     const game = createGame();
     const fake = fakeChildProcess();
     forkMock.mockReturnValue(fake.child);
@@ -184,10 +184,15 @@ describe('reversi matchReversi', () => {
     friend.doc.reversiStrength = 0;
     instance.onReversiGameStart(game);
 
-    expect(fake.sendMock).not.toHaveBeenCalledWith({
+    expect(fake.sendMock).toHaveBeenCalledWith({
       type: 'setStrength',
       body: { value: 0 },
     });
+    expect(fake.sendMock.mock.calls.map(([message]) => message.type)).toEqual([
+      '_init_',
+      'started',
+      'setStrength',
+    ]);
     expect(friend.doc.reversiStrength).toBeNull();
   });
 
