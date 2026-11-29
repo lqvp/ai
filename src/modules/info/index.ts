@@ -170,7 +170,7 @@ export default class InfoModule extends Module {
     reply += `\n💾 **データベース**\n`;
     reply += `- コレクション数: ${dbStats.collections.toLocaleString()}\n`;
     reply += `- ドキュメント数: ${dbStats.documents.toLocaleString()}\n`;
-    reply += `- データサイズ: ${formatMemoryUsage(dbStats.size)} (概算)\n`;
+    reply += `- データサイズ: ${formatMemoryUsage(dbStats.size)} (最終保存時点)\n`;
 
     reply += `\n📦 **ロード済みモジュール (${loadedModules.length})**\n`;
     reply += loadedModules.map((module) => `- ${module.name}`).join('\n');

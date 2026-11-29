@@ -15,9 +15,18 @@ import type { ReversiFormItem, ReversiGame } from './types.js';
 const _filename = fileURLToPath(import.meta.url);
 const _dirname = dirname(_filename);
 
+function isReversiGame(value: unknown): value is ReversiGame {
+  return (
+    typeof value === 'object' &&
+    value != null &&
+    typeof (value as { id?: unknown }).id === 'string'
+  );
+}
+
 export default class extends Module {
   /** 対局ごとに fork したバックエンド。停止時に確実に kill する。 */
   private backends = new Set<childProcess.ChildProcess>();
+  private activeGames = new Map<string, childProcess.ChildProcess>();
   public readonly name = 'reversi';
 
   /**
@@ -45,9 +54,7 @@ export default class extends Module {
       const mainStream = this.ai.connection.useSharedConnection('main');
       mainStream.on('pageEvent', (msg: { event: string; user: User }) => {
         if (msg.event === 'inviteReversi') {
-          this.ai.api('games/reversi/match', {
-            userId: msg.user.id,
-          });
+          this.matchReversi(msg.user.id);
         }
       });
     }
@@ -67,9 +74,7 @@ export default class extends Module {
           msg.friend.updateReversiStrength(0);
         }
 
-        this.ai.api('reversi/match', {
-          userId: msg.userId,
-        });
+        this.matchReversi(msg.userId);
       } else {
         msg.reply(serifs.reversi.decline);
       }
@@ -78,6 +83,18 @@ export default class extends Module {
     } else {
       return false;
     }
+  }
+
+  private matchReversi(userId: string): void {
+    this.ai
+      .api<unknown>('reversi/match', { userId })
+      .then((game) => {
+        // 新規招待は HTTP 204 の空文字列、再招待は既存対局を返す
+        if (isReversiGame(game)) this.onReversiGameStart(game);
+      })
+      .catch((err) => {
+        this.log(`Failed to match reversi: ${String(err)}`);
+      });
   }
 
   @bindThis
@@ -104,6 +121,21 @@ export default class extends Module {
     )!;
     if (friend != null) {
       strength = friend.doc.reversiStrength ?? 4;
+    }
+
+    const activeBackend = this.activeGames.get(game.id);
+    if (activeBackend) {
+      if (friend?.doc.reversiStrength != null) {
+        friend.updateReversiStrength(null);
+        activeBackend.send({
+          type: 'setStrength',
+          body: { value: strength },
+        });
+      }
+      return;
+    }
+
+    if (friend != null) {
       friend.updateReversiStrength(null);
     }
 
@@ -155,7 +187,11 @@ export default class extends Module {
     //#region バックエンドプロセス開始
     const ai = childProcess.fork(_dirname + '/back.js');
     this.backends.add(ai);
-    ai.once('exit', () => this.backends.delete(ai));
+    this.activeGames.set(game.id, ai);
+    ai.once('exit', () => {
+      this.backends.delete(ai);
+      this.activeGames.delete(game.id);
+    });
 
     // バックエンドプロセスに情報を渡す
     ai.send({

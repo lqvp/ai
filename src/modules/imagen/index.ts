@@ -87,14 +87,12 @@ export default class extends Module {
 
     try {
       const files = await fetchNoteFiles(this.ai.api, msg.id, {
-        normalizeImageType: true,
         log: (m) => this.log(m),
       });
 
       let quotedFiles: typeof files = [];
       if (msg.quoteId) {
         quotedFiles = await fetchNoteFiles(this.ai.api, msg.quoteId, {
-          normalizeImageType: true,
           log: (m) => this.log(m),
         });
         this.log(`Found ${quotedFiles.length} quoted files`);

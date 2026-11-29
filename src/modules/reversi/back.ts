@@ -119,6 +119,11 @@ class Session {
       case 'log':
         this.onLog(msg.body);
         break;
+      case 'setStrength': {
+        const item = this.form.find((i) => i.id === 'strength');
+        if (item) item.value = msg.body.value;
+        break;
+      }
     }
   };
 

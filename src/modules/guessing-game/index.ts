@@ -54,13 +54,16 @@ export default class extends Module {
       endedAt: null,
     });
 
-    msg.reply(serifs.guessingGame.started).then((reply) => {
-      this.subscribeReply(
-        msg.userId,
-        msg.isChat,
-        msg.isChat ? msg.userId : reply.id
-      );
-    });
+    msg
+      .reply(serifs.guessingGame.started)
+      .then((reply) => {
+        this.subscribeReply(
+          msg.userId,
+          msg.isChat,
+          msg.isChat ? msg.userId : reply.id
+        );
+      })
+      .catch(() => undefined);
 
     return true;
   }
@@ -92,9 +95,12 @@ export default class extends Module {
     const guess = msg.extractedText.match(/[0-9]+/);
 
     if (guess == null) {
-      msg.reply(serifs.guessingGame.nan).then((reply) => {
-        this.subscribeReply(msg.userId, msg.isChat, reply.id);
-      });
+      msg
+        .reply(serifs.guessingGame.nan)
+        .then((reply) => {
+          this.subscribeReply(msg.userId, msg.isChat, reply.id);
+        })
+        .catch(() => undefined);
       return;
     }
 
@@ -129,10 +135,13 @@ export default class extends Module {
 
     this.guesses.update(exist);
 
-    msg.reply(text).then((reply) => {
-      if (!end) {
-        this.subscribeReply(msg.userId, msg.isChat, reply.id);
-      }
-    });
+    msg
+      .reply(text)
+      .then((reply) => {
+        if (!end) {
+          this.subscribeReply(msg.userId, msg.isChat, reply.id);
+        }
+      })
+      .catch(() => undefined);
   }
 }

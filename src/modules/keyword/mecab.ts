@@ -41,33 +41,53 @@ export async function mecab(
 export async function cmd(
   command: string,
   args: string[],
-  stdin: string
+  stdin: string,
+  timeoutMs = 10_000
 ): Promise<string[]> {
   const child = spawn(command, args);
-
-  // spawn 失敗 (コマンドが存在しない等) で Promise が滞留しないよう
-  // 'error' イベントでも解決させる
-  const childFailed = new Promise<never>((_, reject) => {
-    child.on('error', reject);
+  let timeout!: NodeJS.Timeout;
+  const timedOut = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => {
+      child.kill('SIGKILL');
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      reject(new Error(`mecab timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    timeout.unref();
   });
 
-  const stdoutPromise = streamText(child.stdout);
-  const stderrPromise = streamText(child.stderr);
+  try {
+    // spawn 失敗 (コマンドが存在しない等) や stdin の EPIPE で
+    // Promise が滞留しないよう 'error' イベントでも解決させる
+    const childFailed = new Promise<never>((_, reject) => {
+      child.on('error', reject);
+      child.stdin.on('error', reject);
+    });
 
-  child.stdin.write(stdin);
-  child.stdin.end();
+    const stdoutPromise = streamText(child.stdout);
+    const stderrPromise = streamText(child.stderr);
+    stdoutPromise.catch(() => undefined);
+    stderrPromise.catch(() => undefined);
 
-  const [exitCode] = (await Promise.race([
-    once(child, 'close'),
-    childFailed,
-  ])) as [number | null];
-  const [stdout, stderr] = await Promise.all([stdoutPromise, stderrPromise]);
+    child.stdin.write(stdin);
+    child.stdin.end();
 
-  if (exitCode !== 0) {
-    throw new Error(
-      `mecab exited with code ${exitCode ?? 'unknown'}: ${stderr.trim()}`
-    );
+    const [exitCode] = (await Promise.race([
+      once(child, 'close'),
+      childFailed,
+      timedOut,
+    ])) as [number | null];
+    const [stdout, stderr] = await Promise.all([stdoutPromise, stderrPromise]);
+
+    if (exitCode !== 0) {
+      throw new Error(
+        `mecab exited with code ${exitCode ?? 'unknown'}: ${stderr.trim()}`
+      );
+    }
+
+    return stdout.split(EOL);
+  } finally {
+    clearTimeout(timeout);
   }
-
-  return stdout.split(EOL);
 }

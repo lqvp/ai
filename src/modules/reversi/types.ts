@@ -37,4 +37,5 @@ export type BackendMessage =
     }
   | { type: 'started'; body: { game: ReversiGame } }
   | { type: 'ended'; body: { game: ReversiGame; winnerId?: string } }
-  | { type: 'log'; body: { id?: string; operation: string; pos: number } };
+  | { type: 'log'; body: { id?: string; operation: string; pos: number } }
+  | { type: 'setStrength'; body: { value: number } };

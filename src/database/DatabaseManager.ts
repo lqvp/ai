@@ -222,19 +222,54 @@ export default class DatabaseManager {
 
   /**
    * データベースを保存して閉じる。
+   * LokiJS は保存開始時に dirty flag を消すため、close だけでは
+   * 実行中の autosave を待てない。先に autosave を止めて保存完了を待つ。
    */
   @bindThis
-  public close(): void {
-    try {
-      this.db.saveDatabase();
-    } catch (err) {
-      this.log(chalk.red(`Failed to save the memory: ${String(err)}`));
+  public async close(): Promise<void> {
+    this.db.autosaveDisable();
+
+    const internal = this.db as loki & { throttledSavePending?: boolean };
+    while (internal.throttledSavePending) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
 
-    try {
-      this.db.close();
-    } catch (err) {
-      this.log(chalk.red(`Failed to close the memory: ${String(err)}`));
+    if (this.db.autosaveDirty()) {
+      const saveError = await new Promise<unknown>((resolve) => {
+        let settled = false;
+        const finish = (err?: unknown) => {
+          if (settled) return;
+          settled = true;
+          resolve(err);
+        };
+
+        try {
+          this.db.saveDatabase(finish);
+        } catch (err) {
+          finish(err);
+        }
+      });
+      if (saveError) {
+        this.log(chalk.red(`Failed to save the memory: ${String(saveError)}`));
+      }
     }
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = (err?: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (err) {
+          this.log(chalk.red(`Failed to close the memory: ${String(err)}`));
+        }
+        resolve();
+      };
+
+      try {
+        this.db.close(finish);
+      } catch (err) {
+        finish(err);
+      }
+    });
   }
 }

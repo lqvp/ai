@@ -1,5 +1,6 @@
 // AI CORE
 
+import * as fs from 'node:fs';
 import chalk from 'chalk';
 import loki from 'lokijs';
 import type * as Misskey from 'misskey-js';
@@ -106,7 +107,12 @@ export default class 藍 {
 
     for (const collection of collections) {
       totalDocuments += collection.count();
-      totalSize += JSON.stringify(collection.data).length;
+    }
+
+    try {
+      totalSize = fs.statSync(this.dbManager.db.filename).size;
+    } catch {
+      totalSize = 0;
     }
 
     return {
@@ -664,7 +670,7 @@ export default class 藍 {
       this.log(`Failed to close stream: ${String(err)}`);
     }
 
-    this.dbManager.close();
+    await this.dbManager.close();
     this.log(chalk.green('AiOS stopped'));
   }
 }
