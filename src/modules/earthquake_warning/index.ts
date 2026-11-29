@@ -109,6 +109,7 @@ export default class extends Module<EarthquakeWarningData> {
   private lastWolfxTsunamiHeartbeat = 0;
   private lastWolfxSpecialEqHeartbeat = 0;
   private wolfxTsunamiStartedAt = 0;
+  private wolfxTsunamiTrustedUntil = 0;
   private activeEvents: Map<string, EarthquakeEvent> = new Map();
   private pendingEventProcessing = new Map<string, Promise<void>>();
   private lastEarthquakeData: Map<string, WolfxEarthquakeData> = new Map();
@@ -535,6 +536,16 @@ export default class extends Module<EarthquakeWarningData> {
       return;
     }
 
+    if (data.trusted && data.validUntil) {
+      const trustedUntil = Date.parse(data.validUntil);
+      if (Number.isFinite(trustedUntil)) {
+        this.wolfxTsunamiTrustedUntil = Math.max(
+          this.wolfxTsunamiTrustedUntil,
+          trustedUntil
+        );
+      }
+    }
+
     const key = wolfxTsunamiEventKey(data);
     const signature = wolfxTsunamiSignature(data);
     const existing = this.wolfxTsunamiEvents.get(key);
@@ -589,10 +600,13 @@ export default class extends Module<EarthquakeWarningData> {
       }).json<WolfxSpecialEqData>();
       for (const report of payload.reports ?? []) {
         if (!report.product) continue;
+        const existing = this.wolfxSpecialEqEvents.get(report.product);
         this.wolfxSpecialEqEvents.set(report.product, {
           product: report.product,
           signature: wolfxSpecialEqReportSignature(report),
-          lastUpdate: Date.now(),
+          initialPostId: existing?.initialPostId,
+          latestPostId: existing?.latestPostId,
+          lastUpdate: existing?.lastUpdate ?? Date.now(),
         });
       }
       this.hasWolfxSpecialEqBaseline = true;
@@ -697,7 +711,8 @@ export default class extends Module<EarthquakeWarningData> {
       config.earthquakeWarning?.heartbeatTimeoutMs ?? 120_000;
     const wolfxAlive =
       this.wolfxTsunami?.isOpen() &&
-      now - this.lastWolfxTsunamiHeartbeat <= heartbeatTimeoutMs;
+      now - this.lastWolfxTsunamiHeartbeat <= heartbeatTimeoutMs &&
+      now < this.wolfxTsunamiTrustedUntil;
     return !wolfxAlive;
   }
 
@@ -814,6 +829,13 @@ export default class extends Module<EarthquakeWarningData> {
   private async handleP2PQuakeEarthquakeData(data: unknown): Promise<void> {
     if (!validateP2PQuakeEarthquakeData(data)) {
       this.log('無効な確定地震データを受信しました。処理をスキップします。');
+      return;
+    }
+
+    if (!(config.earthquakeWarning?.earthquakeInfoEnabled ?? true)) return;
+    if (data.issue.type !== 'DetailScale') {
+      this.processedEarthquakeIds.set(data.id, Date.now());
+      this.persistState();
       return;
     }
 
@@ -942,6 +964,8 @@ export default class extends Module<EarthquakeWarningData> {
       }
       const infoEvent = this.earthquakeInfoEvents.get(eventId);
       if (infoEvent?.initialPostId) return infoEvent.initialPostId;
+      const detailPostId = this.detailedEarthquakePosts.get(`event:${eventId}`);
+      if (detailPostId) return detailPostId;
     }
     if (originTime && hypocenterName) {
       const key = earthquakeMinuteLocationKey(originTime, hypocenterName);
@@ -1049,6 +1073,12 @@ export default class extends Module<EarthquakeWarningData> {
       entry.location
     );
     if (this.detailedEarthquakeKeys.has(detailKey)) {
+      const detailPostId = this.detailedEarthquakePosts.get(detailKey);
+      if (detailPostId)
+        this.detailedEarthquakePosts.set(
+          `event:${entry.EventID}`,
+          detailPostId
+        );
       this.earthquakeInfoEvents.set(entry.EventID, {
         eventId: entry.EventID,
         signature,
@@ -1094,6 +1124,11 @@ export default class extends Module<EarthquakeWarningData> {
         initialPostId: threadPostId ?? post.id,
         lastUpdate: Date.now(),
       });
+      this.detailedEarthquakeKeys.set(detailKey, Date.now());
+      this.detailedEarthquakePosts.set(
+        `event:${entry.EventID}`,
+        threadPostId ?? post.id
+      );
       this.persistState();
       this.log(`地震情報を送信しました: ${entry.location} 震度${entry.shindo}`);
     } catch (error) {
@@ -1398,6 +1433,16 @@ export default class extends Module<EarthquakeWarningData> {
       }
     }
 
+    for (const key of [...this.detailedEarthquakePosts.keys()]) {
+      if (
+        key.startsWith('event:') &&
+        !this.earthquakeInfoEvents.has(key.slice(6))
+      ) {
+        this.detailedEarthquakePosts.delete(key);
+        changed = true;
+      }
+    }
+
     for (const [id, processedAt] of this.processedEarthquakeIds) {
       if (now - processedAt > EARTHQUAKE_INFO_TTL_MS) {
         this.processedEarthquakeIds.delete(id);
@@ -1408,6 +1453,7 @@ export default class extends Module<EarthquakeWarningData> {
     for (const [key, processedAt] of this.detailedEarthquakeKeys) {
       if (now - processedAt > EARTHQUAKE_INFO_TTL_MS) {
         this.detailedEarthquakeKeys.delete(key);
+        this.detailedEarthquakePosts.delete(key);
         changed = true;
       }
     }

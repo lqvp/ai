@@ -185,6 +185,7 @@ export function jmaXmlReportSignature(report: JmaXmlReport): string {
 
 export function isJmaXmlSupplementalReport(report: JmaXmlReport): boolean {
   return Boolean(
+    ['VXSE61', 'VXSE62'].includes(report.product) ||
     report.maxLongPeriod ||
     report.longPeriodAreas.length > 0 ||
     report.infoType === '訂正' ||

@@ -367,6 +367,23 @@ describe('earthquake_warning module state machine', () => {
     expect(posts[1].text).toContain('解除');
   });
 
+  it('ignores P2P scale-only reports that lack hypocenter details', async () => {
+    const { harness, posts } = createHarness();
+    const scaleOnly = p2pEarthquake();
+    scaleOnly.issue.type = 'ScalePrompt';
+    scaleOnly.earthquake.hypocenter = {
+      name: '',
+      depth: -1,
+      latitude: -200,
+      longitude: -200,
+      magnitude: -1,
+    };
+
+    await harness.handleP2PQuakeEarthquakeData(scaleOnly);
+
+    expect(posts).toHaveLength(0);
+  });
+
   it('uses P2P tsunami fallback only after Wolfx startup grace expires', () => {
     const { harness } = createHarness();
     const mutable = harness as unknown as Record<string, unknown>;
@@ -379,7 +396,9 @@ describe('earthquake_warning module state machine', () => {
 
     mutable.wolfxTsunami = { isOpen: () => true };
     mutable.lastWolfxTsunamiHeartbeat = now + 11_000;
+    mutable.wolfxTsunamiTrustedUntil = now + 30_000;
     expect(harness.shouldUseP2PTsunamiFallback(now + 20_000)).toBe(false);
+    expect(harness.shouldUseP2PTsunamiFallback(now + 31_000)).toBe(true);
   });
 
   it('baselines Wolfx special earthquake reports and posts only changes', async () => {
