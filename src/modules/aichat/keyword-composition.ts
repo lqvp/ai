@@ -66,8 +66,10 @@ export async function maybePostKeywordComposition(
   const now = Date.now();
   const sinceMs = deps.getLastCompositionAt() ?? now - 24 * 60 * 60 * 1000;
   const keywords = deps.getKeywordsSince(sinceMs);
+  // watermarkは評価ごとに必ず進める。生成失敗時の再挑戦はしないが、
+  // 集計遅延や初回実行で単語が永久に抜けることもない
+  deps.setLastCompositionAt(now);
   if (keywords.length === 0) {
-    deps.setLastCompositionAt(now);
     log('覚えた単語がないため、単語作文ノートは投稿しません');
     return;
   }
@@ -107,9 +109,18 @@ export async function maybePostKeywordComposition(
       log('単語作文ノートの生成結果が不正なため投稿をスキップします。');
       return;
     }
-    const unused = keywords.filter((k) => !normalizedText.includes(k));
+    // 部分一致の誤判定を避けるため、長い単語から順に使われた箇所を消し込む
+    // (「京都」と「東京都」のように包含関係がある単語対策)
+    let remaining = normalizedText;
+    const unused: string[] = [];
+    for (const k of [...keywords].sort((a, b) => b.length - a.length)) {
+      if (remaining.includes(k)) {
+        remaining = remaining.replace(k, '');
+      } else {
+        unused.push(k);
+      }
+    }
     if (unused.length > 0) {
-      // watermarkを進めないので翌日の作文で再挑戦する
       log(
         `生成結果に使われていない単語があるため投稿をスキップします: ${unused.join(', ')}`
       );
@@ -117,7 +128,6 @@ export async function maybePostKeywordComposition(
     }
 
     await deps.post({ text: normalizedText });
-    deps.setLastCompositionAt(now);
   } catch (error: unknown) {
     log(
       `単語作文ノート処理中に例外が発生したため投稿をスキップします: ${String(error)}`
