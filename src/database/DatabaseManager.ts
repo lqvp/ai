@@ -222,11 +222,38 @@ export default class DatabaseManager {
 
   /**
    * データベースを保存して閉じる。
-   * LokiJS の close は dirty な場合に非同期保存へコールバックを引き継ぐため、
-   * ここで完了を待たないとプロセス終了と競合する。
+   * LokiJS は保存開始時に dirty flag を消すため、close だけでは
+   * 実行中の autosave を待てない。先に autosave を止めて保存完了を待つ。
    */
   @bindThis
   public async close(): Promise<void> {
+    this.db.autosaveDisable();
+
+    const internal = this.db as loki & { throttledSavePending?: boolean };
+    while (internal.throttledSavePending) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    if (this.db.autosaveDirty()) {
+      const saveError = await new Promise<unknown>((resolve) => {
+        let settled = false;
+        const finish = (err?: unknown) => {
+          if (settled) return;
+          settled = true;
+          resolve(err);
+        };
+
+        try {
+          this.db.saveDatabase(finish);
+        } catch (err) {
+          finish(err);
+        }
+      });
+      if (saveError) {
+        this.log(chalk.red(`Failed to save the memory: ${String(saveError)}`));
+      }
+    }
+
     await new Promise<void>((resolve) => {
       let settled = false;
       const finish = (err?: unknown) => {
