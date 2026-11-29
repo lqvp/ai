@@ -335,6 +335,22 @@ describe('earthquake_warning module state machine', () => {
     expect(posts[1].replyId).toBe('note-1');
   });
 
+  it('restores detailed post links across restart before earthquake updates', async () => {
+    const first = createHarness();
+    await first.harness.handleP2PQuakeEarthquakeData(p2pEarthquake());
+
+    const second = createHarness(first.doc.data);
+    await second.harness.processEarthquakeInfoData({
+      No1: earthquakeInfoEntry(),
+    });
+    await second.harness.processEarthquakeInfoData({
+      No1: earthquakeInfoEntry({ magnitude: '5.1' }),
+    });
+
+    expect(second.posts).toHaveLength(1);
+    expect(second.posts[0].replyId).toBe('note-1');
+  });
+
   it('posts trusted Wolfx tsunami information to the matching EEW thread once', async () => {
     const { harness, posts } = createHarness();
 
