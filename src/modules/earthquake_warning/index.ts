@@ -1072,7 +1072,11 @@ export default class extends Module<EarthquakeWarningData> {
       entry.time_full || entry.time,
       entry.location
     );
-    if (this.detailedEarthquakeKeys.has(detailKey)) {
+    if (
+      this.detailedEarthquakeKeys.has(detailKey) &&
+      !existing?.initialPostId &&
+      !existing?.suppressedByDetail
+    ) {
       const detailPostId = this.detailedEarthquakePosts.get(detailKey);
       if (detailPostId)
         this.detailedEarthquakePosts.set(
@@ -1084,6 +1088,7 @@ export default class extends Module<EarthquakeWarningData> {
         signature,
         initialPostId: existing?.initialPostId,
         lastUpdate: Date.now(),
+        suppressedByDetail: true,
       });
       this.persistState();
       return;
