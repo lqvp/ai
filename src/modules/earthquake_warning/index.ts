@@ -1008,8 +1008,12 @@ export default class extends Module<EarthquakeWarningData> {
       this.log(`気象庁XML補足情報を送信しました: ${report.title}`);
     } catch (error) {
       this.processedJmaXmlIds.delete(entry.id);
-      this.pendingJmaXmlEntries.delete(entry.id);
-      this.failedJmaXmlIds.set(entry.id, Date.now());
+      const pending = this.pendingJmaXmlEntries.get(entry.id);
+      if (pending) {
+        pending.lastAttempt = Date.now();
+      } else {
+        this.failedJmaXmlIds.set(entry.id, Date.now());
+      }
       this.persistState();
       this.log(`気象庁XML処理エラー: ${error}`);
     }
