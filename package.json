@@ -64,10 +64,5 @@
     ],
     "delay": "1500",
     "ext": "js"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "@biomejs/biome"
-    ]
   }
 }
