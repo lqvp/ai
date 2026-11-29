@@ -192,13 +192,14 @@ groundingWithGoogleSearch = true  # Google検索による情報補強
 enabled = true
 minIntensityThreshold = 3 # 震度
 minMagnitudeForWeak = 4.0 # 震源の規模（旧設定名 minMagunitudeForWeak も互換のため読み込む）
-earthquakeInfoEnabled = true # Wolfx jma_eqlist による確定済み地震情報も投稿する
+earthquakeInfoEnabled = true # 確定済み地震情報（P2P詳細/Wolfx summary）も投稿する
 websocketReconnectMaxAttempts = 10
 websocketReconnectDelay = 5000
 maxReconnectDelay = 300000
 heartbeatTimeoutMs = 120000
 heartbeatIntervalMs = 60000
-p2pWebSocketUrl = "wss://api.p2pquake.net/v2/ws" # P2P地震情報WebSocket（津波情報を受信）
+wolfxWebSocketUrl = "wss://ws-api.wolfx.jp/jma_eew" # Wolfx緊急地震速報WebSocket
+p2pWebSocketUrl = "wss://api.p2pquake.net/v2/ws" # P2P地震情報WebSocket（確定地震情報・津波情報を受信）
 
 # 気圧監視設定（Open-Meteo / 気象庁MSM）
 [kiatsu]

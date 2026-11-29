@@ -115,9 +115,10 @@ describe('earthquake messages', () => {
 
   it('formats a first earthquake report', () => {
     const text = generateEarthquakeMessage(quake, true);
-    expect(text).toContain('千葉県北西部付近で震度4');
-    expect(text).toContain('マグニチュードは5.2');
-    expect(text).toContain('震源の深さは約60km');
+    expect(text).toContain('**震源地** 千葉県北西部付近');
+    expect(text).toContain('**最大予測震度** 震度4');
+    expect(text).toContain('**マグニチュード** 5.2');
+    expect(text).toContain('**震源の深さ** 約60km');
   });
 
   it('shows update deltas against previous report', () => {
@@ -185,8 +186,8 @@ describe('earthquake messages', () => {
     });
 
     expect(text).toContain('【地震情報】震源・震度情報');
-    expect(text).toContain('発生時刻: 2026/11/29 17:52:00 JST');
-    expect(text).toContain('最大震度: 5弱');
+    expect(text).toContain('**発生時刻** 2026/11/29 17:52:00 JST');
+    expect(text).toContain('**最大震度** 5弱');
     expect(text).toContain('熊本県天草・芦北地方');
     expect(text).toContain('情報源: 気象庁（Wolfx経由）');
   });

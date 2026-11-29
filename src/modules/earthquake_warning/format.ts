@@ -4,6 +4,7 @@
  */
 
 import type {
+  P2PQuakeEarthquakeData,
   P2PQuakeTsunamiData,
   TsunamiArea,
   WolfxEarthquakeData,
@@ -249,13 +250,13 @@ export function generateEarthquakeMessage(
   }
 
   const announcedTime = formatJSTDateTime(parseJSTDateTime(data.AnnouncedTime));
-  message += `${announcedTime}、地震速報を受信しました！\n`;
-  message += `${data.Hypocenter}付近で震度${convertIntensityDisplay(
+  message += `**${announcedTime}、地震速報を受信しました！**\n\n`;
+  message += `**震源地** ${data.Hypocenter}付近\n`;
+  message += `**最大予測震度** 震度${convertIntensityDisplay(
     data.MaxIntensity
-  )}の揺れが予想されます！\n`;
-  message += `マグニチュードは${formatEarthquakeMagnitude(
-    data
-  )}、震源の深さは${formatEarthquakeDepth(data)}です。\n`;
+  )}\n`;
+  message += `**マグニチュード** ${formatEarthquakeMagnitude(data)}\n`;
+  message += `**震源の深さ** ${formatEarthquakeDepth(data)}\n`;
 
   // 警報の場合は特別な表示
   if (data.isWarn) {
@@ -371,13 +372,13 @@ export function generateEarthquakeInfoMessage(
     parseJSTDateTime(entry.time_full || entry.time)
   );
   const lines = [
-    `【地震情報】${entry.Title}`,
+    `**【地震情報】${entry.Title}**`,
     '',
-    `発生時刻: ${eventTime}`,
-    `震源地: ${entry.location}`,
-    `最大震度: ${convertIntensityDisplay(entry.shindo)}`,
-    `マグニチュード: ${entry.magnitude}`,
-    `震源の深さ: ${entry.depth}`,
+    `**発生時刻** ${eventTime}`,
+    `**震源地** ${entry.location}`,
+    `**最大震度** ${convertIntensityDisplay(entry.shindo)}`,
+    `**マグニチュード** ${entry.magnitude}`,
+    `**震源の深さ** ${entry.depth}`,
   ];
 
   if (entry.info) {
@@ -385,5 +386,75 @@ export function generateEarthquakeInfoMessage(
   }
 
   lines.push('', '情報源: 気象庁（Wolfx経由）');
+  return lines.join('\n');
+}
+
+function tsunamiKindLabel(value?: string): string {
+  if (value === 'None') return '津波の心配なし';
+  if (value === 'Unknown') return '不明';
+  if (value === 'Checking') return '調査中';
+  if (value === 'NonEffective') return '若干の海面変動';
+  if (value === 'Watch') return '津波注意報';
+  if (value === 'Warning') return '津波警報';
+  return value || '不明';
+}
+
+/** P2Pの震度値（10倍整数）を表示用文字列に変換する。 */
+export function convertP2PScale(scale: number): string {
+  const names: Record<number, string> = {
+    10: '1',
+    20: '2',
+    30: '3',
+    40: '4',
+    45: '5弱',
+    50: '5強',
+    55: '6弱',
+    60: '6強',
+    70: '7',
+  };
+  return names[scale] ?? '不明';
+}
+
+export function generateP2PQuakeEarthquakeInfoMessage(
+  data: P2PQuakeEarthquakeData
+): string {
+  const earthquake = data.earthquake;
+  const hypocenter = earthquake.hypocenter;
+  const eventTime = formatJSTDateTime(parseJSTDateTime(earthquake.time));
+  const maxScale = convertP2PScale(earthquake.maxScale);
+  const lines = [
+    `**【地震情報】${data.issue.type === 'DetailScale' ? '震源・各地の震度' : '震源・震度情報'}**`,
+    '',
+    `**発生時刻** ${eventTime}`,
+    `**震源地** ${hypocenter.name}`,
+    `**最大震度** ${maxScale}`,
+    `**マグニチュード** ${hypocenter.magnitude}`,
+    `**震源の深さ** 約${hypocenter.depth}km`,
+    `**津波** ${tsunamiKindLabel(earthquake.domesticTsunami)}`,
+  ];
+
+  const points = [...(data.points ?? [])].sort((a, b) => b.scale - a.scale);
+  if (points.length > 0) {
+    lines.push('', '**主な観測点**');
+    for (const point of points.slice(0, 8)) {
+      lines.push(
+        `- ${point.pref} ${point.addr}: 震度${convertP2PScale(point.scale)}`
+      );
+    }
+    if (points.length > 8) {
+      lines.push(`- ほか${points.length - 8}地点`);
+    }
+  }
+
+  const comment = data.comments?.freeFormComment?.trim();
+  if (comment) {
+    lines.push('', comment);
+  }
+
+  if (data.issue.correct && data.issue.correct !== 'None') {
+    lines.push('', `訂正情報: ${data.issue.correct}`);
+  }
+
+  lines.push('', '情報源: 気象庁（P2P地震情報経由）');
   return lines.join('\n');
 }

@@ -86,6 +86,42 @@ export interface EarthquakeInfoEvent {
   lastUpdate: number;
 }
 
+export interface P2PQuakeEarthquakeData {
+  id: string;
+  code: number;
+  time: string;
+  issue: {
+    source?: string;
+    time: string;
+    type: string;
+    correct?: string;
+  };
+  earthquake: {
+    time: string;
+    maxScale: number;
+    domesticTsunami?: string;
+    foreignTsunami?: string;
+    hypocenter: {
+      name: string;
+      depth: number;
+      latitude: number;
+      longitude: number;
+      magnitude: number;
+    };
+  };
+  points?: P2PQuakeObservationPoint[];
+  comments?: {
+    freeFormComment?: string;
+  };
+}
+
+export interface P2PQuakeObservationPoint {
+  pref: string;
+  addr: string;
+  scale: number;
+  isArea?: boolean;
+}
+
 export interface P2PQuakeTsunamiData {
   id: string;
   code: number;
@@ -117,6 +153,7 @@ export interface TsunamiArea {
 export interface EarthquakeEvent {
   eventId: string;
   initialPostId: string;
+  latestPostId?: string;
   lastUpdate: number;
   reportCount: number;
   lastSerial: number;

@@ -4,6 +4,7 @@ import type { PostParam } from '../src/api/APIClient.js';
 import { initConfig, resolveConfig } from '../src/config/index.js';
 import EarthquakeModule from '../src/modules/earthquake_warning/index.js';
 import type {
+  P2PQuakeEarthquakeData,
   WolfxEarthquakeData,
   WolfxEarthquakeListData,
   WolfxEarthquakeListEntry,
@@ -18,6 +19,7 @@ type Harness = {
   loadPersistedState(): void;
   processEarthquakeData(data: WolfxEarthquakeData): Promise<void>;
   processEarthquakeInfoData(data: WolfxEarthquakeListData): Promise<void>;
+  handleP2PQuakeEarthquakeData(data: unknown): Promise<void>;
   cleanupState(): void;
 };
 
@@ -110,6 +112,39 @@ const earthquakeInfoEntry = (
   ...overrides,
 });
 
+const p2pEarthquake = (
+  overrides: Partial<P2PQuakeEarthquakeData> = {}
+): P2PQuakeEarthquakeData => ({
+  id: 'p2p-detail-1',
+  code: 551,
+  time: '2026/11/29 17:55:00.000',
+  issue: {
+    source: '気象庁',
+    time: '2026/11/29 17:55:00',
+    type: 'DetailScale',
+    correct: 'None',
+  },
+  earthquake: {
+    time: '2026/11/29 17:52:00',
+    maxScale: 40,
+    domesticTsunami: 'None',
+    foreignTsunami: 'Unknown',
+    hypocenter: {
+      name: '熊本県天草・芦北地方',
+      depth: 10,
+      latitude: 32.3,
+      longitude: 130.5,
+      magnitude: 5.0,
+    },
+  },
+  points: [
+    { pref: '熊本県', addr: '熊本中央区大江', scale: 40, isArea: false },
+    { pref: '熊本県', addr: '宇城市不知火町', scale: 30, isArea: false },
+  ],
+  comments: { freeFormComment: '' },
+  ...overrides,
+});
+
 describe('earthquake_warning module state machine', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -132,6 +167,10 @@ describe('earthquake_warning module state machine', () => {
     await harness.processEarthquakeData(earthquake({ Serial: 2 }));
     expect(posts).toHaveLength(2);
     expect(posts[1].replyId).toBe('note-1');
+
+    await harness.processEarthquakeData(earthquake({ Serial: 3 }));
+    expect(posts).toHaveLength(3);
+    expect(posts[2].replyId).toBe('note-2');
   });
 
   it('does not post updates after the final report', async () => {
@@ -206,6 +245,34 @@ describe('earthquake_warning module state machine', () => {
 
     expect(posts).toHaveLength(2);
     expect(posts[1].replyId).toBe('note-1');
+  });
+
+  it('posts detailed P2P earthquake information to the latest EEW reply', async () => {
+    const { harness, posts } = createHarness();
+
+    await harness.processEarthquakeData(earthquake({ Serial: 1 }));
+    await harness.processEarthquakeData(earthquake({ Serial: 2 }));
+    await harness.handleP2PQuakeEarthquakeData(p2pEarthquake());
+
+    expect(posts).toHaveLength(3);
+    expect(posts[2].replyId).toBe('note-2');
+    expect(posts[2].text).toContain('**主な観測点**');
+    expect(posts[2].text).toContain('熊本県 熊本中央区大江: 震度4');
+  });
+
+  it('deduplicates P2P detail ids and suppresses duplicate Wolfx summaries', async () => {
+    const { harness, posts } = createHarness();
+    const detail = p2pEarthquake();
+
+    await harness.handleP2PQuakeEarthquakeData(detail);
+    await harness.handleP2PQuakeEarthquakeData(detail);
+    expect(posts).toHaveLength(1);
+
+    await harness.processEarthquakeInfoData({ No1: earthquakeInfoEntry() });
+    await harness.processEarthquakeInfoData({
+      No1: earthquakeInfoEntry({ magnitude: '5.1' }),
+    });
+    expect(posts).toHaveLength(1);
   });
 
   it('cleans up stale active events', async () => {

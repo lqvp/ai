@@ -1,5 +1,10 @@
-import { convertIntensityToNumber, getEarthquakeMagnitude } from './format.js';
+import {
+  convertIntensityToNumber,
+  convertP2PScale,
+  getEarthquakeMagnitude,
+} from './format.js';
 import type {
+  P2PQuakeEarthquakeData,
   P2PQuakeTsunamiData,
   WolfxEarthquakeData,
   WolfxEarthquakeListEntry,
@@ -84,6 +89,74 @@ export function validateTsunamiData(
   }
 
   return true;
+}
+
+export function validateP2PQuakeEarthquakeData(
+  data: unknown
+): data is P2PQuakeEarthquakeData {
+  if (!data || typeof data !== 'object') return false;
+  const quake = data as Partial<P2PQuakeEarthquakeData>;
+
+  if (typeof quake.id !== 'string' || quake.code !== 551) return false;
+  if (!quake.issue || typeof quake.issue !== 'object') return false;
+  if (
+    typeof quake.issue.time !== 'string' ||
+    typeof quake.issue.type !== 'string'
+  ) {
+    return false;
+  }
+  if (!quake.earthquake || typeof quake.earthquake !== 'object') return false;
+  if (
+    typeof quake.earthquake.time !== 'string' ||
+    typeof quake.earthquake.maxScale !== 'number' ||
+    !quake.earthquake.hypocenter ||
+    typeof quake.earthquake.hypocenter !== 'object'
+  ) {
+    return false;
+  }
+
+  const hypocenter = quake.earthquake.hypocenter;
+  if (
+    typeof hypocenter.name !== 'string' ||
+    typeof hypocenter.depth !== 'number' ||
+    typeof hypocenter.latitude !== 'number' ||
+    typeof hypocenter.longitude !== 'number' ||
+    typeof hypocenter.magnitude !== 'number'
+  ) {
+    return false;
+  }
+
+  return quake.points === undefined || Array.isArray(quake.points);
+}
+
+export function shouldReportP2PQuakeEarthquake(
+  data: P2PQuakeEarthquakeData,
+  threshold: ReportThreshold
+): boolean {
+  const intensityValue = convertIntensityToNumber(
+    convertP2PScale(data.earthquake.maxScale)
+  );
+  if (intensityValue < threshold.minIntensity) return false;
+
+  const magnitude = data.earthquake.hypocenter.magnitude;
+  if (
+    intensityValue < 4 &&
+    Number.isFinite(magnitude) &&
+    magnitude < threshold.minMagnitudeForWeak
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+/** Wolfx/P2P間の重複判定に使う、発生分+震源地の粗いキー。 */
+export function earthquakeMinuteLocationKey(
+  time: string,
+  location: string
+): string {
+  const minute = time.replace(/\D/g, '').slice(0, 12);
+  return `${minute}|${location}`;
 }
 
 export function validateEarthquakeListEntry(

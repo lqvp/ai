@@ -4,8 +4,10 @@ import config from '@/config/index.js';
 import { bindThis } from '@/decorators.js';
 import Module from '@/module.js';
 import {
+  convertP2PScale,
   generateEarthquakeMessage as formatEarthquakeMessage,
   generateEarthquakeInfoMessage,
+  generateP2PQuakeEarthquakeInfoMessage,
   generateTsunamiMessage,
   getEarthquakeMagnitude,
   parseJSTDateTime,
@@ -15,16 +17,20 @@ import type {
   EarthquakeEvent,
   EarthquakeInfoEvent,
   HeartbeatData,
+  P2PQuakeEarthquakeData,
   WolfxEarthquakeData,
   WolfxEarthquakeListData,
   WolfxEarthquakeListEntry,
 } from './types.js';
 import {
   earthquakeInfoSignature,
+  earthquakeMinuteLocationKey,
   extractEarthquakeListEntries,
   shouldReportEarthquake,
   shouldReportEarthquakeInfo,
+  shouldReportP2PQuakeEarthquake,
   validateEarthquakeData,
+  validateP2PQuakeEarthquakeData,
   validateTsunamiData,
 } from './validation.js';
 
@@ -32,6 +38,8 @@ type EarthquakeWarningData = {
   activeEvents?: Record<string, EarthquakeEvent>;
   lastEarthquakeData?: Record<string, WolfxEarthquakeData>;
   processedTsunamiIds?: Record<string, number>;
+  processedEarthquakeIds?: Record<string, number>;
+  detailedEarthquakeKeys?: Record<string, number>;
   earthquakeInfoEvents?: Record<string, EarthquakeInfoEvent>;
 };
 
@@ -43,7 +51,9 @@ const EARTHQUAKE_INFO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export default class extends Module<EarthquakeWarningData> {
   public readonly name = 'earthquake_warning';
 
-  private readonly WOLFX_WEBSOCKET_URL = 'wss://ws-api.wolfx.jp/jma_eew';
+  private readonly WOLFX_WEBSOCKET_URL =
+    config.earthquakeWarning?.wolfxWebSocketUrl ??
+    'wss://ws-api.wolfx.jp/jma_eew';
   private readonly WOLFX_EARTHQUAKE_INFO_WEBSOCKET_URL =
     config.earthquakeWarning?.wolfxEarthquakeInfoWebSocketUrl ??
     'wss://ws-api.wolfx.jp/jma_eqlist';
@@ -62,6 +72,8 @@ export default class extends Module<EarthquakeWarningData> {
   private pendingEventProcessing = new Map<string, Promise<void>>();
   private lastEarthquakeData: Map<string, WolfxEarthquakeData> = new Map();
   private processedTsunamiIds: Map<string, number> = new Map();
+  private processedEarthquakeIds: Map<string, number> = new Map();
+  private detailedEarthquakeKeys: Map<string, number> = new Map();
   private earthquakeInfoEvents: Map<string, EarthquakeInfoEvent> = new Map();
   private earthquakeInfoBaselinePromise: Promise<boolean> | null = null;
   private earthquakeInfoProcessing: Promise<void> = Promise.resolve();
@@ -103,6 +115,12 @@ export default class extends Module<EarthquakeWarningData> {
     this.processedTsunamiIds = new Map(
       Object.entries(data.processedTsunamiIds ?? {})
     );
+    this.processedEarthquakeIds = new Map(
+      Object.entries(data.processedEarthquakeIds ?? {})
+    );
+    this.detailedEarthquakeKeys = new Map(
+      Object.entries(data.detailedEarthquakeKeys ?? {})
+    );
     this.earthquakeInfoEvents = new Map(
       Object.entries(data.earthquakeInfoEvents ?? {})
     );
@@ -114,6 +132,8 @@ export default class extends Module<EarthquakeWarningData> {
       activeEvents: Object.fromEntries(this.activeEvents),
       lastEarthquakeData: Object.fromEntries(this.lastEarthquakeData),
       processedTsunamiIds: Object.fromEntries(this.processedTsunamiIds),
+      processedEarthquakeIds: Object.fromEntries(this.processedEarthquakeIds),
+      detailedEarthquakeKeys: Object.fromEntries(this.detailedEarthquakeKeys),
       earthquakeInfoEvents: Object.fromEntries(this.earthquakeInfoEvents),
     });
   }
@@ -320,13 +340,17 @@ export default class extends Module<EarthquakeWarningData> {
         return;
       }
 
-      if (!('code' in parsed) || parsed.code !== 552) {
-        return;
-      }
+      if (!('code' in parsed)) return;
 
-      this.handleTsunamiData(parsed).catch((error) => {
-        this.log(`津波情報処理エラー: ${error}`);
-      });
+      if (parsed.code === 552) {
+        this.handleTsunamiData(parsed).catch((error) => {
+          this.log(`津波情報処理エラー: ${error}`);
+        });
+      } else if (parsed.code === 551) {
+        this.handleP2PQuakeEarthquakeData(parsed).catch((error) => {
+          this.log(`確定地震情報処理エラー: ${error}`);
+        });
+      }
     } catch (error) {
       this.log(`P2PQuakeメッセージ処理エラー: ${error}`);
     }
@@ -379,6 +403,78 @@ export default class extends Module<EarthquakeWarningData> {
       this.processedTsunamiIds.delete(data.id);
       this.persistState();
       this.log(`津波情報の送信エラー: ${error}`);
+    }
+  }
+
+  private findMatchingEarthquakeEvent(
+    data: P2PQuakeEarthquakeData
+  ): EarthquakeEvent | undefined {
+    const minute = data.earthquake.time.replace(/\D/g, '').slice(0, 12);
+    const hypocenter = data.earthquake.hypocenter.name;
+    let best: EarthquakeEvent | undefined;
+
+    for (const event of this.activeEvents.values()) {
+      if (!event.eventId.startsWith(minute)) continue;
+      const wolfxData = this.lastEarthquakeData.get(event.eventId);
+      const eventHypocenter = wolfxData?.Hypocenter ?? '';
+      if (
+        eventHypocenter &&
+        eventHypocenter !== hypocenter &&
+        !eventHypocenter.includes(hypocenter) &&
+        !hypocenter.includes(eventHypocenter)
+      ) {
+        continue;
+      }
+      if (!best || event.lastUpdate > best.lastUpdate) best = event;
+    }
+
+    return best;
+  }
+
+  @bindThis
+  private async handleP2PQuakeEarthquakeData(data: unknown): Promise<void> {
+    if (!validateP2PQuakeEarthquakeData(data)) {
+      this.log('無効な確定地震データを受信しました。処理をスキップします。');
+      return;
+    }
+
+    if (this.processedEarthquakeIds.has(data.id)) return;
+
+    const detailKey = earthquakeMinuteLocationKey(
+      data.earthquake.time,
+      data.earthquake.hypocenter.name
+    );
+    const matchedEvent = this.findMatchingEarthquakeEvent(data);
+    const replyId = matchedEvent?.latestPostId || matchedEvent?.initialPostId;
+    const shouldPost =
+      Boolean(replyId) ||
+      shouldReportP2PQuakeEarthquake(data, this.reportThreshold);
+
+    this.processedEarthquakeIds.set(data.id, Date.now());
+    this.detailedEarthquakeKeys.set(detailKey, Date.now());
+
+    if (!shouldPost) {
+      this.persistState();
+      this.log(
+        `報告基準を満たさない確定地震情報をスキップしました: ${data.earthquake.hypocenter.name}`
+      );
+      return;
+    }
+
+    try {
+      await this.ai.post({
+        text: generateP2PQuakeEarthquakeInfoMessage(data),
+        replyId,
+      });
+      this.persistState();
+      this.log(
+        `確定地震情報を送信しました: ${data.earthquake.hypocenter.name} 震度${convertP2PScale(data.earthquake.maxScale)}`
+      );
+    } catch (error) {
+      this.processedEarthquakeIds.delete(data.id);
+      this.detailedEarthquakeKeys.delete(detailKey);
+      this.persistState();
+      this.log(`確定地震情報送信エラー: ${error}`);
     }
   }
 
@@ -476,12 +572,26 @@ export default class extends Module<EarthquakeWarningData> {
       return;
     }
 
+    const detailKey = earthquakeMinuteLocationKey(
+      entry.time_full || entry.time,
+      entry.location
+    );
+    if (this.detailedEarthquakeKeys.has(detailKey)) {
+      this.earthquakeInfoEvents.set(entry.EventID, {
+        eventId: entry.EventID,
+        signature,
+        initialPostId: existing?.initialPostId,
+        lastUpdate: Date.now(),
+      });
+      this.persistState();
+      return;
+    }
+
     const earthquakeEvent = this.activeEvents.get(entry.EventID);
-    const threadPostId =
-      existing?.initialPostId ||
-      (earthquakeEvent?.initialPostId
-        ? earthquakeEvent.initialPostId
-        : undefined);
+    const earthquakeThreadPostId = earthquakeEvent
+      ? (earthquakeEvent.latestPostId ?? earthquakeEvent.initialPostId)
+      : undefined;
+    const threadPostId = existing?.initialPostId || earthquakeThreadPostId;
     const shouldPost =
       Boolean(threadPostId) ||
       shouldReportEarthquakeInfo(entry, this.reportThreshold);
@@ -655,6 +765,7 @@ export default class extends Module<EarthquakeWarningData> {
       this.activeEvents.set(data.EventID, {
         eventId: data.EventID,
         initialPostId: post.id,
+        latestPostId: post.id,
         lastUpdate: Date.now(),
         reportCount: 1,
         lastSerial: data.Serial,
@@ -693,14 +804,15 @@ export default class extends Module<EarthquakeWarningData> {
     )}`;
 
     try {
-      await this.ai.post({
+      const post = await this.ai.post({
         text: message,
-        replyId: existingEvent.initialPostId,
+        replyId: existingEvent.latestPostId || existingEvent.initialPostId,
       });
 
       this.lastEarthquakeData.set(data.EventID, { ...data });
       this.activeEvents.set(data.EventID, {
         ...existingEvent,
+        latestPostId: post.id,
         lastUpdate: Date.now(),
         reportCount: reportNumber,
         lastSerial: data.Serial,
@@ -723,13 +835,14 @@ export default class extends Module<EarthquakeWarningData> {
     const message = `さっきの地震速報は取り消されました。実際の揺れはなかったようです。`;
 
     try {
-      await this.ai.post({
+      const post = await this.ai.post({
         text: message,
-        replyId: existingEvent.initialPostId,
+        replyId: existingEvent.latestPostId || existingEvent.initialPostId,
       });
 
       this.activeEvents.set(data.EventID, {
         ...existingEvent,
+        latestPostId: post.id,
         isCancel: true,
         lastUpdate: Date.now(),
         lastSerial: data.Serial,
@@ -753,14 +866,15 @@ export default class extends Module<EarthquakeWarningData> {
     )}`;
 
     try {
-      await this.ai.post({
+      const post = await this.ai.post({
         text: message,
-        replyId: existingEvent.initialPostId,
+        replyId: existingEvent.latestPostId || existingEvent.initialPostId,
       });
 
       this.lastEarthquakeData.set(data.EventID, { ...data });
       this.activeEvents.set(data.EventID, {
         ...existingEvent,
+        latestPostId: post.id,
         isFinal: true,
         lastUpdate: Date.now(),
         lastSerial: data.Serial,
@@ -808,6 +922,20 @@ export default class extends Module<EarthquakeWarningData> {
     for (const [eventId, event] of this.earthquakeInfoEvents) {
       if (now - event.lastUpdate > EARTHQUAKE_INFO_TTL_MS) {
         this.earthquakeInfoEvents.delete(eventId);
+        changed = true;
+      }
+    }
+
+    for (const [id, processedAt] of this.processedEarthquakeIds) {
+      if (now - processedAt > EARTHQUAKE_INFO_TTL_MS) {
+        this.processedEarthquakeIds.delete(id);
+        changed = true;
+      }
+    }
+
+    for (const [key, processedAt] of this.detailedEarthquakeKeys) {
+      if (now - processedAt > EARTHQUAKE_INFO_TTL_MS) {
+        this.detailedEarthquakeKeys.delete(key);
         changed = true;
       }
     }
