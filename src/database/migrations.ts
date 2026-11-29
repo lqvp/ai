@@ -115,18 +115,22 @@ export function migrate(context: MigrationContext): boolean {
     `Migrating the memory: schema v${from} -> v${CURRENT_SCHEMA_VERSION}`
   );
 
-  // v1 -> v2: 重複ドキュメントの掃除
-  dedupeByField(context.collections.friends, 'userId', context.log);
-  dedupeByField(context.collections.moduleData, 'module', context.log);
-  dedupeContexts(context.collections.contexts, context.log);
+  if (from < 2) {
+    // v1 -> v2: 重複ドキュメントの掃除
+    dedupeByField(context.collections.friends, 'userId', context.log);
+    dedupeByField(context.collections.moduleData, 'module', context.log);
+    dedupeContexts(context.collections.contexts, context.log);
+  }
 
-  // v2 -> v3: update-checker は永続タイマーを使わなくなったため、
-  // 過去の再起動で増殖したスケジュールを一度だけ掃除する。
-  removeTimersForModule(
-    context.collections.timers,
-    'update-checker',
-    context.log
-  );
+  if (from < 3) {
+    // v2 -> v3: update-checker は永続タイマーを使わなくなったため、
+    // 過去の再起動で増殖したスケジュールを一度だけ掃除する。
+    removeTimersForModule(
+      context.collections.timers,
+      'update-checker',
+      context.log
+    );
+  }
 
   context.meta.schemaVersion = CURRENT_SCHEMA_VERSION;
   return true;

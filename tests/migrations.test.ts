@@ -121,6 +121,8 @@ describe('migrate', () => {
       insertedAt: 0,
       delay: 1,
     });
+    friends.insert({ userId: 'u1', user: { id: 'u1' } } as FriendDoc);
+    friends.insert({ userId: 'u1', user: { id: 'u1' } } as FriendDoc);
 
     expect(
       migrate({
@@ -132,6 +134,7 @@ describe('migrate', () => {
 
     expect(timers.findOne({ id: 'update-1' })).toBeNull();
     expect(timers.findOne({ id: 'reminder-1' })).not.toBeNull();
+    expect(friends.count()).toBe(2);
   });
 });
 
