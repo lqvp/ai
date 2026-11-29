@@ -26,7 +26,7 @@ function isReversiGame(value: unknown): value is ReversiGame {
 export default class extends Module {
   /** 対局ごとに fork したバックエンド。停止時に確実に kill する。 */
   private backends = new Set<childProcess.ChildProcess>();
-  private activeGameIds = new Set<string>();
+  private activeGames = new Map<string, childProcess.ChildProcess>();
   public readonly name = 'reversi';
 
   /**
@@ -115,14 +115,27 @@ export default class extends Module {
 
   @bindThis
   private onReversiGameStart(game: ReversiGame) {
-    if (this.activeGameIds.has(game.id)) return;
-
     let strength = 4;
     const friend = this.ai.lookupFriend(
       game.user1Id !== this.ai.account.id ? game.user1Id : game.user2Id
     )!;
     if (friend != null) {
       strength = friend.doc.reversiStrength ?? 4;
+    }
+
+    const activeBackend = this.activeGames.get(game.id);
+    if (activeBackend) {
+      if (friend?.doc.reversiStrength != null) {
+        friend.updateReversiStrength(null);
+        activeBackend.send({
+          type: 'setStrength',
+          body: { value: strength },
+        });
+      }
+      return;
+    }
+
+    if (friend != null) {
       friend.updateReversiStrength(null);
     }
 
@@ -174,10 +187,10 @@ export default class extends Module {
     //#region バックエンドプロセス開始
     const ai = childProcess.fork(_dirname + '/back.js');
     this.backends.add(ai);
-    this.activeGameIds.add(game.id);
+    this.activeGames.set(game.id, ai);
     ai.once('exit', () => {
       this.backends.delete(ai);
-      this.activeGameIds.delete(game.id);
+      this.activeGames.delete(game.id);
     });
 
     // バックエンドプロセスに情報を渡す
