@@ -9,6 +9,9 @@ import type {
   TsunamiArea,
   WolfxEarthquakeData,
   WolfxEarthquakeListEntry,
+  WolfxTsunamiArea,
+  WolfxTsunamiData,
+  WolfxTsunamiWave,
 } from './types.js';
 
 export function generateTsunamiMessage(data: P2PQuakeTsunamiData): string {
@@ -480,5 +483,189 @@ export function generateP2PQuakeEarthquakeInfoMessage(
   }
 
   lines.push('', '情報源: 気象庁（P2P地震情報経由）');
+  return lines.join('\n');
+}
+
+const TSUNAMI_LEVEL_META: Record<
+  string,
+  { label: string; color: string; textColor: string; rank: number }
+> = {
+  major_warning: {
+    label: '大津波警報',
+    color: 'b40068',
+    textColor: 'ffffff',
+    rank: 5,
+  },
+  warning: {
+    label: '津波警報',
+    color: 'ff2800',
+    textColor: '000000',
+    rank: 4,
+  },
+  advisory: {
+    label: '津波注意報',
+    color: 'ff9900',
+    textColor: '000000',
+    rank: 3,
+  },
+  forecast: {
+    label: '津波予報',
+    color: '00aaff',
+    textColor: '000000',
+    rank: 2,
+  },
+  cleared: {
+    label: '解除',
+    color: 'f2f2ff',
+    textColor: '000000',
+    rank: 1,
+  },
+  none: {
+    label: '津波なし',
+    color: 'f2f2ff',
+    textColor: '000000',
+    rank: 0,
+  },
+};
+
+function tsunamiLevelBadge(level: string): string {
+  const meta = TSUNAMI_LEVEL_META[level] ?? {
+    label: level,
+    color: 'f2f2ff',
+    textColor: '000000',
+    rank: 0,
+  };
+  return `$[bg.color=${meta.color} $[fg.color=${meta.textColor} **${meta.label}**]]`;
+}
+
+function formatWaveTime(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return undefined;
+  return formatJSTDateTime(date).replace(' JST', '');
+}
+
+function formatTsunamiWave(area: WolfxTsunamiArea): string {
+  const details: string[] = [];
+  const maxWave = area.maxWave;
+  if (maxWave?.text) {
+    details.push(`予想高さ ${maxWave.text}`);
+  } else if (typeof maxWave?.height === 'number') {
+    details.push(`予想高さ ${maxWave.height}m`);
+  }
+
+  const firstWave = area.firstWave;
+  if (firstWave?.condition) {
+    details.push(firstWave.condition);
+  } else {
+    const time = formatWaveTime(firstWave?.time);
+    if (time) details.push(`第1波 ${time}頃`);
+  }
+
+  return details.join(' / ');
+}
+
+function compactOfficialComment(text: string | undefined, maxLength = 420) {
+  if (!text) return '';
+  const compact = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 8)
+    .join('\n');
+  if (compact.length <= maxLength) return compact;
+  return `${compact.slice(0, maxLength)}…`;
+}
+
+function observationRows(data: WolfxTsunamiData): string[] {
+  const rows: string[] = [];
+  for (const observation of data.observations ?? []) {
+    for (const area of observation.areas ?? []) {
+      for (const station of area.stations ?? []) {
+        const wave: WolfxTsunamiWave | undefined = station.maxWave;
+        const height =
+          wave?.text ??
+          (typeof wave?.height === 'number' ? `${wave.height}m` : undefined);
+        if (station.name && height) {
+          rows.push(`${station.name}: ${height}`);
+        } else if (station.name && station.firstWave?.condition) {
+          rows.push(`${station.name}: ${station.firstWave.condition}`);
+        }
+        if (rows.length >= 5) return rows;
+      }
+    }
+  }
+  return rows;
+}
+
+export function generateWolfxTsunamiMessage(data: WolfxTsunamiData): string {
+  const title = data.report?.title || '津波情報';
+  const heading =
+    data.status === 'cleared'
+      ? '🌊 津波警報・注意報は解除されました'
+      : data.status === 'forecast_only'
+        ? '🌊 津波予報（若干の海面変動）'
+        : `🌊 ${title}`;
+  const lines = [`**${heading}**`];
+
+  if (data.report?.issuedAt || data.report?.time) {
+    const issuedAt = new Date(data.report.issuedAt || data.report.time || '');
+    if (Number.isFinite(issuedAt.getTime())) {
+      lines.push('', `**発表時刻** ${formatJSTDateTime(issuedAt)}`);
+    }
+  }
+
+  const groups = new Map<string, WolfxTsunamiArea[]>();
+  for (const area of data.areas ?? []) {
+    if (!groups.has(area.level)) groups.set(area.level, []);
+    groups.get(area.level)?.push(area);
+  }
+
+  const orderedGroups = [...groups.entries()].sort((a, b) => {
+    const rankA = TSUNAMI_LEVEL_META[a[0]]?.rank ?? -1;
+    const rankB = TSUNAMI_LEVEL_META[b[0]]?.rank ?? -1;
+    return rankB - rankA;
+  });
+
+  if (orderedGroups.length > 0) {
+    lines.push('', '**区分**');
+    for (const [level, areas] of orderedGroups) {
+      lines.push(`${tsunamiLevelBadge(level)} ${areas.length}地域`);
+    }
+  }
+
+  const detailAreas = orderedGroups
+    .filter(([level]) => level !== 'cleared')
+    .flatMap(([, areas]) => areas)
+    .slice(0, 8);
+  if (detailAreas.length > 0) {
+    lines.push('', '**沿岸地域**');
+    for (const area of detailAreas) {
+      const wave = formatTsunamiWave(area);
+      lines.push(`- ${area.name}${wave ? `: ${wave}` : ''}`);
+    }
+    const total = orderedGroups.reduce(
+      (count, [, areas]) => count + areas.length,
+      0
+    );
+    if (total > detailAreas.length) {
+      lines.push(`- ほか${total - detailAreas.length}地域`);
+    }
+  }
+
+  const observations = observationRows(data);
+  if (observations.length > 0) {
+    lines.push('', '**観測**');
+    for (const row of observations) lines.push(`- ${row}`);
+  }
+
+  const comment = compactOfficialComment(
+    data.comments?.warning || data.comments?.forecast || data.text
+  );
+  if (comment) {
+    lines.push('', comment);
+  }
+
+  lines.push('', '情報源: 気象庁（Wolfx経由）');
   return lines.join('\n');
 }

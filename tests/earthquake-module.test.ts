@@ -8,6 +8,7 @@ import type {
   WolfxEarthquakeData,
   WolfxEarthquakeListData,
   WolfxEarthquakeListEntry,
+  WolfxTsunamiData,
 } from '../src/modules/earthquake_warning/types.js';
 
 const BASE_CONFIG = {
@@ -20,6 +21,7 @@ type Harness = {
   processEarthquakeData(data: WolfxEarthquakeData): Promise<void>;
   processEarthquakeInfoData(data: WolfxEarthquakeListData): Promise<void>;
   handleP2PQuakeEarthquakeData(data: unknown): Promise<void>;
+  processWolfxTsunamiData(data: unknown): Promise<void>;
   cleanupState(): void;
 };
 
@@ -142,6 +144,38 @@ const p2pEarthquake = (
     { pref: '熊本県', addr: '宇城市不知火町', scale: 30, isArea: false },
   ],
   comments: { freeFormComment: '' },
+  ...overrides,
+});
+
+const wolfxTsunami = (
+  overrides: Partial<WolfxTsunamiData> = {}
+): WolfxTsunamiData => ({
+  type: 'jma_tsunami',
+  status: 'active',
+  reason: 'official_snapshot',
+  trusted: true,
+  validUntil: '2026-11-29T09:30:00.000Z',
+  report: {
+    id: 'tsunami-report-1',
+    product: 'VTSE41',
+    time: '2026-11-29T08:55:00.000Z',
+    status: 'issued',
+    issuedAt: '2026-11-29T08:55:30.000Z',
+    title: '津波警報・津波予報',
+    eventIds: ['20261129175203'],
+  },
+  areas: [
+    {
+      code: '800',
+      name: '沖縄本島地方',
+      level: 'warning',
+      kind: '51',
+      firstWave: { time: '2026-11-29T09:30:00.000Z' },
+      maxWave: { height: 3, text: '３ｍ' },
+    },
+  ],
+  observations: [],
+  comments: { warning: 'ただちに避難してください。' },
   ...overrides,
 });
 
@@ -273,6 +307,62 @@ describe('earthquake_warning module state machine', () => {
       No1: earthquakeInfoEntry({ magnitude: '5.1' }),
     });
     expect(posts).toHaveLength(1);
+  });
+
+  it('posts trusted Wolfx tsunami information to the matching EEW thread once', async () => {
+    const { harness, posts } = createHarness();
+
+    await harness.processEarthquakeData(earthquake({ Serial: 1 }));
+    await harness.processEarthquakeData(earthquake({ Serial: 2 }));
+    const tsunami = wolfxTsunami();
+    await harness.processWolfxTsunamiData(tsunami);
+    await harness.processWolfxTsunamiData(tsunami);
+    await harness.processWolfxTsunamiData({
+      ...tsunami,
+      validUntil: '2026-11-29T09:40:00.000Z',
+      md5: 'renewed-trust-deadline',
+    });
+
+    expect(posts).toHaveLength(3);
+    expect(posts[2].replyId).toBe('note-2');
+    expect(posts[2].text).toContain('津波警報');
+    expect(posts[2].text).toContain('沖縄本島地方');
+  });
+
+  it('does not post expired or untrusted Wolfx tsunami information', async () => {
+    const { harness, posts } = createHarness();
+
+    await harness.processWolfxTsunamiData(
+      wolfxTsunami({ validUntil: '2026-11-29T08:00:00.000Z' })
+    );
+    await harness.processWolfxTsunamiData(wolfxTsunami({ trusted: false }));
+
+    expect(posts).toHaveLength(0);
+  });
+
+  it('chains cleared tsunami information to the previous tsunami post', async () => {
+    const { harness, posts } = createHarness();
+    const first = wolfxTsunami();
+
+    await harness.processWolfxTsunamiData(first);
+    await harness.processWolfxTsunamiData(
+      wolfxTsunami({
+        status: 'cleared',
+        report: { ...first.report, id: 'tsunami-report-2' },
+        areas: [
+          {
+            name: '沖縄本島地方',
+            level: 'cleared',
+            kind: '60',
+            previousKind: '51',
+          },
+        ],
+      })
+    );
+
+    expect(posts).toHaveLength(2);
+    expect(posts[1].replyId).toBe('note-1');
+    expect(posts[1].text).toContain('解除');
   });
 
   it('cleans up stale active events', async () => {

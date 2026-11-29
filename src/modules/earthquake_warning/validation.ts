@@ -8,6 +8,7 @@ import type {
   P2PQuakeTsunamiData,
   WolfxEarthquakeData,
   WolfxEarthquakeListEntry,
+  WolfxTsunamiData,
 } from './types.js';
 
 const REQUIRED_FIELDS = [
@@ -157,6 +158,69 @@ export function earthquakeMinuteLocationKey(
 ): string {
   const minute = time.replace(/\D/g, '').slice(0, 12);
   return `${minute}|${location}`;
+}
+
+export function validateWolfxTsunamiData(
+  data: unknown
+): data is WolfxTsunamiData {
+  if (!data || typeof data !== 'object') return false;
+  const tsunami = data as Partial<WolfxTsunamiData>;
+
+  if (typeof tsunami.status !== 'string') return false;
+  if (tsunami.trusted !== undefined && typeof tsunami.trusted !== 'boolean') {
+    return false;
+  }
+  if (
+    tsunami.validUntil !== undefined &&
+    tsunami.validUntil !== null &&
+    typeof tsunami.validUntil !== 'string'
+  ) {
+    return false;
+  }
+  if (tsunami.areas !== undefined && !Array.isArray(tsunami.areas)) {
+    return false;
+  }
+  if (
+    tsunami.observations !== undefined &&
+    !Array.isArray(tsunami.observations)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+/** Wolfx津波スナップショットが現在有効な公式状態として信頼できるか。 */
+export function isTrustedWolfxTsunami(
+  data: WolfxTsunamiData,
+  now = Date.now()
+): boolean {
+  if (!data.trusted || !data.validUntil) return false;
+  const validUntil = Date.parse(data.validUntil);
+  return Number.isFinite(validUntil) && validUntil > now;
+}
+
+export function isReportableWolfxTsunami(data: WolfxTsunamiData): boolean {
+  return ['active', 'forecast_only', 'cleared'].includes(data.status);
+}
+
+/** md5/validUntil更新ではなく、公式内容の変化だけを表す署名。 */
+export function wolfxTsunamiSignature(data: WolfxTsunamiData): string {
+  const report = data.report ? { ...data.report } : data.report;
+  if (report) delete report.validUntil;
+
+  return JSON.stringify([
+    data.status,
+    report,
+    data.areas ?? [],
+    data.observations ?? [],
+    data.comments ?? {},
+    data.text ?? '',
+  ]);
+}
+
+export function wolfxTsunamiEventKey(data: WolfxTsunamiData): string {
+  return data.report?.eventIds?.[0] || data.report?.id || 'unknown';
 }
 
 export function validateEarthquakeListEntry(

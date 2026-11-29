@@ -195,6 +195,8 @@ export type Config = {
     heartbeatIntervalMs?: number;
     p2pWebSocketUrl?: string;
     wolfxWebSocketUrl?: string;
+    wolfxTsunamiEnabled?: boolean;
+    wolfxTsunamiWebSocketUrl?: string;
     wolfxEarthquakeInfoWebSocketUrl?: string;
     wolfxEarthquakeInfoSnapshotUrl?: string;
   };

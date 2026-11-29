@@ -199,7 +199,9 @@ maxReconnectDelay = 300000
 heartbeatTimeoutMs = 120000
 heartbeatIntervalMs = 60000
 wolfxWebSocketUrl = "wss://ws-api.wolfx.jp/jma_eew" # Wolfx緊急地震速報WebSocket
-p2pWebSocketUrl = "wss://api.p2pquake.net/v2/ws" # P2P地震情報WebSocket（確定地震情報・津波情報を受信）
+wolfxTsunamiEnabled = true # Wolfx jma_tsunami による詳細な津波情報を投稿する（false時はP2P津波情報を使用）
+wolfxTsunamiWebSocketUrl = "wss://ws-api.wolfx.jp/jma_tsunami" # Wolfx津波情報WebSocket
+p2pWebSocketUrl = "wss://api.p2pquake.net/v2/ws" # P2P地震情報WebSocket（確定地震情報・津波fallbackを受信）
 
 # 気圧監視設定（Open-Meteo / 気象庁MSM）
 [kiatsu]

@@ -9,6 +9,7 @@ import {
   generateEarthquakeInfoMessage,
   generateP2PQuakeEarthquakeInfoMessage,
   generateTsunamiMessage,
+  generateWolfxTsunamiMessage,
   getEarthquakeMagnitude,
   parseJSTDateTime,
 } from './format.js';
@@ -21,6 +22,8 @@ import type {
   WolfxEarthquakeData,
   WolfxEarthquakeListData,
   WolfxEarthquakeListEntry,
+  WolfxTsunamiData,
+  WolfxTsunamiEvent,
 } from './types.js';
 import {
   earthquakeInfoSignature,
@@ -30,8 +33,13 @@ import {
   shouldReportEarthquakeInfo,
   shouldReportP2PQuakeEarthquake,
   validateEarthquakeData,
+  isReportableWolfxTsunami,
+  isTrustedWolfxTsunami,
   validateP2PQuakeEarthquakeData,
   validateTsunamiData,
+  validateWolfxTsunamiData,
+  wolfxTsunamiEventKey,
+  wolfxTsunamiSignature,
 } from './validation.js';
 
 type EarthquakeWarningData = {
@@ -41,6 +49,7 @@ type EarthquakeWarningData = {
   processedEarthquakeIds?: Record<string, number>;
   detailedEarthquakeKeys?: Record<string, number>;
   earthquakeInfoEvents?: Record<string, EarthquakeInfoEvent>;
+  wolfxTsunamiEvents?: Record<string, WolfxTsunamiEvent>;
 };
 
 const STALE_NEW_EVENT_MS = 10 * 60 * 1000;
@@ -60,14 +69,19 @@ export default class extends Module<EarthquakeWarningData> {
   private readonly WOLFX_EARTHQUAKE_INFO_SNAPSHOT_URL =
     config.earthquakeWarning?.wolfxEarthquakeInfoSnapshotUrl ??
     'https://api.wolfx.jp/jma_eqlist.json';
+  private readonly WOLFX_TSUNAMI_WEBSOCKET_URL =
+    config.earthquakeWarning?.wolfxTsunamiWebSocketUrl ??
+    'wss://ws-api.wolfx.jp/jma_tsunami';
   private readonly P2P_WEBSOCKET_URL =
     config.earthquakeWarning?.p2pWebSocketUrl ?? 'wss://api.p2pquake.net/v2/ws';
 
   private wolfx: ManagedSocket | null = null;
   private wolfxEarthquakeInfo: ManagedSocket | null = null;
+  private wolfxTsunami: ManagedSocket | null = null;
   private p2p: ManagedSocket | null = null;
   private lastHeartbeat = 0;
   private lastEarthquakeInfoHeartbeat = 0;
+  private lastWolfxTsunamiHeartbeat = 0;
   private activeEvents: Map<string, EarthquakeEvent> = new Map();
   private pendingEventProcessing = new Map<string, Promise<void>>();
   private lastEarthquakeData: Map<string, WolfxEarthquakeData> = new Map();
@@ -75,6 +89,8 @@ export default class extends Module<EarthquakeWarningData> {
   private processedEarthquakeIds: Map<string, number> = new Map();
   private detailedEarthquakeKeys: Map<string, number> = new Map();
   private earthquakeInfoEvents: Map<string, EarthquakeInfoEvent> = new Map();
+  private wolfxTsunamiEvents: Map<string, WolfxTsunamiEvent> = new Map();
+  private wolfxTsunamiProcessing: Promise<void> = Promise.resolve();
   private earthquakeInfoBaselinePromise: Promise<boolean> | null = null;
   private earthquakeInfoProcessing: Promise<void> = Promise.resolve();
   private hasEarthquakeInfoBaseline = false;
@@ -94,6 +110,10 @@ export default class extends Module<EarthquakeWarningData> {
       this.earthquakeInfoBaselinePromise =
         this.initializeEarthquakeInfoBaseline();
       this.connectWolfxEarthquakeInfo();
+    }
+
+    if (config.earthquakeWarning?.wolfxTsunamiEnabled ?? true) {
+      this.connectWolfxTsunami();
     }
 
     this.connectP2P();
@@ -124,6 +144,9 @@ export default class extends Module<EarthquakeWarningData> {
     this.earthquakeInfoEvents = new Map(
       Object.entries(data.earthquakeInfoEvents ?? {})
     );
+    this.wolfxTsunamiEvents = new Map(
+      Object.entries(data.wolfxTsunamiEvents ?? {})
+    );
   }
 
   private persistState(): void {
@@ -135,6 +158,7 @@ export default class extends Module<EarthquakeWarningData> {
       processedEarthquakeIds: Object.fromEntries(this.processedEarthquakeIds),
       detailedEarthquakeKeys: Object.fromEntries(this.detailedEarthquakeKeys),
       earthquakeInfoEvents: Object.fromEntries(this.earthquakeInfoEvents),
+      wolfxTsunamiEvents: Object.fromEntries(this.wolfxTsunamiEvents),
     });
   }
 
@@ -214,6 +238,35 @@ export default class extends Module<EarthquakeWarningData> {
       },
     });
     this.wolfxEarthquakeInfo.connect();
+  }
+
+  @bindThis
+  private connectWolfxTsunami(): void {
+    const heartbeatTimeoutMs =
+      config.earthquakeWarning?.heartbeatTimeoutMs ?? 120_000;
+    const heartbeatIntervalMs =
+      config.earthquakeWarning?.heartbeatIntervalMs ?? 60_000;
+
+    this.lastWolfxTsunamiHeartbeat = Date.now();
+    this.wolfxTsunami = new ManagedSocket({
+      ...this.socketOptions,
+      url: this.WOLFX_TSUNAMI_WEBSOCKET_URL,
+      label: 'WolfxTsunami',
+      onOpen: () => this.log('Wolfx津波WebSocket接続が確立されました'),
+      onMessage: (data) => this.onWolfxTsunamiMessage(data),
+      onError: (error) =>
+        this.log(`Wolfx津波WebSocketエラー: ${error.message}`),
+      onClose: (code, reason) =>
+        this.log(`Wolfx津波WebSocket接続が閉じられました: ${code} ${reason}`),
+      heartbeat: {
+        intervalMs: heartbeatIntervalMs,
+        timeoutMs: heartbeatTimeoutMs,
+        isAlive: () =>
+          Date.now() - this.lastWolfxTsunamiHeartbeat <= heartbeatTimeoutMs,
+        onTimeout: () => this.wolfxTsunami?.reconnectNow(),
+      },
+    });
+    this.wolfxTsunami.connect();
   }
 
   @bindThis
@@ -327,6 +380,115 @@ export default class extends Module<EarthquakeWarningData> {
   }
 
   @bindThis
+  private onWolfxTsunamiMessage(data: WebSocket.RawData): void {
+    try {
+      const message = JSON.parse(data.toString()) as unknown;
+
+      if (this.isHeartbeat(message)) {
+        this.lastWolfxTsunamiHeartbeat = Date.now();
+        this.wolfxTsunami?.send('ping');
+        return;
+      }
+
+      if (
+        message &&
+        typeof message === 'object' &&
+        'type' in message &&
+        message.type === 'pong'
+      ) {
+        this.lastWolfxTsunamiHeartbeat = Date.now();
+        return;
+      }
+
+      if (
+        !message ||
+        typeof message !== 'object' ||
+        !('type' in message) ||
+        message.type !== 'jma_tsunami'
+      ) {
+        return;
+      }
+
+      this.handleWolfxTsunamiData(message).catch((error) => {
+        this.log(`Wolfx津波情報処理エラー: ${error}`);
+      });
+    } catch (error) {
+      this.log(`Wolfx津波メッセージ処理エラー: ${error}`);
+    }
+  }
+
+  private handleWolfxTsunamiData(data: unknown): Promise<void> {
+    const run = this.wolfxTsunamiProcessing.then(() =>
+      this.processWolfxTsunamiData(data)
+    );
+    this.wolfxTsunamiProcessing = run.catch(() => {
+      // 各処理内でログ済みのため無視する
+    });
+    return run;
+  }
+
+  private findTsunamiReplyTarget(data: WolfxTsunamiData): string | undefined {
+    for (const eventId of data.report?.eventIds ?? []) {
+      const event = this.activeEvents.get(eventId);
+      if (event) return event.latestPostId || event.initialPostId;
+    }
+    return undefined;
+  }
+
+  private async processWolfxTsunamiData(data: unknown): Promise<void> {
+    if (!validateWolfxTsunamiData(data)) {
+      this.log('無効なWolfx津波データを受信しました。処理をスキップします。');
+      return;
+    }
+
+    const key = wolfxTsunamiEventKey(data);
+    const signature = wolfxTsunamiSignature(data);
+    const existing = this.wolfxTsunamiEvents.get(key);
+    if (existing?.signature === signature) return;
+
+    const isCancellation =
+      data.report?.status === 'cancelled' && Boolean(existing?.latestPostId);
+    if (!isCancellation) {
+      if (!isReportableWolfxTsunami(data)) {
+        this.log(`投稿対象外の津波状態をスキップしました: ${data.status}`);
+        return;
+      }
+      if (!isTrustedWolfxTsunami(data)) {
+        this.log(
+          `信頼期限切れ/未確認の津波情報をスキップしました: ${data.status}`
+        );
+        return;
+      }
+    }
+
+    const replyId =
+      existing?.latestPostId ||
+      existing?.initialPostId ||
+      this.findTsunamiReplyTarget(data);
+    const text = isCancellation
+      ? 'さきほどの津波情報は取り消されました。最新の公式情報を確認してください。'
+      : generateWolfxTsunamiMessage(data);
+
+    try {
+      const post = await this.ai.post({ text, replyId });
+      this.wolfxTsunamiEvents.set(key, {
+        key,
+        signature,
+        initialPostId: existing?.initialPostId ?? post.id,
+        latestPostId: post.id,
+        lastUpdate: Date.now(),
+        status: data.status,
+      });
+      this.persistState();
+      this.log(
+        `Wolfx津波情報を送信しました: ${data.report?.title ?? data.status}`
+      );
+    } catch (error) {
+      this.log(`Wolfx津波情報送信エラー: ${error}`);
+    }
+  }
+
+  @bindThis
   private onP2POpen(): void {
     this.log('P2PQuake WebSocket接続が確立されました');
   }
@@ -342,7 +504,10 @@ export default class extends Module<EarthquakeWarningData> {
 
       if (!('code' in parsed)) return;
 
-      if (parsed.code === 552) {
+      if (
+        parsed.code === 552 &&
+        !(config.earthquakeWarning?.wolfxTsunamiEnabled ?? true)
+      ) {
         this.handleTsunamiData(parsed).catch((error) => {
           this.log(`津波情報処理エラー: ${error}`);
         });
@@ -369,9 +534,11 @@ export default class extends Module<EarthquakeWarningData> {
   protected onDispose(): void {
     this.wolfx?.close();
     this.wolfxEarthquakeInfo?.close();
+    this.wolfxTsunami?.close();
     this.p2p?.close();
     this.wolfx = null;
     this.wolfxEarthquakeInfo = null;
+    this.wolfxTsunami = null;
     this.p2p = null;
     this.pendingEventProcessing.clear();
   }
@@ -936,6 +1103,13 @@ export default class extends Module<EarthquakeWarningData> {
     for (const [key, processedAt] of this.detailedEarthquakeKeys) {
       if (now - processedAt > EARTHQUAKE_INFO_TTL_MS) {
         this.detailedEarthquakeKeys.delete(key);
+        changed = true;
+      }
+    }
+
+    for (const [key, event] of this.wolfxTsunamiEvents) {
+      if (now - event.lastUpdate > EARTHQUAKE_INFO_TTL_MS) {
+        this.wolfxTsunamiEvents.delete(key);
         changed = true;
       }
     }

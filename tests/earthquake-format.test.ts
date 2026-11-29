@@ -10,6 +10,7 @@ import {
   generateEarthquakeMessage,
   generateEarthquakeInfoMessage,
   generateTsunamiMessage,
+  generateWolfxTsunamiMessage,
   parseJSTDateTime,
   randomChoice,
 } from '../src/modules/earthquake_warning/format.js';
@@ -183,6 +184,50 @@ describe('earthquake messages', () => {
         maxHeight: { value: 3 },
       })
     ).toBe('相模湾 (大津波警報) 直ちに津波来襲と予測 / 到達中 / 予想高さ: 3m');
+  });
+
+  it('formats Wolfx tsunami information with level badges and waves', () => {
+    const text = generateWolfxTsunamiMessage({
+      status: 'active',
+      trusted: true,
+      validUntil: '2026-11-29T10:00:00.000Z',
+      report: {
+        id: 'report-1',
+        product: 'VTSE41',
+        time: '2026-11-29T09:00:00.000Z',
+        status: 'issued',
+        issuedAt: '2026-11-29T09:01:00.000Z',
+        title: '津波警報・津波予報',
+        eventIds: ['20261129175203'],
+      },
+      areas: [
+        {
+          name: '沖縄本島地方',
+          level: 'warning',
+          firstWave: { time: '2026-11-29T10:00:00.000Z' },
+          maxWave: { height: 3, text: '３ｍ' },
+        },
+        {
+          name: '奄美群島・トカラ列島',
+          level: 'advisory',
+          firstWave: { condition: '津波到達中と推測' },
+          maxWave: { height: 1, text: '１ｍ' },
+        },
+      ],
+      comments: { warning: 'ただちに避難してください。' },
+    });
+
+    expect(text).toContain('**🌊 津波警報・津波予報**');
+    expect(text).toContain(
+      '$[bg.color=ff2800 $[fg.color=000000 **津波警報**]]'
+    );
+    expect(text).toContain(
+      '沖縄本島地方: 予想高さ ３ｍ / 第1波 2026/11/29 19:00:00頃'
+    );
+    expect(text).toContain(
+      '奄美群島・トカラ列島: 予想高さ １ｍ / 津波到達中と推測'
+    );
+    expect(text).toContain('ただちに避難してください。');
   });
 
   it('formats confirmed earthquake information', () => {

@@ -122,6 +122,87 @@ export interface P2PQuakeObservationPoint {
   isArea?: boolean;
 }
 
+export interface WolfxTsunamiWave {
+  time?: string | null;
+  height?: number | null;
+  text?: string;
+  condition?: string;
+  heightCondition?: string;
+  revise?: string;
+}
+
+export interface WolfxTsunamiStation {
+  code?: string;
+  name?: string;
+  highTide?: string;
+  firstWave?: WolfxTsunamiWave;
+  maxWave?: WolfxTsunamiWave;
+}
+
+export interface WolfxTsunamiArea {
+  code?: string;
+  name: string;
+  level: string;
+  kind?: string;
+  previousKind?: string;
+  firstWave?: WolfxTsunamiWave;
+  maxWave?: WolfxTsunamiWave;
+  stations?: WolfxTsunamiStation[];
+}
+
+export interface WolfxTsunamiObservation {
+  id?: string;
+  product?: string;
+  time?: string;
+  status?: string;
+  issuedAt?: string;
+  targetTime?: string;
+  title?: string;
+  serial?: string;
+  eventIds?: string[];
+  areas?: WolfxTsunamiArea[];
+  observed?: unknown;
+  estimated?: unknown;
+}
+
+export interface WolfxTsunamiData {
+  type?: string;
+  status: string;
+  reason?: string;
+  trusted?: boolean;
+  validUntil?: string | null;
+  report?: {
+    id?: string;
+    product?: string;
+    time?: string;
+    status?: string;
+    issuedAt?: string;
+    title?: string;
+    validUntil?: string;
+    eventIds?: string[];
+  } | null;
+  areas?: WolfxTsunamiArea[];
+  observations?: WolfxTsunamiObservation[];
+  comments?: {
+    forecast?: string;
+    warning?: string;
+    note?: string;
+    text?: string;
+    urls?: string[];
+  };
+  text?: string;
+  md5?: string;
+}
+
+export interface WolfxTsunamiEvent {
+  key: string;
+  signature: string;
+  initialPostId?: string;
+  latestPostId?: string;
+  lastUpdate: number;
+  status: string;
+}
+
 export interface P2PQuakeTsunamiData {
   id: string;
   code: number;
