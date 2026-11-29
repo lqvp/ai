@@ -39,4 +39,4 @@ RUN pnpm install --frozen-lockfile --prod=false \
   && pnpm prune --prod
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["pnpm", "start"]
+CMD ["node", "--expose-gc", "./built"]
