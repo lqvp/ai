@@ -175,7 +175,8 @@ const defaultSerifs = {
   keyword: {
     learned: (word, reading) => `(${word}..... ${reading}..... 覚えました)`,
 
-    remembered: (word) => `${word}`,
+    remembered: (word) =>
+      `ふと「${word}」を思い出しました♪ ……なんのことだったか、教えてもらってもいいですか？`,
   },
 
   dice: {

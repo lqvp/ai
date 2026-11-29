@@ -35,8 +35,46 @@ export default class extends Module {
 
     this.every(1000 * 60 * 30, this.learn);
     this.every(1000 * 60 * 60 * 24, this.cleanupLearnedKeywords);
+    this.every(1000 * 60 * 60, this.recall);
 
     return {};
+  }
+
+  /**
+   * 覚えた単語を1日1回ランダムで思い出して投稿する。
+   * 学習結果はこれまで参照する側がなく書きっぱなしだったため、
+   * 最低限の活用として再利用する。最終投稿時刻は moduleData に
+   * 永続化し、再起動や間欠実行でも1日1回の間隔を保つ。
+   */
+  @bindThis
+  private async recall() {
+    const RECALL_INTERVAL_MS = 1000 * 60 * 60 * 24;
+    const now = Date.now();
+
+    const data = this.getData() as { lastRecallAt?: number };
+    if (
+      data.lastRecallAt != null &&
+      now - data.lastRecallAt < RECALL_INTERVAL_MS
+    ) {
+      return;
+    }
+
+    const items = this.learnedKeywords.find();
+    if (items.length === 0) return;
+
+    const item = items[Math.floor(Math.random() * items.length)];
+
+    try {
+      await this.ai.post({
+        text: serifs.keyword.remembered(item.keyword),
+      });
+    } catch (e) {
+      // 投稿失敗時は時刻を更新せず、次回の実行で再試行する
+      this.log(`Failed to post recalled keyword: ${String(e)}`);
+      return;
+    }
+
+    this.setData({ ...this.getData(), lastRecallAt: now });
   }
 
   /**
