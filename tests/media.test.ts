@@ -17,6 +17,10 @@ const webpBase64 = Buffer.concat([
   Buffer.alloc(4),
   Buffer.from('WEBP'),
 ]).toString('base64');
+const heicBase64 = Buffer.concat([
+  Buffer.alloc(4),
+  Buffer.from('ftypheic'),
+]).toString('base64');
 
 function apiWithFiles(files: Partial<DriveFile>[]): APIClient['api'] {
   return (async () => ({ files })) as APIClient['api'];
@@ -60,6 +64,25 @@ describe('fetchNoteFiles', () => {
     expect(files).toEqual([{ type: 'image/jpeg', base64: jpegBase64 }]);
     expect(urlToBase64Mock).toHaveBeenCalledWith(
       'https://example.com/thumbnail.jpg'
+    );
+  });
+
+  it('keeps HEIC originals that Gemini can read when no thumbnail exists', async () => {
+    urlToBase64Mock.mockResolvedValue(heicBase64);
+
+    const files = await fetchNoteFiles(
+      apiWithFiles([
+        {
+          type: 'image/heic',
+          url: 'https://example.com/original.heic',
+        },
+      ]),
+      'note-1'
+    );
+
+    expect(files).toEqual([{ type: 'image/heic', base64: heicBase64 }]);
+    expect(urlToBase64Mock).toHaveBeenCalledWith(
+      'https://example.com/original.heic'
     );
   });
 

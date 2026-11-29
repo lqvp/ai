@@ -137,6 +137,21 @@ export function buildBaseInstruction(
   return sections.join('\n\n');
 }
 
+const GEMINI_SUPPORTED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+
+const OPENAI_SUPPORTED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+
 /**
  * Gemini の `contents` を組み立てる（履歴 + 今回の質問 + 添付）。
  */
@@ -154,6 +169,7 @@ export function buildGeminiContents(
   }
 
   for (const file of files) {
+    if (!GEMINI_SUPPORTED_IMAGE_TYPES.has(file.type)) continue;
     parts.push({
       inlineData: { mimeType: file.type, data: file.base64 },
     });
@@ -195,7 +211,9 @@ export function buildOpenaiMessages(
     }
   }
 
-  const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+  const imageFiles = files.filter((file) =>
+    OPENAI_SUPPORTED_IMAGE_TYPES.has(file.type)
+  );
 
   if (imageFiles.length > 0) {
     const content: Array<{

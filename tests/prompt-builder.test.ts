@@ -126,6 +126,22 @@ describe('buildGeminiContents', () => {
       inlineData: { mimeType: 'image/png', data: 'AAAA' },
     });
   });
+
+  it('keeps HEIC files for Gemini and skips formats Gemini cannot read', () => {
+    const contents = buildGeminiContents(
+      baseChat(),
+      [
+        { type: 'image/heic', base64: 'HEIC' },
+        { type: 'image/gif', base64: 'GIF' },
+      ],
+      []
+    );
+
+    expect(contents[0].parts).toEqual([
+      { text: 'こんにちは' },
+      { inlineData: { mimeType: 'image/heic', data: 'HEIC' } },
+    ]);
+  });
 });
 
 describe('buildOpenaiMessages', () => {
@@ -165,10 +181,13 @@ describe('buildOpenaiMessages', () => {
     ]);
   });
 
-  it('omits non-image files from OpenAI image_url content', () => {
+  it('omits non-image and provider-incompatible files from OpenAI image_url content', () => {
     const messages = buildOpenaiMessages(
       baseChat(),
-      [{ type: 'video/mp4', base64: 'BBBB' }],
+      [
+        { type: 'video/mp4', base64: 'BBBB' },
+        { type: 'image/heic', base64: 'HEIC' },
+      ],
       'sys'
     );
 

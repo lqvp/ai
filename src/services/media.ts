@@ -33,6 +33,8 @@ const SUPPORTED_IMAGE_TYPES = new Set([
   'image/png',
   'image/webp',
   'image/gif',
+  'image/heic',
+  'image/heif',
 ]);
 
 const MAX_FILES = 4;
@@ -74,12 +76,11 @@ function detectImageType(base64: string): string | null {
       brand === 'heic' ||
       brand === 'heix' ||
       brand === 'hevc' ||
-      brand === 'hevx' ||
-      brand === 'mif1' ||
-      brand === 'msf1'
+      brand === 'hevx'
     ) {
       return 'image/heic';
     }
+    if (brand === 'mif1' || brand === 'msf1') return 'image/heif';
   }
   return null;
 }
