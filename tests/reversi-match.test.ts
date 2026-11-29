@@ -17,11 +17,16 @@ type FakeChannel = {
   dispose: ReturnType<typeof vi.fn>;
 };
 
+type FriendStub = {
+  doc: { reversiStrength: number | null };
+  updateReversiStrength: ReturnType<typeof vi.fn>;
+};
+
 type Harness = {
   ai: {
     api: (endpoint: string, data: { userId: string }) => Promise<unknown>;
     account: User;
-    lookupFriend: () => null;
+    lookupFriend: () => FriendStub;
     connection: { connectToChannel: () => FakeChannel };
     log: (message: string) => void;
   };
@@ -37,25 +42,43 @@ function createHarness(response: unknown) {
     dispose: vi.fn(),
   };
   const api = vi.fn(async () => response);
+  const friend: FriendStub = {
+    doc: { reversiStrength: null },
+    updateReversiStrength: vi.fn(),
+  };
+  friend.updateReversiStrength.mockImplementation((value: number | null) => {
+    friend.doc.reversiStrength = value;
+  });
   instance.ai = {
     api,
     account: { id: 'bot-1' } as User,
-    lookupFriend: vi.fn(() => null),
+    lookupFriend: vi.fn(() => friend),
     connection: {
       connectToChannel: vi.fn(() => channel),
     },
     log: vi.fn(),
   };
-  return { instance, api, channel };
+  return { instance, api, channel, friend };
 }
 
-function fakeChildProcess(): ChildProcess {
-  return {
-    once: vi.fn(),
+function fakeChildProcess() {
+  const exitHandlers: Array<() => void> = [];
+  const sendMock = vi.fn();
+  const child = {
+    once: vi.fn((event: string, callback: () => void) => {
+      if (event === 'exit') exitHandlers.push(callback);
+    }),
     on: vi.fn(),
-    send: vi.fn(),
+    send: sendMock,
     kill: vi.fn(),
   } as unknown as ChildProcess;
+  return {
+    child,
+    sendMock,
+    emitExit: () => {
+      for (const handler of exitHandlers) handler();
+    },
+  };
 }
 
 function createGame(): ReversiGame {
@@ -77,7 +100,7 @@ async function flushPromises(): Promise<void> {
 describe('reversi matchReversi', () => {
   beforeEach(() => {
     forkMock.mockReset();
-    forkMock.mockReturnValue(fakeChildProcess());
+    forkMock.mockImplementation(() => fakeChildProcess().child);
   });
 
   it('joins an existing game returned by reversi/match', async () => {
@@ -111,5 +134,36 @@ describe('reversi matchReversi', () => {
     instance.onReversiGameStart(game);
 
     expect(forkMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies a pending settai strength to an already waiting game', () => {
+    const game = createGame();
+    const fake = fakeChildProcess();
+    forkMock.mockReturnValue(fake.child);
+    const { instance, friend } = createHarness(null);
+
+    instance.onReversiGameStart(game);
+    friend.doc.reversiStrength = 0;
+    instance.onReversiGameStart(game);
+
+    expect(forkMock).toHaveBeenCalledTimes(1);
+    expect(fake.sendMock).toHaveBeenCalledWith({
+      type: 'setStrength',
+      body: { value: 0 },
+    });
+    expect(friend.doc.reversiStrength).toBeNull();
+  });
+
+  it('can join the same game again after the backend exits', () => {
+    const game = createGame();
+    const first = fakeChildProcess();
+    forkMock.mockReturnValueOnce(first.child);
+    const { instance } = createHarness(null);
+
+    instance.onReversiGameStart(game);
+    first.emitExit();
+    instance.onReversiGameStart(game);
+
+    expect(forkMock).toHaveBeenCalledTimes(2);
   });
 });
