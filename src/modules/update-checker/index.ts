@@ -25,21 +25,15 @@ export default class UpdateCheckerModule extends Module {
 
     this.log('Update checker is enabled.');
 
-    // 1分後に初回チェック、以降は設定された間隔で定期的にチェック
-    this.setTimeoutWithPersistence(60 * 1000, { immediate: true });
+    // 更新確認は再起動後に失われても問題ないため、永続タイマーではなく
+    // プロセス内タイマーを使う。永続タイマーだと再起動ごとに独立した
+    // スケジュールが残り、起動回数に比例して通知チェーンが増えていく。
+    this.later(60 * 1000, () => this.check());
+    this.every((config.updateChecker?.intervalMinutes ?? 60) * 60 * 1000, () =>
+      this.check()
+    );
 
-    return { timeoutCallback: this.timeoutCallback };
-  }
-
-  @bindThis
-  public async timeoutCallback(data?: unknown) {
-    if ((data as { immediate?: boolean } | undefined)?.immediate) {
-      this.check();
-    }
-
-    // 次回のチェックをスケジュール
-    const interval = (config.updateChecker?.intervalMinutes ?? 60) * 60 * 1000;
-    this.setTimeoutWithPersistence(interval);
+    return {};
   }
 
   @bindThis

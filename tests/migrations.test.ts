@@ -6,11 +6,13 @@ import {
   dedupeByField,
   dedupeContexts,
   migrate,
+  removeTimersForModule,
 } from '../src/database/migrations.js';
 import type {
   ContextDoc,
   FriendDoc,
   ModuleDataDoc,
+  TimerDoc,
 } from '../src/database/repositories.js';
 
 const newDb = () => new loki('migration.db', { autosave: false });
@@ -59,12 +61,13 @@ describe('migrate', () => {
     const friends = db.addCollection<FriendDoc>('friends');
     const moduleData = db.addCollection<ModuleDataDoc>('moduleData');
     const contexts = db.addCollection<ContextDoc>('contexts');
+    const timers = db.addCollection<TimerDoc>('timers');
     friends.insert({ userId: 'u1', user: { id: 'u1' } } as FriendDoc);
 
     expect(
       migrate({
         meta,
-        collections: { friends, moduleData, contexts },
+        collections: { friends, moduleData, contexts, timers },
         log: () => {},
       })
     ).toBe(false);
@@ -76,6 +79,7 @@ describe('migrate', () => {
     const friends = db.addCollection<FriendDoc>('friends');
     const moduleData = db.addCollection<ModuleDataDoc>('moduleData');
     const contexts = db.addCollection<ContextDoc>('contexts');
+    const timers = db.addCollection<TimerDoc>('timers');
 
     friends.insert({ userId: 'u1', user: { id: 'u1' } } as FriendDoc);
     friends.insert({ userId: 'u1', user: { id: 'u1' } } as FriendDoc);
@@ -86,7 +90,7 @@ describe('migrate', () => {
 
     const applied = migrate({
       meta,
-      collections: { friends, moduleData, contexts },
+      collections: { friends, moduleData, contexts, timers },
       log: () => {},
     });
 
@@ -95,5 +99,62 @@ describe('migrate', () => {
     expect(friends.count()).toBe(1);
     expect(moduleData.count()).toBe(1);
     expect(contexts.count()).toBe(1);
+  });
+
+  it('removes only update-checker timers when migrating', () => {
+    const db = newDb();
+    const meta: Meta = { lastWakingAt: 0, schemaVersion: 2 };
+    const friends = db.addCollection<FriendDoc>('friends');
+    const moduleData = db.addCollection<ModuleDataDoc>('moduleData');
+    const contexts = db.addCollection<ContextDoc>('contexts');
+    const timers = db.addCollection<TimerDoc>('timers');
+
+    timers.insert({
+      id: 'update-1',
+      module: 'update-checker',
+      insertedAt: 0,
+      delay: 1,
+    });
+    timers.insert({
+      id: 'reminder-1',
+      module: 'reminder',
+      insertedAt: 0,
+      delay: 1,
+    });
+
+    expect(
+      migrate({
+        meta,
+        collections: { friends, moduleData, contexts, timers },
+        log: () => {},
+      })
+    ).toBe(true);
+
+    expect(timers.findOne({ id: 'update-1' })).toBeNull();
+    expect(timers.findOne({ id: 'reminder-1' })).not.toBeNull();
+  });
+});
+
+describe('removeTimersForModule', () => {
+  it('removes all persisted timers for the module', () => {
+    const db = newDb();
+    const timers = db.addCollection<TimerDoc>('timers');
+    timers.insert({
+      id: '1',
+      module: 'update-checker',
+      insertedAt: 0,
+      delay: 1,
+    });
+    timers.insert({
+      id: '2',
+      module: 'update-checker',
+      insertedAt: 0,
+      delay: 1,
+    });
+    timers.insert({ id: '3', module: 'reminder', insertedAt: 0, delay: 1 });
+
+    expect(removeTimersForModule(timers, 'update-checker', () => {})).toBe(2);
+    expect(timers.count()).toBe(1);
+    expect(timers.findOne({ id: '3' })).not.toBeNull();
   });
 });

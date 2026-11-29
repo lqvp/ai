@@ -387,14 +387,19 @@ describe('earthquake_warning module state machine', () => {
   });
 
   it('does not post expired or untrusted Wolfx tsunami information', async () => {
-    const { harness, posts } = createHarness();
+    const { harness, posts, logs } = createHarness();
+    const expired = wolfxTsunami({
+      validUntil: '2026-11-29T08:00:00.000Z',
+    });
 
-    await harness.processWolfxTsunamiData(
-      wolfxTsunami({ validUntil: '2026-11-29T08:00:00.000Z' })
-    );
+    await harness.processWolfxTsunamiData(expired);
+    await harness.processWolfxTsunamiData(expired);
     await harness.processWolfxTsunamiData(wolfxTsunami({ trusted: false }));
 
     expect(posts).toHaveLength(0);
+    expect(
+      logs.filter((log) => log.includes('信頼期限切れ/未確認'))
+    ).toHaveLength(1);
   });
 
   it('chains cleared tsunami information to the previous tsunami post', async () => {
