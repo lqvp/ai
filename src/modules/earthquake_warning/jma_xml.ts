@@ -27,6 +27,7 @@ export interface JmaXmlReport {
   longPeriodAreas: string[];
   comments: string[];
   headlineText?: string;
+  bodyText?: string;
 }
 
 const parser = new XMLParser({
@@ -124,6 +125,16 @@ export function parseJmaXmlFeed(xml: string): JmaXmlFeedEntry[] {
     .filter((entry) => entry.url && entry.product);
 }
 
+function magnitudeText(value: unknown): string | undefined {
+  const raw = text(value);
+  if (raw !== 'NaN') return raw;
+  if (value && typeof value === 'object') {
+    const object = value as Record<string, unknown>;
+    return text(object['@_description']) ?? '不明';
+  }
+  return '不明';
+}
+
 export function parseJmaXmlReport(
   xml: string,
   entry: JmaXmlFeedEntry
@@ -170,12 +181,13 @@ export function parseJmaXmlReport(
     serial: text(head.Serial),
     originTime: text(earthquake.OriginTime),
     hypocenterName: text(hypocenterArea.Name),
-    magnitude: text(earthquake.Magnitude),
+    magnitude: magnitudeText(earthquake.Magnitude),
     maxIntensity: text(observation.MaxInt),
     maxLongPeriod: longPeriods[0],
     longPeriodAreas: longPeriodAreas.slice(0, 8),
     comments,
     headlineText: text(headline.Text),
+    bodyText: text(body.Text),
   };
 }
 
@@ -230,8 +242,8 @@ export function formatJmaXmlSupplementMessage(report: JmaXmlReport): string {
 
   if (report.comments.length > 0) {
     lines.push('', ...report.comments.slice(0, 3));
-  } else if (report.headlineText) {
-    lines.push('', report.headlineText);
+  } else if (report.bodyText || report.headlineText) {
+    lines.push('', report.bodyText || report.headlineText || '');
   }
 
   return lines.join('\n');

@@ -128,6 +128,7 @@ export default class extends Module<EarthquakeWarningData> {
   private hasWolfxSpecialEqBaseline = false;
   private earthquakeInfoBaselinePromise: Promise<boolean> | null = null;
   private earthquakeInfoProcessing: Promise<void> = Promise.resolve();
+  private moduleDisposed = false;
   private hasEarthquakeInfoBaseline = false;
   private stateLoaded = false;
 
@@ -151,9 +152,9 @@ export default class extends Module<EarthquakeWarningData> {
       this.connectWolfxTsunami();
     }
     if (config.earthquakeWarning?.wolfxSpecialEqEnabled ?? true) {
-      this.initializeWolfxSpecialEqBaseline().finally(() =>
-        this.connectWolfxSpecialEq()
-      );
+      this.initializeWolfxSpecialEqBaseline().finally(() => {
+        if (!this.moduleDisposed) this.connectWolfxSpecialEq();
+      });
     }
 
     this.connectP2P();
@@ -604,7 +605,12 @@ export default class extends Module<EarthquakeWarningData> {
         const existing = this.wolfxSpecialEqEvents.get(report.product);
         this.wolfxSpecialEqEvents.set(report.product, {
           product: report.product,
-          signature: wolfxSpecialEqReportSignature(report),
+          signature: wolfxSpecialEqReportSignature(
+            report,
+            typeof report.appendix === 'number'
+              ? payload.appendices?.[report.appendix]
+              : undefined
+          ),
           initialPostId: existing?.initialPostId,
           latestPostId: existing?.latestPostId,
           lastUpdate: existing?.lastUpdate ?? Date.now(),
@@ -661,7 +667,12 @@ export default class extends Module<EarthquakeWarningData> {
         if (!report.product) continue;
         this.wolfxSpecialEqEvents.set(report.product, {
           product: report.product,
-          signature: wolfxSpecialEqReportSignature(report),
+          signature: wolfxSpecialEqReportSignature(
+            report,
+            typeof report.appendix === 'number'
+              ? payload.appendices?.[report.appendix]
+              : undefined
+          ),
           lastUpdate: Date.now(),
         });
       }
@@ -672,18 +683,17 @@ export default class extends Module<EarthquakeWarningData> {
 
     for (const report of payload.reports ?? []) {
       if (!report.product) continue;
-      const signature = wolfxSpecialEqReportSignature(report);
+      const appendix =
+        typeof report.appendix === 'number'
+          ? payload.appendices?.[report.appendix]
+          : undefined;
+      const signature = wolfxSpecialEqReportSignature(report, appendix);
       const existing = this.wolfxSpecialEqEvents.get(report.product);
       if (existing?.signature === signature) continue;
 
       try {
         const post = await this.ai.post({
-          text: generateWolfxSpecialEqMessage(
-            report,
-            typeof report.appendix === 'number'
-              ? payload.appendices?.[report.appendix]
-              : undefined
-          ),
+          text: generateWolfxSpecialEqMessage(report, appendix),
           replyId: existing?.latestPostId || existing?.initialPostId,
         });
         this.wolfxSpecialEqEvents.set(report.product, {
@@ -758,6 +768,7 @@ export default class extends Module<EarthquakeWarningData> {
   }
 
   protected onDispose(): void {
+    this.moduleDisposed = true;
     this.wolfx?.close();
     this.wolfxEarthquakeInfo?.close();
     this.wolfxTsunami?.close();
@@ -1131,8 +1142,14 @@ export default class extends Module<EarthquakeWarningData> {
 
     const earthquakeEvent = this.activeEvents.get(entry.EventID);
     const earthquakeThreadPostId = earthquakeEvent
-      ? (earthquakeEvent.latestPostId ?? earthquakeEvent.initialPostId)
+      ? earthquakeEvent.latestPostId ||
+        earthquakeEvent.initialPostId ||
+        undefined
       : undefined;
+    if (earthquakeEvent && !earthquakeThreadPostId) {
+      this.log(`EEW初報ID確定前の地震情報を保留しました: ${entry.EventID}`);
+      return;
+    }
     const threadPostId = existing?.initialPostId || earthquakeThreadPostId;
     const shouldPost =
       Boolean(threadPostId) ||

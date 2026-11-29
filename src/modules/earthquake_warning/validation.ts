@@ -173,9 +173,10 @@ export function validateWolfxSpecialEqData(
 }
 
 export function wolfxSpecialEqReportSignature(
-  report: NonNullable<WolfxSpecialEqData['reports']>[number]
+  report: NonNullable<WolfxSpecialEqData['reports']>[number],
+  appendix?: string
 ): string {
-  return JSON.stringify(report);
+  return JSON.stringify([report, appendix]);
 }
 
 export function validateWolfxTsunamiData(

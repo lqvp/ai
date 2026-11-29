@@ -455,8 +455,8 @@ export function generateP2PQuakeEarthquakeInfoMessage(
     `**発生時刻** ${eventTime}`,
     `**震源地** ${hypocenter.name}`,
     `**最大震度** ${formatIntensityBadge(maxScale)}`,
-    `**マグニチュード** ${hypocenter.magnitude}`,
-    `**震源の深さ** 約${hypocenter.depth}km`,
+    `**マグニチュード** ${hypocenter.magnitude < 0 ? '不明' : hypocenter.magnitude}`,
+    `**震源の深さ** ${hypocenter.depth < 0 ? '不明' : hypocenter.depth === 0 ? 'ごく浅い' : `約${hypocenter.depth}km`}`,
     `**津波** ${tsunamiKindLabel(earthquake.domesticTsunami)}`,
   ];
 
@@ -643,10 +643,9 @@ export function generateWolfxTsunamiMessage(data: WolfxTsunamiData): string {
       const wave = formatTsunamiWave(area);
       lines.push(`- ${area.name}${wave ? `: ${wave}` : ''}`);
     }
-    const total = orderedGroups.reduce(
-      (count, [, areas]) => count + areas.length,
-      0
-    );
+    const total = orderedGroups
+      .filter(([level]) => level !== 'cleared')
+      .reduce((count, [, areas]) => count + areas.length, 0);
     if (total > detailAreas.length) {
       lines.push(`- ほか${total - detailAreas.length}地域`);
     }
