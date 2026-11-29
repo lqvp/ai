@@ -1,16 +1,22 @@
 import type loki from 'lokijs';
 import type { Meta } from '@/ai.js';
-import type { ContextDoc, FriendDoc, ModuleDataDoc } from './repositories.js';
+import type {
+  ContextDoc,
+  FriendDoc,
+  ModuleDataDoc,
+  TimerDoc,
+} from './repositories.js';
 
 /**
  * `memory.json` のスキーマ版。
  *
  * - v1: 初版（暗黙。meta.schemaVersion なし）
  * - v2: friends.userId / moduleData.module / contexts の重複を一意化
+ * - v3: update-checker の永続タイマー多重化を解消
  *
  * 形を変えるときはこの値を上げ、`migrate()` に変換を足す。
  */
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export type MigrationContext = {
   meta: Meta;
@@ -18,6 +24,7 @@ export type MigrationContext = {
     contexts: loki.Collection<ContextDoc>;
     friends: loki.Collection<FriendDoc>;
     moduleData: loki.Collection<ModuleDataDoc>;
+    timers: loki.Collection<TimerDoc>;
   };
   log: (message: string) => void;
 };
@@ -82,6 +89,21 @@ export function dedupeContexts(
   return duplicates.length;
 }
 
+export function removeTimersForModule(
+  collection: loki.Collection<TimerDoc>,
+  module: string,
+  log: (message: string) => void
+): number {
+  const timers = collection.find({ module });
+  for (const timer of timers) collection.remove(timer);
+
+  if (timers.length > 0) {
+    log(`Removed ${timers.length} persisted timer(s) for ${module}`);
+  }
+
+  return timers.length;
+}
+
 /**
  * スキーマを最新版に合わせる。何もせず終わった場合は false を返す。
  */
@@ -93,10 +115,22 @@ export function migrate(context: MigrationContext): boolean {
     `Migrating the memory: schema v${from} -> v${CURRENT_SCHEMA_VERSION}`
   );
 
-  // v1 -> v2: 重複ドキュメントの掃除
-  dedupeByField(context.collections.friends, 'userId', context.log);
-  dedupeByField(context.collections.moduleData, 'module', context.log);
-  dedupeContexts(context.collections.contexts, context.log);
+  if (from < 2) {
+    // v1 -> v2: 重複ドキュメントの掃除
+    dedupeByField(context.collections.friends, 'userId', context.log);
+    dedupeByField(context.collections.moduleData, 'module', context.log);
+    dedupeContexts(context.collections.contexts, context.log);
+  }
+
+  if (from < 3) {
+    // v2 -> v3: update-checker は永続タイマーを使わなくなったため、
+    // 過去の再起動で増殖したスケジュールを一度だけ掃除する。
+    removeTimersForModule(
+      context.collections.timers,
+      'update-checker',
+      context.log
+    );
+  }
 
   context.meta.schemaVersion = CURRENT_SCHEMA_VERSION;
   return true;

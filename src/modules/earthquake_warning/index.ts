@@ -132,6 +132,7 @@ export default class extends Module<EarthquakeWarningData> {
   private jmaXmlProcessing: Promise<void> = Promise.resolve();
   private earthquakeInfoEvents: Map<string, EarthquakeInfoEvent> = new Map();
   private wolfxTsunamiEvents: Map<string, WolfxTsunamiEvent> = new Map();
+  private wolfxTsunamiSkipLogSignatures: Map<string, string> = new Map();
   private wolfxTsunamiProcessing: Promise<void> = Promise.resolve();
   private wolfxSpecialEqEvents: Map<string, WolfxSpecialEqEvent> = new Map();
   private wolfxSpecialEqProcessing: Promise<void> = Promise.resolve();
@@ -570,14 +571,19 @@ export default class extends Module<EarthquakeWarningData> {
     const isCancellation =
       data.report?.status === 'cancelled' && Boolean(existing?.latestPostId);
     if (!isCancellation) {
+      let skipMessage: string | undefined;
       if (!isReportableWolfxTsunami(data)) {
-        this.log(`投稿対象外の津波状態をスキップしました: ${data.status}`);
-        return;
+        skipMessage = `投稿対象外の津波状態をスキップしました: ${data.status}`;
+      } else if (!isTrustedWolfxTsunami(data)) {
+        skipMessage = `信頼期限切れ/未確認の津波情報をスキップしました: ${data.status}`;
       }
-      if (!isTrustedWolfxTsunami(data)) {
-        this.log(
-          `信頼期限切れ/未確認の津波情報をスキップしました: ${data.status}`
-        );
+
+      if (skipMessage) {
+        const skipSignature = `${signature}:${skipMessage}`;
+        if (this.wolfxTsunamiSkipLogSignatures.get(key) !== skipSignature) {
+          this.log(skipMessage);
+          this.wolfxTsunamiSkipLogSignatures.set(key, skipSignature);
+        }
         return;
       }
     }
@@ -592,6 +598,7 @@ export default class extends Module<EarthquakeWarningData> {
 
     try {
       const post = await this.ai.post({ text, replyId });
+      this.wolfxTsunamiSkipLogSignatures.delete(key);
       this.wolfxTsunamiEvents.set(key, {
         key,
         signature,
@@ -1577,6 +1584,7 @@ export default class extends Module<EarthquakeWarningData> {
   private cleanupState(): void {
     const now = Date.now();
     let changed = false;
+    this.wolfxTsunamiSkipLogSignatures.clear();
 
     for (const [eventId, event] of this.activeEvents) {
       const ttl =

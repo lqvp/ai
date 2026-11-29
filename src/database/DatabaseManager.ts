@@ -157,6 +157,7 @@ export default class DatabaseManager {
           contexts: this.contexts,
           friends: this.friends,
           moduleData: this.moduleData,
+          timers: this.timers,
         },
         log: this.log,
       });

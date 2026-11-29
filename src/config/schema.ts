@@ -849,10 +849,11 @@ function validateAndResolve(input: RawConfig): Config {
     }
     if (
       updateChecker.repository !== undefined &&
-      !/^[\w.-]+\/[\w.-]+$/.test(String(updateChecker.repository))
+      (typeof updateChecker.repository !== 'string' ||
+        !/^[\w.-]+\/[\w.-]+$/.test(updateChecker.repository))
     ) {
       issues.push(
-        'updateChecker.repository は owner/repo 形式で指定してください'
+        'updateChecker.repository は owner/repo 形式の文字列で指定してください'
       );
     }
     raw.updateChecker = updateChecker;

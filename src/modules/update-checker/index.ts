@@ -14,7 +14,13 @@ type GitHubRelease = {
   html_url: string;
 };
 
-export default class UpdateCheckerModule extends Module {
+type UpdateCheckerModuleData = {
+  notifiedRelease?: string;
+};
+
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+export default class UpdateCheckerModule extends Module<UpdateCheckerModuleData> {
   public readonly name = 'update-checker';
 
   @bindThis
@@ -25,21 +31,36 @@ export default class UpdateCheckerModule extends Module {
 
     this.log('Update checker is enabled.');
 
-    // 1分後に初回チェック、以降は設定された間隔で定期的にチェック
-    this.setTimeoutWithPersistence(60 * 1000, { immediate: true });
+    // 更新確認は再起動後に失われても問題ないため、永続タイマーではなく
+    // プロセス内タイマーを使う。永続タイマーだと再起動ごとに独立した
+    // スケジュールが残り、起動回数に比例して通知チェーンが増えていく。
+    this.scheduleCheck(60 * 1000);
 
-    return { timeoutCallback: this.timeoutCallback };
+    return {};
   }
 
-  @bindThis
-  public async timeoutCallback(data?: unknown) {
-    if ((data as { immediate?: boolean } | undefined)?.immediate) {
-      this.check();
-    }
+  private intervalMs(): number {
+    return (config.updateChecker?.intervalMinutes ?? 60) * 60 * 1000;
+  }
 
-    // 次回のチェックをスケジュール
-    const interval = (config.updateChecker?.intervalMinutes ?? 60) * 60 * 1000;
-    this.setTimeoutWithPersistence(interval);
+  private scheduleCheck(delayMs: number): void {
+    this.scheduleAfter(delayMs, () => {
+      void this.check().finally(() => {
+        this.scheduleCheck(this.intervalMs());
+      });
+    });
+  }
+
+  private scheduleAfter(delayMs: number, callback: () => void): void {
+    const chunk = Math.min(delayMs, MAX_TIMER_DELAY_MS);
+    this.later(chunk, () => {
+      const remaining = delayMs - chunk;
+      if (remaining > 0) {
+        this.scheduleAfter(remaining, callback);
+      } else {
+        callback();
+      }
+    });
   }
 
   @bindThis
@@ -72,11 +93,18 @@ export default class UpdateCheckerModule extends Module {
       if (isNewerVersion(latestVersion, currentVersion)) {
         this.log(`New version found: ${latestVersion}`);
         const master = config.master;
+        const data = this.getData();
+        const releaseKey = `${repo.toLowerCase()}@${latestVersion}`;
+        if (data.notifiedRelease === releaseKey) {
+          this.log(`Already notified for release: ${releaseKey}`);
+          return;
+        }
         if (master) {
-          this.ai.post({
+          await this.ai.post({
             text: `@${master} 新しいバージョン **${latestVersion}** がリリースされました！🎉\n[リリースノート](${release.html_url})\n\n現在のバージョンは ${currentVersion} です。`,
             visibility: 'home',
           });
+          this.setData({ ...this.getData(), notifiedRelease: releaseKey });
         }
       }
     } catch (error) {

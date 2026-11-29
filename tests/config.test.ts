@@ -59,6 +59,15 @@ describe('resolveConfig', () => {
     ).toThrow(ConfigError);
   });
 
+  it('rejects non-string update checker repositories', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        updateChecker: { repository: ['lqvp/ai'] as never },
+      })
+    ).toThrow(ConfigError);
+  });
+
   it('rejects out-of-range maxResults', () => {
     expect(() =>
       resolveConfig({
