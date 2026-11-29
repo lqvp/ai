@@ -88,18 +88,23 @@ export class FriendRepository {
    * 長期間インタラクションがなく、関係値もモジュールデータも残っていない
    * 友達ドキュメントを削除する。削除数を返す。
    *
-   * 結婚済み、親愛度が一定以上、perModulesData があるものは残す。
-   * (ユーザーの関係値や進行状態を不意に消さないため)
+   * 結婚済み、呼び名設定済み、親愛度が一定以上、perModulesData がある
+   * ものは残す。(ユーザーの関係値や進行状態を不意に消さないため)
    */
   public removeInactiveFriends(
     inactiveSinceMs: number,
-    now: number = Date.now()
+    now: number = Date.now(),
+    protectedUserIds: ReadonlySet<string> = new Set()
   ): number {
     const removed: FriendDoc[] = [];
     for (const doc of this.collection.find()) {
       const last = doc.lastInteractedAt ?? now;
       if (now - last < inactiveSinceMs) continue;
+      // リマインダー等の継続的な仕掛かりがあるユーザーは残す
+      if (protectedUserIds.has(doc.userId)) continue;
       if (doc.married) continue;
+      // ユーザーが設定した呼び名は再設定しないと復元できないため残す
+      if (doc.name != null) continue;
       if ((doc.love ?? 0) >= 10) continue;
       const modulesData = doc.perModulesData as
         | Record<string, unknown>

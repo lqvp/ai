@@ -79,16 +79,29 @@ describe('FriendRepository', () => {
     });
     insert({ userId: 'loved', lastInteractedAt: now - year - 1000, love: 50 });
     insert({
+      userId: 'named',
+      lastInteractedAt: now - year - 1000,
+      name: 'あだ名',
+    });
+    insert({
+      userId: 'reminded',
+      lastInteractedAt: now - year - 1000,
+    });
+    insert({
       userId: 'gamedata',
       lastInteractedAt: now - year - 1000,
       perModulesData: { reversi: { lastPlayedAt: '2026-01-01' } },
     });
 
-    expect(repo.removeInactiveFriends(year, now)).toBe(1);
+    expect(repo.removeInactiveFriends(year, now, new Set(['reminded']))).toBe(
+      1
+    );
     expect(repo.findById('stale')).toBeNull();
     expect(repo.findById('recent')).not.toBeNull();
     expect(repo.findById('married')).not.toBeNull();
     expect(repo.findById('loved')).not.toBeNull();
+    expect(repo.findById('named')).not.toBeNull();
+    expect(repo.findById('reminded')).not.toBeNull();
     expect(repo.findById('gamedata')).not.toBeNull();
   });
 });
