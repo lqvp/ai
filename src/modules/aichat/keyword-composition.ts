@@ -16,10 +16,13 @@ export type KeywordCompositionDeps = {
     | null
   >;
   post: (options: { text: string }) => Promise<unknown>;
-  /** その日(JST)に覚えた単語を返す */
-  getTodaysKeywords: () => string[];
+  /** sinceMs以降に覚えた単語を返す */
+  getKeywordsSince: (sinceMs: number) => string[];
   getLastCompositionDate: () => string | undefined;
   setLastCompositionDate: (dateKey: string) => void;
+  /** 前回作文を実行した時刻(エポックms)。未取得ならundefined */
+  getLastCompositionAt: () => number | undefined;
+  setLastCompositionAt: (ms: number) => void;
 };
 
 export const KEYWORD_COMPOSITION_HOUR = 21;
@@ -58,9 +61,14 @@ export async function maybePostKeywordComposition(
   // 0個でも「その日の実行済み」として記録し、同日の再評価を防ぐ
   deps.setLastCompositionDate(dateKey);
 
-  const keywords = deps.getTodaysKeywords();
+  // 前回実行時からの watermark で集計し、集計遅延で単語が抜けないようにする。
+  // 初回は直近24時間にフォールバックする
+  const now = Date.now();
+  const sinceMs = deps.getLastCompositionAt() ?? now - 24 * 60 * 60 * 1000;
+  const keywords = deps.getKeywordsSince(sinceMs);
   if (keywords.length === 0) {
-    log('本日覚えた単語がないため、単語作文ノートは投稿しません');
+    deps.setLastCompositionAt(now);
+    log('覚えた単語がないため、単語作文ノートは投稿しません');
     return;
   }
 
@@ -99,14 +107,17 @@ export async function maybePostKeywordComposition(
       log('単語作文ノートの生成結果が不正なため投稿をスキップします。');
       return;
     }
-    if (!keywords.some((k) => normalizedText.includes(k))) {
+    const unused = keywords.filter((k) => !normalizedText.includes(k));
+    if (unused.length > 0) {
+      // watermarkを進めないので翌日の作文で再挑戦する
       log(
-        '生成結果に覚えた単語が1つも使われていないため投稿をスキップします。'
+        `生成結果に使われていない単語があるため投稿をスキップします: ${unused.join(', ')}`
       );
       return;
     }
 
     await deps.post({ text: normalizedText });
+    deps.setLastCompositionAt(now);
   } catch (error: unknown) {
     log(
       `単語作文ノート処理中に例外が発生したため投稿をスキップします: ${String(error)}`

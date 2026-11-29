@@ -1023,9 +1023,6 @@ export default class extends Module {
 
   @bindThis
   private async keywordComposition() {
-    // 直近24時間のローリング窓にすることで、21時の集計後〜深夜に覚えた単語も
-    // 翌日の作文対象から漏れないようにする
-    const windowStartMs = Date.now() - 24 * 60 * 60 * 1000;
     await maybePostKeywordComposition({
       log: (message) => this.log(message),
       getProvider: () => this.getProvider(),
@@ -1035,10 +1032,10 @@ export default class extends Module {
         return `${res.text}${res.metadataSuffix}`;
       },
       post: (options) => this.ai.post(options),
-      getTodaysKeywords: () => {
+      getKeywordsSince: (sinceMs) => {
         if (!this.learnedKeywords) return [];
         return this.learnedKeywords
-          .find({ learnedAt: { $gte: windowStartMs } })
+          .find({ learnedAt: { $gte: sinceMs } })
           .map((item) => item.keyword);
       },
       getLastCompositionDate: () =>
@@ -1048,6 +1045,15 @@ export default class extends Module {
         this.setData({
           ...this.getData(),
           lastKeywordCompositionDate: dateKey,
+        });
+      },
+      getLastCompositionAt: () =>
+        (this.getData() as { lastKeywordCompositionAt?: number })
+          .lastKeywordCompositionAt,
+      setLastCompositionAt: (ms) => {
+        this.setData({
+          ...this.getData(),
+          lastKeywordCompositionAt: ms,
         });
       },
     });

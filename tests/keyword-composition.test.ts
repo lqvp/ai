@@ -22,17 +22,19 @@ function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
     getProvider: () => 'gemini',
     genText: (aiChat) => {
       generated.push({ prompt: aiChat.prompt });
-      return Promise.resolve('藍という単語を覚えたので使ってみます！');
+      return Promise.resolve('藍と寿司を覚えたので両方使ってみます！');
     },
     post: (options) => {
       posts.push(options);
       return Promise.resolve({});
     },
-    getTodaysKeywords: () => ['藍', '寿司'],
+    getKeywordsSince: () => ['藍', '寿司'],
     getLastCompositionDate: () => lastDate,
     setLastCompositionDate: (d) => {
       lastDate = d;
     },
+    getLastCompositionAt: () => undefined,
+    setLastCompositionAt: () => undefined,
     ...overrides,
   };
   return { deps, posts, generated, getLastDate: () => lastDate };
@@ -84,7 +86,7 @@ describe('keyword composition', () => {
   it('posts nothing and still marks done when no keywords learned', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
-    const h = createDeps({ getTodaysKeywords: () => [] });
+    const h = createDeps({ getKeywordsSince: () => [] });
 
     await maybePostKeywordComposition(h.deps);
 
@@ -99,6 +101,19 @@ describe('keyword composition', () => {
     vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
     const h = createDeps({
       genText: () => Promise.resolve({ error: true as const, errorCode: 500 }),
+    });
+
+    await maybePostKeywordComposition(h.deps);
+
+    expect(h.posts).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it('does not post when some keywords are unused', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
+    const h = createDeps({
+      genText: () => Promise.resolve('藍だけを使った文章'),
     });
 
     await maybePostKeywordComposition(h.deps);
