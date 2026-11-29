@@ -7,6 +7,7 @@ import {
   dedupeContexts,
   migrate,
   removeTimersForModule,
+  slimFriendUsers,
 } from '../src/database/migrations.js';
 import type {
   ContextDoc,
@@ -159,5 +160,74 @@ describe('removeTimersForModule', () => {
     expect(removeTimersForModule(timers, 'update-checker', () => {})).toBe(2);
     expect(timers.count()).toBe(1);
     expect(timers.findOne({ id: '3' })).not.toBeNull();
+  });
+});
+
+describe('slimFriendUsers', () => {
+  it('strips extra user fields and sets lastInteractedAt', () => {
+    const db = newDb();
+    const friends = db.addCollection<FriendDoc>('friends');
+    friends.insert({
+      userId: 'u1',
+      user: {
+        id: 'u1',
+        username: 'user1',
+        host: 'example.com',
+        name: 'ユーザー1',
+        birthday: '2000-01-01',
+        avatarUrl: 'https://example.com/avatar.png',
+        emojis: [{ name: 'x', url: 'y' }],
+        instance: { name: 'big-object' },
+      },
+    } as unknown as FriendDoc);
+
+    expect(slimFriendUsers(friends, () => {})).toBe(1);
+
+    const doc = friends.findOne({ userId: 'u1' })!;
+    expect(doc.user).toEqual({
+      id: 'u1',
+      username: 'user1',
+      host: 'example.com',
+      name: 'ユーザー1',
+      birthday: '2000-01-01',
+    });
+    expect(doc.lastInteractedAt).toBeTypeOf('number');
+  });
+
+  it('keeps existing lastInteractedAt', () => {
+    const db = newDb();
+    const friends = db.addCollection<FriendDoc>('friends');
+    friends.insert({
+      userId: 'u1',
+      user: { id: 'u1', username: 'user1' },
+      lastInteractedAt: 123,
+    } as FriendDoc);
+
+    slimFriendUsers(friends, () => {});
+    expect(friends.findOne({ userId: 'u1' })!.lastInteractedAt).toBe(123);
+  });
+
+  it('runs as part of migration from v3', () => {
+    const db = newDb();
+    const meta: Meta = { lastWakingAt: 0, schemaVersion: 3 };
+    const friends = db.addCollection<FriendDoc>('friends');
+    const moduleData = db.addCollection<ModuleDataDoc>('moduleData');
+    const contexts = db.addCollection<ContextDoc>('contexts');
+    const timers = db.addCollection<TimerDoc>('timers');
+
+    friends.insert({
+      userId: 'u1',
+      user: { id: 'u1', username: 'user1', avatarUrl: 'x' },
+    } as unknown as FriendDoc);
+
+    migrate({
+      meta,
+      collections: { friends, moduleData, contexts, timers },
+      log: () => {},
+    });
+
+    const doc = friends.findOne({ userId: 'u1' })!;
+    expect(doc.user).toEqual({ id: 'u1', username: 'user1' });
+    expect(doc.lastInteractedAt).toBeTypeOf('number');
   });
 });

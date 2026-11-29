@@ -31,6 +31,7 @@ export default class DatabaseManager {
   public moduleData!: loki.Collection<ModuleDataDoc>;
   public repositories!: Repositories;
   private log: (message: string) => void;
+  private filePath?: string;
 
   constructor(
     onReady: () => void,
@@ -62,6 +63,7 @@ export default class DatabaseManager {
       process.env.NODE_ENV === 'test'
         ? path.resolve(memoryDir, 'test.memory.json')
         : path.resolve(memoryDir, 'memory.json');
+    this.filePath = file;
 
     this.log(`Loading the memory from ${file}...`);
 
@@ -151,6 +153,30 @@ export default class DatabaseManager {
 
     // スキーマのマイグレーション（重複の掃除など）。必要なときだけ走る。
     try {
+      // 不可逆な変換を行う前に、ディスク上の移行前ファイルを退避する。
+      // autosave が走ると移行後の内容で上書きされるため、このタイミングでしか
+      // 移行前の状態を残せない。バックアップに失敗した場合は移行自体を
+      // 行わず起動を続ける(旧スキーマのままでも読み取りは可能なため)。
+      const fromVersion = meta.schemaVersion ?? 1;
+      if (
+        fromVersion < CURRENT_SCHEMA_VERSION &&
+        this.filePath != null &&
+        fs.existsSync(this.filePath)
+      ) {
+        const backupPath = `${this.filePath}.v${fromVersion}.bak`;
+        try {
+          fs.copyFileSync(this.filePath, backupPath);
+          this.log(chalk.blue(`Backed up the memory to ${backupPath}`));
+        } catch (backupErr) {
+          this.log(
+            chalk.red(
+              `Failed to back up the memory to ${backupPath}; skipping migration: ${String(backupErr)}`
+            )
+          );
+          return;
+        }
+      }
+
       const applied = migrate({
         meta,
         collections: {
@@ -169,6 +195,33 @@ export default class DatabaseManager {
       }
     } catch (err) {
       this.log(chalk.red(`Failed to migrate the memory: ${String(err)}`));
+    }
+
+    // 長期間インタラクションがなく関係値もない友達を起動時に掃除する。
+    // friends は無期限に増え続ける唯一の大きいコレクションで、
+    // memory.json は全量シリアライズのためサイズがそのまま書き込みコストになる。
+    try {
+      // アクティブなリマインダーがあるユーザーは通知が止まるため削除しない。
+      // reminds コレクションは reminder モジュール所有だが、永続化ファイルに
+      // 残っていればモジュール起動前でも参照できる(無ければリマインダーも無い)。
+      const remindsCollection = this.db.getCollection<{ userId: string }>(
+        'reminds'
+      );
+      const protectedUserIds = new Set(
+        (remindsCollection?.find() ?? []).map((remind) => remind.userId)
+      );
+      const removed = this.repositories.friends.removeInactiveFriends(
+        365 * 24 * 60 * 60 * 1000,
+        Date.now(),
+        protectedUserIds
+      );
+      if (removed > 0) {
+        this.log(chalk.blue(`Removed ${removed} inactive friend(s)`));
+      }
+    } catch (err) {
+      this.log(
+        chalk.red(`Failed to clean up inactive friends: ${String(err)}`)
+      );
     }
   }
 

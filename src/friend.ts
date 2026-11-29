@@ -5,9 +5,23 @@ import type { User } from '@/misskey/types.js';
 import IModule from '@/module.js';
 import getDate from '@/utils/get-date.js';
 
+/**
+ * friends コレクションに永続化する最小限のユーザー情報。
+ * MisskeyのUserオブジェクトは1件あたり数KBあり、全件保存すると
+ * memory.json の大半を占めるため、利用されているフィールドだけに絞る。
+ * 利用箇所: acct (username/host), birthday 検索 (birthday), 表示名 (name)
+ */
+export type FriendUser = {
+  id: string;
+  username: string;
+  host?: string | null;
+  name?: string | null;
+  birthday?: string | null;
+};
+
 export type FriendDoc = {
   userId: string;
-  user: User;
+  user: FriendUser;
   name?: string | null;
   love?: number;
   lastLoveIncrementedAt?: string;
@@ -16,6 +30,8 @@ export type FriendDoc = {
   married?: boolean;
   transferCode?: string;
   reversiStrength?: number | null;
+  /** このユーザーとの最終インタラクション時刻。長期間ない友達は掃除対象 */
+  lastInteractedAt?: number;
 };
 
 export default class Friend {
@@ -53,9 +69,15 @@ export default class Friend {
 
   @bindThis
   public updateUser(user: Partial<User>) {
+    // 永続化するのは FriendUser のフィールドだけに絞る
+    const u = user as Partial<FriendUser>;
     this.doc.user = {
       ...this.doc.user,
-      ...user,
+      ...(u.id !== undefined ? { id: u.id } : {}),
+      ...(u.username !== undefined ? { username: u.username } : {}),
+      ...(u.host !== undefined ? { host: u.host } : {}),
+      ...(u.name !== undefined ? { name: u.name } : {}),
+      ...(u.birthday !== undefined ? { birthday: u.birthday } : {}),
     };
     this.save();
   }
