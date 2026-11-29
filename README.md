@@ -9,7 +9,7 @@
 Misskey用の日本語Botです。
 
 ## インストール
-> Node.js 22 以上と pnpm 10 と MeCab (オプション) がインストールされている必要があります。
+> Node.js 22 以上と pnpm 12 と MeCab (オプション) がインストールされている必要があります。
 
 まず適当なディレクトリに `git clone` します。
 次にそのディレクトリに `config.toml` を作成します。中身は次のexampleを参照してください。
@@ -40,12 +40,12 @@ https://github.com/lqvp/ai/blob/master/example.config.toml
 ## 開発
 
 ```sh
-pnpm dev          # tsc ウォッチ + nodemon
-pnpm typecheck    # src と tests の型チェック
+pnpm dev          # chokidar + tsrs ビルド + nodemon
+pnpm typecheck    # src と tests の型チェック (tsrs)
 pnpm test         # vitest
-pnpm lint         # biome check --write
+pnpm lint         # oxlint --fix + oxfmt
 pnpm lint:ci      # CI 用（書き換えなし）
-pnpm build        # 本番ビルド（tsc + tsc-alias で @/ エイリアスを解決）
+pnpm build        # 本番ビルド（tsrs + tsc-alias で @/ エイリアスを解決）
 ```
 
 CI (`.github/workflows/ci.yml`) では typecheck / lint / test / build を実行します。
