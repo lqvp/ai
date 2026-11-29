@@ -162,22 +162,20 @@ describe('DatabaseManager migration backup', () => {
     // 移行前スキーマを模した内容(縮小前のfat userを含む)を書いておく。
     // バックアップがこの内容を保持していれば、移行後の状態ではなく
     // 移行前の状態が退避されていることになる。
-    writeFileSync(
-      file,
-      JSON.stringify({
-        collections: [
-          {
-            name: 'friends',
-            data: [
-              {
-                userId: 'u1',
-                user: { id: 'u1', username: 'user1', avatarUrl: 'fat' },
-              },
-            ],
-          },
-        ],
-      })
-    );
+    const preMigrationContent = JSON.stringify({
+      collections: [
+        {
+          name: 'friends',
+          data: [
+            {
+              userId: 'u1',
+              user: { id: 'u1', username: 'user1', avatarUrl: 'fat' },
+            },
+          ],
+        },
+      ],
+    });
+    writeFileSync(file, preMigrationContent);
 
     const db = new loki(file, { autosave: false });
     const meta = db.addCollection<{
@@ -201,7 +199,7 @@ describe('DatabaseManager migration backup', () => {
     // バックアップには移行前の fat user が残っている
     expect(existsSync(`${file}.v3.bak`)).toBe(true);
     const backup = readFileSync(`${file}.v3.bak`, 'utf8');
-    expect(backup).toContain('avatarUrl');
+    expect(backup).toBe(preMigrationContent);
     // インメモリ側は移行済みで縮小されている
     const doc = manager.friends.findOne({ userId: 'u1' }) as unknown as {
       user: { avatarUrl?: string };
