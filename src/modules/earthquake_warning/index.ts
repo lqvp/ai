@@ -20,6 +20,7 @@ import {
   parseJmaXmlFeed,
   parseJmaXmlReport,
   type JmaXmlFeedEntry,
+  type JmaXmlReport,
 } from './jma_xml.js';
 import { ManagedSocket } from './socket.js';
 import type {
@@ -54,6 +55,13 @@ import {
   wolfxTsunamiSignature,
 } from './validation.js';
 
+type PendingJmaXmlEntry = {
+  entry: JmaXmlFeedEntry;
+  report: JmaXmlReport;
+  firstAttempt: number;
+  lastAttempt: number;
+};
+
 type EarthquakeWarningData = {
   activeEvents?: Record<string, EarthquakeEvent>;
   lastEarthquakeData?: Record<string, WolfxEarthquakeData>;
@@ -65,10 +73,7 @@ type EarthquakeWarningData = {
   wolfxSpecialEqEvents?: Record<string, WolfxSpecialEqEvent>;
   detailedEarthquakePosts?: Record<string, string>;
   processedJmaXmlIds?: Record<string, number>;
-  pendingJmaXmlEntries?: Record<
-    string,
-    { entry: JmaXmlFeedEntry; lastAttempt: number }
-  >;
+  pendingJmaXmlEntries?: Record<string, PendingJmaXmlEntry>;
 };
 
 const STALE_NEW_EVENT_MS = 10 * 60 * 1000;
@@ -123,10 +128,7 @@ export default class extends Module<EarthquakeWarningData> {
   private detailedEarthquakePosts: Map<string, string> = new Map();
   private processedJmaXmlIds: Map<string, number> = new Map();
   private failedJmaXmlIds: Map<string, number> = new Map();
-  private pendingJmaXmlEntries: Map<
-    string,
-    { entry: JmaXmlFeedEntry; lastAttempt: number }
-  > = new Map();
+  private pendingJmaXmlEntries: Map<string, PendingJmaXmlEntry> = new Map();
   private jmaXmlProcessing: Promise<void> = Promise.resolve();
   private earthquakeInfoEvents: Map<string, EarthquakeInfoEvent> = new Map();
   private wolfxTsunamiEvents: Map<string, WolfxTsunamiEvent> = new Map();
@@ -946,8 +948,19 @@ export default class extends Module<EarthquakeWarningData> {
       if (failedAt < staleBefore) this.failedJmaXmlIds.delete(id);
     }
     for (const [id, pending] of this.pendingJmaXmlEntries) {
-      if (pending.lastAttempt < staleBefore)
+      if (pending.firstAttempt < staleBefore)
         this.pendingJmaXmlEntries.delete(id);
+    }
+
+    const duePending = [...this.pendingJmaXmlEntries.entries()]
+      .filter(([, pending]) => now - pending.lastAttempt >= 60 * 1000)
+      .sort(
+        ([, a], [, b]) =>
+          Date.parse(a.report.reportDateTime ?? a.entry.updated) -
+          Date.parse(b.report.reportDateTime ?? b.entry.updated)
+      );
+    for (const [id, pending] of duePending) {
+      await this.processPendingJmaXmlEntry(id, pending);
     }
 
     const entries = parseJmaXmlFeed(xml)
@@ -958,12 +971,8 @@ export default class extends Module<EarthquakeWarningData> {
         const failedAt = this.failedJmaXmlIds.get(entry.id);
         return !failedAt || now - failedAt >= 10 * 60 * 1000;
       })
-      .slice(0, 3);
-
-    const pendingRetry = [...this.pendingJmaXmlEntries.values()].find(
-      (pending) => now - pending.lastAttempt >= 60 * 1000
-    );
-    if (pendingRetry) entries.push(pendingRetry.entry);
+      .slice(0, 3)
+      .sort((a, b) => Date.parse(a.updated) - Date.parse(b.updated));
 
     for (const entry of entries) {
       await this.processJmaXmlEntry(entry);
@@ -972,62 +981,111 @@ export default class extends Module<EarthquakeWarningData> {
 
   private async processJmaXmlEntry(entry: JmaXmlFeedEntry): Promise<void> {
     this.processedJmaXmlIds.set(entry.id, Date.now());
+
+    let report: JmaXmlReport;
     try {
       const xml = await got(entry.url, { timeout: { request: 10_000 } }).text();
-      const report = parseJmaXmlReport(xml, entry);
-      if (!isJmaXmlSupplementalReport(report)) {
-        this.pendingJmaXmlEntries.delete(entry.id);
-        this.persistState();
-        return;
-      }
-
-      const replyId = this.findJmaXmlReplyTarget(
-        report.eventId,
-        report.originTime,
-        report.hypocenterName
-      );
-      if (!replyId) {
-        this.processedJmaXmlIds.delete(entry.id);
-        this.pendingJmaXmlEntries.delete(entry.id);
-        this.pendingJmaXmlEntries.set(entry.id, {
-          entry,
-          lastAttempt: Date.now(),
-        });
-        this.persistState();
-        this.log(`返信先確定前の気象庁XML補足を保留しました: ${report.title}`);
-        return;
-      }
-
-      const post = await this.ai.post({
-        text: formatJmaXmlSupplementMessage(report),
-        replyId,
-      });
-      if (report.eventId) {
-        const infoEvent = this.earthquakeInfoEvents.get(report.eventId);
-        if (infoEvent && !infoEvent.initialPostId) {
-          this.earthquakeInfoEvents.set(report.eventId, {
-            ...infoEvent,
-            initialPostId: post.id,
-          });
-        }
-      }
-      this.failedJmaXmlIds.delete(entry.id);
-      this.pendingJmaXmlEntries.delete(entry.id);
-      this.persistState();
-      this.log(`気象庁XML補足情報を送信しました: ${report.title}`);
+      report = parseJmaXmlReport(xml, entry);
     } catch (error) {
       this.processedJmaXmlIds.delete(entry.id);
-      const pending = this.pendingJmaXmlEntries.get(entry.id);
-      if (pending) {
-        pending.lastAttempt = Date.now();
-        this.pendingJmaXmlEntries.delete(entry.id);
-        this.pendingJmaXmlEntries.set(entry.id, pending);
-      } else {
-        this.failedJmaXmlIds.set(entry.id, Date.now());
-      }
+      this.failedJmaXmlIds.set(entry.id, Date.now());
       this.persistState();
-      this.log(`気象庁XML処理エラー: ${error}`);
+      this.log(`気象庁XML取得エラー: ${error}`);
+      return;
     }
+
+    if (!isJmaXmlSupplementalReport(report)) {
+      this.persistState();
+      return;
+    }
+
+    const replyId = this.findJmaXmlReplyTarget(
+      report.eventId,
+      report.originTime,
+      report.hypocenterName
+    );
+    if (!replyId) {
+      this.deferJmaXmlReport(entry, report);
+      this.log(`返信先確定前の気象庁XML補足を保留しました: ${report.title}`);
+      return;
+    }
+
+    try {
+      await this.postJmaXmlReport(report, replyId);
+      this.finishPendingJmaXmlEntry(entry.id);
+      this.log(`気象庁XML補足情報を送信しました: ${report.title}`);
+    } catch (error) {
+      this.deferJmaXmlReport(entry, report);
+      this.log(`気象庁XML送信エラー: ${error}`);
+    }
+  }
+
+  private deferJmaXmlReport(
+    entry: JmaXmlFeedEntry,
+    report: JmaXmlReport
+  ): void {
+    const now = Date.now();
+    const existing = this.pendingJmaXmlEntries.get(entry.id);
+    this.processedJmaXmlIds.delete(entry.id);
+    this.pendingJmaXmlEntries.set(entry.id, {
+      entry,
+      report,
+      firstAttempt: existing?.firstAttempt ?? now,
+      lastAttempt: now,
+    });
+    this.persistState();
+  }
+
+  private async processPendingJmaXmlEntry(
+    id: string,
+    pending: PendingJmaXmlEntry
+  ): Promise<void> {
+    const replyId = this.findJmaXmlReplyTarget(
+      pending.report.eventId,
+      pending.report.originTime,
+      pending.report.hypocenterName
+    );
+    if (!replyId) {
+      pending.lastAttempt = Date.now();
+      this.persistState();
+      return;
+    }
+
+    try {
+      await this.postJmaXmlReport(pending.report, replyId);
+      this.finishPendingJmaXmlEntry(id);
+      this.log(`気象庁XML補足情報を送信しました: ${pending.report.title}`);
+    } catch (error) {
+      pending.lastAttempt = Date.now();
+      this.persistState();
+      this.log(`気象庁XML送信エラー: ${error}`);
+    }
+  }
+
+  private async postJmaXmlReport(
+    report: JmaXmlReport,
+    replyId: string
+  ): Promise<void> {
+    const post = await this.ai.post({
+      text: formatJmaXmlSupplementMessage(report),
+      replyId,
+    });
+    if (report.eventId) {
+      const infoEvent = this.earthquakeInfoEvents.get(report.eventId);
+      if (infoEvent && !infoEvent.initialPostId) {
+        this.earthquakeInfoEvents.set(report.eventId, {
+          ...infoEvent,
+          initialPostId: post.id,
+        });
+      }
+    }
+  }
+
+  private finishPendingJmaXmlEntry(id: string): void {
+    this.processedJmaXmlIds.set(id, Date.now());
+    this.failedJmaXmlIds.delete(id);
+    this.pendingJmaXmlEntries.delete(id);
+    this.persistState();
   }
 
   private findJmaXmlReplyTarget(
