@@ -8,3 +8,4 @@ font.ttf
 
 # aichat runtime state (default memoryDir)
 aichat-*.json
+memory.json*.bak
