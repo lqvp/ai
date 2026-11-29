@@ -197,6 +197,12 @@ export type Config = {
     wolfxWebSocketUrl?: string;
     wolfxTsunamiEnabled?: boolean;
     wolfxTsunamiWebSocketUrl?: string;
+    wolfxSpecialEqEnabled?: boolean;
+    wolfxSpecialEqWebSocketUrl?: string;
+    wolfxSpecialEqSnapshotUrl?: string;
+    jmaXmlEnabled?: boolean;
+    jmaXmlFeedUrl?: string;
+    jmaXmlPollIntervalMs?: number;
     wolfxEarthquakeInfoWebSocketUrl?: string;
     wolfxEarthquakeInfoSnapshotUrl?: string;
   };

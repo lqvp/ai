@@ -22,6 +22,8 @@ type Harness = {
   processEarthquakeInfoData(data: WolfxEarthquakeListData): Promise<void>;
   handleP2PQuakeEarthquakeData(data: unknown): Promise<void>;
   processWolfxTsunamiData(data: unknown): Promise<void>;
+  processWolfxSpecialEqData(data: unknown): Promise<void>;
+  shouldUseP2PTsunamiFallback(now?: number): boolean;
   cleanupState(): void;
 };
 
@@ -363,6 +365,48 @@ describe('earthquake_warning module state machine', () => {
     expect(posts).toHaveLength(2);
     expect(posts[1].replyId).toBe('note-1');
     expect(posts[1].text).toContain('解除');
+  });
+
+  it('uses P2P tsunami fallback only after Wolfx startup grace expires', () => {
+    const { harness } = createHarness();
+    const mutable = harness as unknown as Record<string, unknown>;
+    const now = Date.now();
+    mutable.wolfxTsunamiStartedAt = now;
+    mutable.lastWolfxTsunamiHeartbeat = now;
+
+    expect(harness.shouldUseP2PTsunamiFallback(now + 5_000)).toBe(false);
+    expect(harness.shouldUseP2PTsunamiFallback(now + 11_000)).toBe(true);
+
+    mutable.wolfxTsunami = { isOpen: () => true };
+    mutable.lastWolfxTsunamiHeartbeat = now + 11_000;
+    expect(harness.shouldUseP2PTsunamiFallback(now + 20_000)).toBe(false);
+  });
+
+  it('baselines Wolfx special earthquake reports and posts only changes', async () => {
+    const { harness, posts } = createHarness();
+    const report = {
+      id: 'vyse60-1',
+      product: 'VYSE60',
+      time: '2026-11-29T12:00:00.000Z',
+      status: 'issued',
+      title: '北海道・三陸沖後発地震注意情報',
+      text: '大きな地震に注意してください。',
+    };
+
+    await harness.processWolfxSpecialEqData({
+      type: 'jma_special_eq',
+      reports: [report],
+    });
+    expect(posts).toHaveLength(0);
+
+    await harness.processWolfxSpecialEqData({
+      type: 'jma_special_eq',
+      reports: [{ ...report, id: 'vyse60-2', text: '更新された解説です。' }],
+    });
+
+    expect(posts).toHaveLength(1);
+    expect(posts[0].text).toContain('北海道・三陸沖後発地震注意情報');
+    expect(posts[0].text).toContain('更新された解説です。');
   });
 
   it('cleans up stale active events', async () => {

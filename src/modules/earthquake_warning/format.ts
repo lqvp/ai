@@ -9,6 +9,7 @@ import type {
   TsunamiArea,
   WolfxEarthquakeData,
   WolfxEarthquakeListEntry,
+  WolfxSpecialEqReport,
   WolfxTsunamiArea,
   WolfxTsunamiData,
   WolfxTsunamiWave,
@@ -664,5 +665,45 @@ export function generateWolfxTsunamiMessage(data: WolfxTsunamiData): string {
     lines.push('', comment);
   }
 
+  return lines.join('\n');
+}
+
+const SPECIAL_EQ_PRODUCT_LABELS: Record<string, string> = {
+  VYSE50: '南海トラフ地震臨時情報',
+  VYSE51: '南海トラフ地震臨時情報（解説）',
+  VYSE52: '南海トラフ地震関連解説情報',
+  VYSE60: '北海道・三陸沖後発地震注意情報',
+};
+
+export function generateWolfxSpecialEqMessage(
+  report: WolfxSpecialEqReport,
+  appendix?: string
+): string {
+  const productLabel =
+    SPECIAL_EQ_PRODUCT_LABELS[report.product ?? ''] ?? '特別地震情報';
+  const title = report.title || report.label || productLabel;
+  const lines = [`**⚠️ ${title}**`];
+
+  if (report.time) {
+    const date = new Date(report.time);
+    if (Number.isFinite(date.getTime())) {
+      lines.push('', `**発表時刻** ${formatJSTDateTime(date)}`);
+    }
+  }
+  if (report.kind || report.code) {
+    lines.push(
+      `**種別** ${[report.kind, report.code].filter(Boolean).join(' / ')}`
+    );
+  }
+  if (report.status === 'corrected') lines.push('**訂正報**');
+  if (report.status === 'cancelled') lines.push('**取消報**');
+
+  const body = compactOfficialComment(
+    [report.text, report.notice, appendix, report.next]
+      .filter(Boolean)
+      .join('\n\n'),
+    900
+  );
+  if (body) lines.push('', body);
   return lines.join('\n');
 }

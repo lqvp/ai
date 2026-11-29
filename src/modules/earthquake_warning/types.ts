@@ -122,6 +122,37 @@ export interface P2PQuakeObservationPoint {
   isArea?: boolean;
 }
 
+export interface WolfxSpecialEqReport {
+  id?: string;
+  product?: string;
+  time?: string | null;
+  status?: string;
+  eventIds?: string[];
+  kind?: string;
+  code?: string;
+  label?: string;
+  title?: string;
+  text?: string;
+  notice?: string;
+  next?: string;
+  appendix?: number;
+}
+
+export interface WolfxSpecialEqData {
+  type?: string;
+  reports?: WolfxSpecialEqReport[];
+  appendices?: string[];
+  md5?: string;
+}
+
+export interface WolfxSpecialEqEvent {
+  product: string;
+  signature: string;
+  initialPostId?: string;
+  latestPostId?: string;
+  lastUpdate: number;
+}
+
 export interface WolfxTsunamiWave {
   time?: string | null;
   height?: number | null;

@@ -8,6 +8,7 @@ import type {
   P2PQuakeTsunamiData,
   WolfxEarthquakeData,
   WolfxEarthquakeListEntry,
+  WolfxSpecialEqData,
   WolfxTsunamiData,
 } from './types.js';
 
@@ -158,6 +159,23 @@ export function earthquakeMinuteLocationKey(
 ): string {
   const minute = time.replace(/\D/g, '').slice(0, 12);
   return `${minute}|${location}`;
+}
+
+export function validateWolfxSpecialEqData(
+  data: unknown
+): data is WolfxSpecialEqData {
+  return Boolean(
+    data &&
+    typeof data === 'object' &&
+    (!('reports' in data) ||
+      Array.isArray((data as WolfxSpecialEqData).reports))
+  );
+}
+
+export function wolfxSpecialEqReportSignature(
+  report: NonNullable<WolfxSpecialEqData['reports']>[number]
+): string {
+  return JSON.stringify(report);
 }
 
 export function validateWolfxTsunamiData(
