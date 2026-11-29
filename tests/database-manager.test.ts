@@ -155,11 +155,29 @@ describe('DatabaseManager migration backup', () => {
     expect(manager.friends.findOne({ userId: 'stale' })).not.toBeNull();
   });
 
-  it('backs up the pre-migration file before migrating', () => {
+  it('backs up the pre-migration content before migrating', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ai-db-backup-'));
     tempDirs.push(dir);
     const file = path.join(dir, 'memory.json');
-    writeFileSync(file, '{"original":true}');
+    // 移行前スキーマを模した内容(縮小前のfat userを含む)を書いておく。
+    // バックアップがこの内容を保持していれば、移行後の状態ではなく
+    // 移行前の状態が退避されていることになる。
+    writeFileSync(
+      file,
+      JSON.stringify({
+        collections: [
+          {
+            name: 'friends',
+            data: [
+              {
+                userId: 'u1',
+                user: { id: 'u1', username: 'user1', avatarUrl: 'fat' },
+              },
+            ],
+          },
+        ],
+      })
+    );
 
     const db = new loki(file, { autosave: false });
     const meta = db.addCollection<{
@@ -167,7 +185,11 @@ describe('DatabaseManager migration backup', () => {
       schemaVersion?: number;
     }>('meta');
     meta.insert({ lastWakingAt: 0, schemaVersion: 3 });
-    db.addCollection('friends');
+    const friends = db.addCollection('friends');
+    friends.insert({
+      userId: 'u1',
+      user: { id: 'u1', username: 'user1', avatarUrl: 'fat' },
+    });
 
     const manager = createManager(db);
     (manager as unknown as { filePath: string }).filePath = file;
@@ -176,10 +198,15 @@ describe('DatabaseManager migration backup', () => {
       manager as unknown as { initializeCollections(): void }
     ).initializeCollections();
 
+    // バックアップには移行前の fat user が残っている
     expect(existsSync(`${file}.v3.bak`)).toBe(true);
-    expect(JSON.parse(readFileSync(`${file}.v3.bak`, 'utf8'))).toEqual({
-      original: true,
-    });
+    const backup = readFileSync(`${file}.v3.bak`, 'utf8');
+    expect(backup).toContain('avatarUrl');
+    // インメモリ側は移行済みで縮小されている
+    const doc = manager.friends.findOne({ userId: 'u1' }) as unknown as {
+      user: { avatarUrl?: string };
+    };
+    expect(doc.user.avatarUrl).toBeUndefined();
     expect(manager.getMeta().schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
   });
 });
