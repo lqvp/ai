@@ -14,7 +14,13 @@ type GitHubRelease = {
   html_url: string;
 };
 
-export default class UpdateCheckerModule extends Module {
+type UpdateCheckerModuleData = {
+  notifiedVersion?: string;
+};
+
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+export default class UpdateCheckerModule extends Module<UpdateCheckerModuleData> {
   public readonly name = 'update-checker';
 
   @bindThis
@@ -28,12 +34,33 @@ export default class UpdateCheckerModule extends Module {
     // 更新確認は再起動後に失われても問題ないため、永続タイマーではなく
     // プロセス内タイマーを使う。永続タイマーだと再起動ごとに独立した
     // スケジュールが残り、起動回数に比例して通知チェーンが増えていく。
-    this.later(60 * 1000, () => this.check());
-    this.every((config.updateChecker?.intervalMinutes ?? 60) * 60 * 1000, () =>
-      this.check()
-    );
+    this.scheduleCheck(60 * 1000);
 
     return {};
+  }
+
+  private intervalMs(): number {
+    return (config.updateChecker?.intervalMinutes ?? 60) * 60 * 1000;
+  }
+
+  private scheduleCheck(delayMs: number): void {
+    this.scheduleAfter(delayMs, () => {
+      void this.check().finally(() => {
+        this.scheduleCheck(this.intervalMs());
+      });
+    });
+  }
+
+  private scheduleAfter(delayMs: number, callback: () => void): void {
+    const chunk = Math.min(delayMs, MAX_TIMER_DELAY_MS);
+    this.later(chunk, () => {
+      const remaining = delayMs - chunk;
+      if (remaining > 0) {
+        this.scheduleAfter(remaining, callback);
+      } else {
+        callback();
+      }
+    });
   }
 
   @bindThis
@@ -66,11 +93,17 @@ export default class UpdateCheckerModule extends Module {
       if (isNewerVersion(latestVersion, currentVersion)) {
         this.log(`New version found: ${latestVersion}`);
         const master = config.master;
+        const data = this.getData();
+        if (data.notifiedVersion === latestVersion) {
+          this.log(`Already notified for version: ${latestVersion}`);
+          return;
+        }
         if (master) {
-          this.ai.post({
+          await this.ai.post({
             text: `@${master} 新しいバージョン **${latestVersion}** がリリースされました！🎉\n[リリースノート](${release.html_url})\n\n現在のバージョンは ${currentVersion} です。`,
             visibility: 'home',
           });
+          this.setData({ ...this.getData(), notifiedVersion: latestVersion });
         }
       }
     } catch (error) {
