@@ -1,9 +1,17 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import loki from 'lokijs';
 import { afterEach, describe, expect, it } from 'vitest';
 import DatabaseManager from '../src/database/DatabaseManager.js';
+import { CURRENT_SCHEMA_VERSION } from '../src/database/migrations.js';
 
 const tempDirs: string[] = [];
 
@@ -104,5 +112,74 @@ describe('DatabaseManager.close', () => {
     };
     const savedCollection = saved.collections.find((c) => c.name === 'test');
     expect(savedCollection?.data[0]?.value).toBe(42);
+  });
+});
+
+describe('DatabaseManager migration backup', () => {
+  it('skips migration and retention when the backup cannot be written', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ai-db-backup-'));
+    tempDirs.push(dir);
+    const file = path.join(dir, 'memory.json');
+    writeFileSync(file, '{}');
+    // バックアップ先と同名のディレクトリを置き、copyFileSync を失敗させる
+    mkdirSync(`${file}.v3.bak`);
+
+    const db = new loki(file, { autosave: false });
+    const meta = db.addCollection<{
+      lastWakingAt: number;
+      schemaVersion?: number;
+    }>('meta');
+    meta.insert({ lastWakingAt: 0, schemaVersion: 3 });
+    const friends = db.addCollection('friends');
+    const staleFriend = {
+      userId: 'stale',
+      user: { id: 'stale', username: 'stale', avatarUrl: 'x' },
+      lastInteractedAt: 0,
+    };
+    friends.insert(staleFriend);
+
+    const manager = createManager(db);
+    (manager as unknown as { filePath: string }).filePath = file;
+
+    (
+      manager as unknown as { initializeCollections(): void }
+    ).initializeCollections();
+
+    // バックアップ失敗時は移行しない: スキーマ版と縮小前のuserが残る
+    expect(manager.getMeta().schemaVersion).toBe(3);
+    const doc = manager.friends.findOne({ userId: 'stale' }) as unknown as {
+      user: { avatarUrl?: string };
+    };
+    expect(doc.user.avatarUrl).toBe('x');
+    // retention もスキップされる: 休眠フレンドが残る
+    expect(manager.friends.findOne({ userId: 'stale' })).not.toBeNull();
+  });
+
+  it('backs up the pre-migration file before migrating', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ai-db-backup-'));
+    tempDirs.push(dir);
+    const file = path.join(dir, 'memory.json');
+    writeFileSync(file, '{"original":true}');
+
+    const db = new loki(file, { autosave: false });
+    const meta = db.addCollection<{
+      lastWakingAt: number;
+      schemaVersion?: number;
+    }>('meta');
+    meta.insert({ lastWakingAt: 0, schemaVersion: 3 });
+    db.addCollection('friends');
+
+    const manager = createManager(db);
+    (manager as unknown as { filePath: string }).filePath = file;
+
+    (
+      manager as unknown as { initializeCollections(): void }
+    ).initializeCollections();
+
+    expect(existsSync(`${file}.v3.bak`)).toBe(true);
+    expect(JSON.parse(readFileSync(`${file}.v3.bak`, 'utf8'))).toEqual({
+      original: true,
+    });
+    expect(manager.getMeta().schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
   });
 });
