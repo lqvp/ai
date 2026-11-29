@@ -1130,6 +1130,7 @@ export default class extends Module<EarthquakeWarningData> {
         lastUpdate: Date.now(),
       });
       this.detailedEarthquakeKeys.set(detailKey, Date.now());
+      this.detailedEarthquakePosts.set(detailKey, threadPostId ?? post.id);
       this.detailedEarthquakePosts.set(
         `event:${entry.EventID}`,
         threadPostId ?? post.id
