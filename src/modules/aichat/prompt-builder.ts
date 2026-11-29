@@ -195,14 +195,16 @@ export function buildOpenaiMessages(
     }
   }
 
-  if (files.length > 0) {
+  const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+
+  if (imageFiles.length > 0) {
     const content: Array<{
       type: string;
       text?: string;
       image_url?: { url: string };
     }> = [{ type: 'text', text: aiChat.question || '' }];
 
-    for (const file of files) {
+    for (const file of imageFiles) {
       content.push({
         type: 'image_url',
         image_url: { url: `data:${file.type};base64,${file.base64}` },

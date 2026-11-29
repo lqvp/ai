@@ -164,4 +164,15 @@ describe('buildOpenaiMessages', () => {
       },
     ]);
   });
+
+  it('omits non-image files from OpenAI image_url content', () => {
+    const messages = buildOpenaiMessages(
+      baseChat(),
+      [{ type: 'video/mp4', base64: 'BBBB' }],
+      'sys'
+    );
+
+    const last = messages[messages.length - 1];
+    expect(last.content).toBe('こんにちは');
+  });
 });

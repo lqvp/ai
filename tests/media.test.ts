@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type APIClient from '@/api/APIClient.js';
+import type { DriveFile } from '@/misskey/types.js';
+import { fetchNoteFiles } from '@/services/media.js';
+import urlToBase64 from '@/utils/url2base64.js';
+
+vi.mock('@/utils/url2base64.js', () => ({
+  default: vi.fn(),
+}));
+
+const urlToBase64Mock = vi.mocked(urlToBase64);
+const jpegBase64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]).toString(
+  'base64'
+);
+
+function apiWithFiles(files: Partial<DriveFile>[]): APIClient['api'] {
+  return (async () => ({ files })) as APIClient['api'];
+}
+
+describe('fetchNoteFiles', () => {
+  beforeEach(() => {
+    urlToBase64Mock.mockReset();
+  });
+
+  it('skips non-image attachments instead of sending mislabeled thumbnails', async () => {
+    const files = await fetchNoteFiles(
+      apiWithFiles([
+        {
+          type: 'video/mp4',
+          url: 'https://example.com/video.mp4',
+          thumbnailUrl: 'https://example.com/thumbnail.jpg',
+        },
+      ]),
+      'note-1'
+    );
+
+    expect(files).toEqual([]);
+    expect(urlToBase64Mock).not.toHaveBeenCalled();
+  });
+
+  it('uses the detected thumbnail MIME for converted image formats', async () => {
+    urlToBase64Mock.mockResolvedValue(jpegBase64);
+
+    const files = await fetchNoteFiles(
+      apiWithFiles([
+        {
+          type: 'image/heic',
+          url: 'https://example.com/original.heic',
+          thumbnailUrl: 'https://example.com/thumbnail.jpg',
+        },
+      ]),
+      'note-1'
+    );
+
+    expect(files).toEqual([{ type: 'image/jpeg', base64: jpegBase64 }]);
+    expect(urlToBase64Mock).toHaveBeenCalledWith(
+      'https://example.com/thumbnail.jpg'
+    );
+  });
+
+  it('fetches multiple images concurrently', async () => {
+    let resolveFirst!: (value: string) => void;
+    let resolveSecond!: (value: string) => void;
+    const first = new Promise<string>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const second = new Promise<string>((resolve) => {
+      resolveSecond = resolve;
+    });
+    urlToBase64Mock.mockImplementation((url) =>
+      url.endsWith('1.jpg') ? first : second
+    );
+
+    const pending = fetchNoteFiles(
+      apiWithFiles([
+        { type: 'image/jpeg', url: 'https://example.com/1.jpg' },
+        { type: 'image/jpeg', url: 'https://example.com/2.jpg' },
+      ]),
+      'note-1'
+    );
+
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(urlToBase64Mock).toHaveBeenCalledTimes(2);
+
+    resolveFirst(jpegBase64);
+    resolveSecond(jpegBase64);
+    await expect(pending).resolves.toHaveLength(2);
+  });
+
+  it('limits large attachments to four images', async () => {
+    urlToBase64Mock.mockResolvedValue(jpegBase64);
+
+    await fetchNoteFiles(
+      apiWithFiles(
+        Array.from({ length: 5 }, (_, index) => ({
+          type: 'image/jpeg',
+          url: `https://example.com/${index}.jpg`,
+        }))
+      ),
+      'note-1'
+    );
+
+    expect(urlToBase64Mock).toHaveBeenCalledTimes(4);
+  });
+});

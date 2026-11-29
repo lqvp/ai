@@ -41,33 +41,48 @@ export async function mecab(
 export async function cmd(
   command: string,
   args: string[],
-  stdin: string
+  stdin: string,
+  timeoutMs = 10_000
 ): Promise<string[]> {
   const child = spawn(command, args);
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    child.kill('SIGKILL');
+  }, timeoutMs);
+  timeout.unref();
 
-  // spawn 失敗 (コマンドが存在しない等) で Promise が滞留しないよう
-  // 'error' イベントでも解決させる
-  const childFailed = new Promise<never>((_, reject) => {
-    child.on('error', reject);
-  });
+  try {
+    // spawn 失敗 (コマンドが存在しない等) で Promise が滞留しないよう
+    // 'error' イベントでも解決させる
+    const childFailed = new Promise<never>((_, reject) => {
+      child.on('error', reject);
+    });
 
-  const stdoutPromise = streamText(child.stdout);
-  const stderrPromise = streamText(child.stderr);
+    const stdoutPromise = streamText(child.stdout);
+    const stderrPromise = streamText(child.stderr);
 
-  child.stdin.write(stdin);
-  child.stdin.end();
+    child.stdin.write(stdin);
+    child.stdin.end();
 
-  const [exitCode] = (await Promise.race([
-    once(child, 'close'),
-    childFailed,
-  ])) as [number | null];
-  const [stdout, stderr] = await Promise.all([stdoutPromise, stderrPromise]);
+    const [exitCode] = (await Promise.race([
+      once(child, 'close'),
+      childFailed,
+    ])) as [number | null];
+    const [stdout, stderr] = await Promise.all([stdoutPromise, stderrPromise]);
 
-  if (exitCode !== 0) {
-    throw new Error(
-      `mecab exited with code ${exitCode ?? 'unknown'}: ${stderr.trim()}`
-    );
+    if (timedOut) {
+      throw new Error(`mecab timed out after ${timeoutMs}ms`);
+    }
+
+    if (exitCode !== 0) {
+      throw new Error(
+        `mecab exited with code ${exitCode ?? 'unknown'}: ${stderr.trim()}`
+      );
+    }
+
+    return stdout.split(EOL);
+  } finally {
+    clearTimeout(timeout);
   }
-
-  return stdout.split(EOL);
 }

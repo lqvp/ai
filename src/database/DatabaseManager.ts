@@ -222,19 +222,27 @@ export default class DatabaseManager {
 
   /**
    * データベースを保存して閉じる。
+   * LokiJS の close は dirty な場合に非同期保存へコールバックを引き継ぐため、
+   * ここで完了を待たないとプロセス終了と競合する。
    */
   @bindThis
-  public close(): void {
-    try {
-      this.db.saveDatabase();
-    } catch (err) {
-      this.log(chalk.red(`Failed to save the memory: ${String(err)}`));
-    }
+  public async close(): Promise<void> {
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = (err?: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (err) {
+          this.log(chalk.red(`Failed to close the memory: ${String(err)}`));
+        }
+        resolve();
+      };
 
-    try {
-      this.db.close();
-    } catch (err) {
-      this.log(chalk.red(`Failed to close the memory: ${String(err)}`));
-    }
+      try {
+        this.db.close(finish);
+      } catch (err) {
+        finish(err);
+      }
+    });
   }
 }

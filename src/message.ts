@@ -164,7 +164,20 @@ export default class Message {
 
   @bindThis
   // 戻り値はノート or チャットメッセージ or undefined のため境界は any のまま
-  public async reply(text: string | null, opts?: ReplyOptions): Promise<any> {
+  public reply(text: string | null, opts?: ReplyOptions): Promise<any> {
+    const promise = this.replyInternal(text, opts);
+    // 多くの呼び出し側は返信を待たずに次の処理へ進む。
+    // await 有無に関係なく拒否を観測し、未捕捉拒否でプロセスを落とさない。
+    promise.catch((err) => {
+      this.ai.log(`Failed to send reply to ${this.id}: ${String(err)}`);
+    });
+    return promise;
+  }
+
+  private async replyInternal(
+    text: string | null,
+    opts?: ReplyOptions
+  ): Promise<any> {
     if (text == null) return;
 
     this.ai.log(`>>> Sending reply to ${chalk.underline(this.id)}`);

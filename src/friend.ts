@@ -194,7 +194,7 @@ export default class Friend {
     this.doc.name = src.name;
     this.doc.love = src.love;
     this.doc.married = src.married;
-    this.doc.perModulesData = src.perModulesData;
+    this.doc.perModulesData = structuredClone(src.perModulesData);
 
     // 合言葉は使い捨て：転送元・転送先の双方で無効化する
     delete src.transferCode;

@@ -36,11 +36,123 @@ export type AiChatHist = {
   quotedFiles?: Base64File[];
 };
 
+type PostIdIndexState = {
+  docsByPostId: Map<string, AiChatHist[]>;
+  indexedPostIds: WeakMap<object, Set<string>>;
+  documentOrders: WeakMap<object, number>;
+  nextDocumentOrder: number;
+  initialized: boolean;
+};
+
+const postIdIndexes = new WeakMap<
+  loki.Collection<AiChatHist>,
+  PostIdIndexState
+>();
+
+function createPostIdIndexState(): PostIdIndexState {
+  return {
+    docsByPostId: new Map(),
+    indexedPostIds: new WeakMap(),
+    documentOrders: new WeakMap(),
+    nextDocumentOrder: 0,
+    initialized: false,
+  };
+}
+
 /**
  * `aichatHist` コレクションへのアクセスをまとめる。
  */
 export class ChatHistoryRepository {
-  constructor(private readonly collection: loki.Collection<AiChatHist>) {}
+  private readonly postIdIndex: PostIdIndexState;
+
+  constructor(private readonly collection: loki.Collection<AiChatHist>) {
+    let index = postIdIndexes.get(collection);
+    if (!index) {
+      index = createPostIdIndexState();
+      postIdIndexes.set(collection, index);
+    }
+    this.postIdIndex = index;
+
+    if (!index.initialized) {
+      for (const doc of this.collection.find() as AiChatHist[]) {
+        this.addDocumentToPostIdIndex(doc);
+      }
+      index.initialized = true;
+    }
+  }
+
+  private documentOrder(doc: AiChatHist): number {
+    let order = this.postIdIndex.documentOrders.get(doc);
+    if (order == null) {
+      order = this.postIdIndex.nextDocumentOrder;
+      this.postIdIndex.nextDocumentOrder += 1;
+      this.postIdIndex.documentOrders.set(doc, order);
+    }
+    return order;
+  }
+
+  private addDocumentToPostIdIndex(doc: AiChatHist): void {
+    this.documentOrder(doc);
+    const indexedIds =
+      this.postIdIndex.indexedPostIds.get(doc) ?? new Set<string>();
+
+    for (const postId of new Set(doc.postIds ?? [])) {
+      if (indexedIds.has(postId)) continue;
+      const docs = this.postIdIndex.docsByPostId.get(postId) ?? [];
+      if (!docs.includes(doc)) {
+        const insertAt = docs.findIndex(
+          (existing) => this.documentOrder(existing) > this.documentOrder(doc)
+        );
+        if (insertAt === -1) {
+          docs.push(doc);
+        } else {
+          docs.splice(insertAt, 0, doc);
+        }
+      }
+      this.postIdIndex.docsByPostId.set(postId, docs);
+      indexedIds.add(postId);
+    }
+
+    this.postIdIndex.indexedPostIds.set(doc, indexedIds);
+  }
+
+  private removeDocumentFromPostIdIndex(doc: AiChatHist): void {
+    const indexedIds = this.postIdIndex.indexedPostIds.get(doc);
+    if (indexedIds) {
+      for (const postId of indexedIds) {
+        const docs = this.postIdIndex.docsByPostId.get(postId);
+        if (!docs) continue;
+        const nextDocs = docs.filter((existing) => existing !== doc);
+        if (nextDocs.length === 0) {
+          this.postIdIndex.docsByPostId.delete(postId);
+        } else {
+          this.postIdIndex.docsByPostId.set(postId, nextDocs);
+        }
+      }
+      indexedIds.clear();
+      return;
+    }
+
+    // テストや退避コードが複製オブジェクトを渡した場合に備え、$loki 一致でも外す。
+    const lokiId = (doc as { $loki?: number }).$loki;
+    if (lokiId == null) return;
+    for (const [postId, docs] of this.postIdIndex.docsByPostId) {
+      const nextDocs = docs.filter(
+        (existing) => (existing as { $loki?: number }).$loki !== lokiId
+      );
+      if (nextDocs.length === docs.length) continue;
+      if (nextDocs.length === 0) {
+        this.postIdIndex.docsByPostId.delete(postId);
+      } else {
+        this.postIdIndex.docsByPostId.set(postId, nextDocs);
+      }
+    }
+  }
+
+  private reindexDocumentPostIds(doc: AiChatHist): void {
+    this.removeDocumentFromPostIdIndex(doc);
+    this.addDocumentToPostIdIndex(doc);
+  }
 
   public findBySessionId(sessionId: string): AiChatHist | null {
     return (
@@ -52,7 +164,7 @@ export class ChatHistoryRepository {
   public findByPostId(postId: string): AiChatHist | null {
     const direct = this.collection.findOne({ postId }) as AiChatHist | null;
     if (direct) return direct;
-    return this.all().find((doc) => doc.postIds?.includes(postId)) ?? null;
+    return this.postIdIndex.docsByPostId.get(postId)?.[0] ?? null;
   }
 
   /** 複数のノートIDのうち、履歴に存在するものを1件返す */
@@ -103,12 +215,14 @@ export class ChatHistoryRepository {
     };
     delete clean.$loki;
     delete clean.meta;
-    this.collection.insertOne(clean);
+    const inserted = this.collection.insertOne(clean) ?? clean;
+    this.addDocumentToPostIdIndex(inserted as AiChatHist);
   }
 
   public update(record: AiChatHist): void {
     if ((record as { $loki?: number }).$loki != null) {
       this.collection.update(record);
+      this.reindexDocumentPostIds(record);
       return;
     }
     const existing = record.sessionId
@@ -117,12 +231,15 @@ export class ChatHistoryRepository {
     if (existing) {
       Object.assign(existing, record);
       this.collection.update(existing);
+      this.reindexDocumentPostIds(existing);
       return;
     }
-    this.collection.insertOne(record);
+    const inserted = this.collection.insertOne(record) ?? record;
+    this.addDocumentToPostIdIndex(inserted as AiChatHist);
   }
 
   public remove(record: AiChatHist): void {
+    this.removeDocumentFromPostIdIndex(record);
     this.collection.remove(record);
   }
 }

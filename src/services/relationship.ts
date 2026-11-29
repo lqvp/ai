@@ -32,10 +32,12 @@ export class RelationshipService {
     if (userId === this.accountId) return true;
 
     try {
-      const relation = await this.api.api<RelationResult[]>('users/relation', {
-        userId,
-      });
-      return relation?.[0]?.isFollowing === true;
+      const relation = await this.api.api<RelationResult | RelationResult[]>(
+        'users/relation',
+        { userId }
+      );
+      const result = Array.isArray(relation) ? relation[0] : relation;
+      return result?.isFollowing === true;
     } catch {
       return false;
     }

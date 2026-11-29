@@ -62,4 +62,41 @@ describe('ChatHistoryRepository', () => {
     repo.update(record);
     expect(repo.findExpired(3000)).toHaveLength(0);
   });
+
+  it('refreshes the postIds index on update and remove', () => {
+    const repo = setup();
+    repo.insert({
+      ...hist('note-root'),
+      sessionId: 'sess-index',
+      postIds: ['note-old'],
+    });
+
+    const record = repo.findBySessionId('sess-index')!;
+    expect(repo.findByPostId('note-old')?.sessionId).toBe('sess-index');
+
+    record.postIds = ['note-new'];
+    repo.update(record);
+    expect(repo.findByPostId('note-old')).toBeNull();
+    expect(repo.findByPostId('note-new')?.sessionId).toBe('sess-index');
+
+    repo.remove(record);
+    expect(repo.findByPostId('note-new')).toBeNull();
+  });
+
+  it('shares the postIds index between repositories for the same collection', () => {
+    const db = new loki('test-aichat-history-shared');
+    const collection = db.addCollection<AiChatHist>('aichat_histories', {
+      indices: ['postId', 'originalNoteId'],
+    });
+    const writer = new ChatHistoryRepository(collection);
+    const reader = new ChatHistoryRepository(collection);
+
+    writer.insert({
+      ...hist('note-root'),
+      sessionId: 'sess-shared',
+      postIds: ['note-shared'],
+    });
+
+    expect(reader.findByPostId('note-shared')?.sessionId).toBe('sess-shared');
+  });
 });
