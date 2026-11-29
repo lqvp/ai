@@ -11,7 +11,8 @@ const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 function createModule(
   intervalMinutes = 60,
-  data: Record<string, unknown> = {}
+  data: Record<string, unknown> = {},
+  repository = 'lqvp/ai'
 ) {
   initConfig(
     resolveConfig({
@@ -20,7 +21,7 @@ function createModule(
       master: 'master',
       updateChecker: {
         enabled: true,
-        repository: 'lqvp/ai',
+        repository,
         intervalMinutes,
       },
     } as Parameters<typeof resolveConfig>[0])
@@ -113,6 +114,25 @@ describe('update-checker', () => {
 
     expect(post).toHaveBeenCalledTimes(1);
     expect(doc.data.notifiedRelease).toBe('lqvp/ai@99.0.0');
+  });
+
+  it('treats repository names case-insensitively for notification state', async () => {
+    const gotMock = got as unknown as ReturnType<typeof vi.fn>;
+    gotMock.mockReturnValue({
+      json: async () => ({
+        tag_name: 'v99.0.0',
+        html_url: 'https://example.com/release',
+      }),
+    });
+    const { mod, post } = createModule(
+      60,
+      { notifiedRelease: 'lqvp/ai@99.0.0' },
+      'LQVP/AI'
+    );
+
+    await (mod as unknown as { check: () => Promise<void> }).check();
+
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('notifies the same version again when the repository changes', async () => {

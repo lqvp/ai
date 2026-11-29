@@ -94,7 +94,7 @@ export default class UpdateCheckerModule extends Module<UpdateCheckerModuleData>
         this.log(`New version found: ${latestVersion}`);
         const master = config.master;
         const data = this.getData();
-        const releaseKey = `${repo}@${latestVersion}`;
+        const releaseKey = `${repo.toLowerCase()}@${latestVersion}`;
         if (data.notifiedRelease === releaseKey) {
           this.log(`Already notified for release: ${releaseKey}`);
           return;
