@@ -53,6 +53,9 @@ if (missingKeys.length > 0) {
   }
 }
 
+let ai: 藍 | undefined;
+let stopPromise: Promise<void> | undefined;
+
 process.on('uncaughtException', (err) => {
   try {
     console.error(`Uncaught exception: ${err.message}`);
@@ -62,13 +65,7 @@ process.on('uncaughtException', (err) => {
   // ログだけ吐いて握りつぶすとプロセスが壊れた状態で動き続けるため、
   // 終了コードを設定して graceful shutdown を試みる
   process.exitCode = 1;
-  void (ai?.stop() ?? Promise.resolve()).finally(() => {
-    // 一定時間経っても終了しなければ強制終了する
-    const timer = setTimeout(() => {
-      process.exit(1);
-    }, 10_000);
-    timer.unref?.();
-  });
+  exitAfterStop(1);
 });
 
 process.on('unhandledRejection', (reason) => {
@@ -78,13 +75,29 @@ process.on('unhandledRejection', (reason) => {
   process.exitCode = 1;
 });
 
-let ai: 藍 | undefined;
+const stopAi = (): Promise<void> => {
+  stopPromise ??= (ai?.stop() ?? Promise.resolve()).catch((err) => {
+    log(`Shutdown error: ${err instanceof Error ? err.message : err}`);
+  });
+  return stopPromise;
+};
+
+const exitAfterStop = (exitCode: number): void => {
+  const forceExit = setTimeout(() => {
+    log('Shutdown timed out, forcing exit...');
+    process.exit(exitCode);
+  }, 8_000);
+  forceExit.unref?.();
+
+  void stopAi().finally(() => {
+    clearTimeout(forceExit);
+    process.exit(exitCode);
+  });
+};
 
 const shutdown = (signal: string): void => {
   log(`Received ${signal}, shutting down...`);
-  void (ai?.stop() ?? Promise.resolve()).finally(() => {
-    process.exit(0);
-  });
+  exitAfterStop(0);
 };
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));
