@@ -15,9 +15,18 @@ import type { ReversiFormItem, ReversiGame } from './types.js';
 const _filename = fileURLToPath(import.meta.url);
 const _dirname = dirname(_filename);
 
+function isReversiGame(value: unknown): value is ReversiGame {
+  return (
+    typeof value === 'object' &&
+    value != null &&
+    typeof (value as { id?: unknown }).id === 'string'
+  );
+}
+
 export default class extends Module {
   /** 対局ごとに fork したバックエンド。停止時に確実に kill する。 */
   private backends = new Set<childProcess.ChildProcess>();
+  private activeGameIds = new Set<string>();
   public readonly name = 'reversi';
 
   /**
@@ -78,10 +87,10 @@ export default class extends Module {
 
   private matchReversi(userId: string): void {
     this.ai
-      .api<ReversiGame | null>('reversi/match', { userId })
+      .api<unknown>('reversi/match', { userId })
       .then((game) => {
-        // 再招待で未開始の既存対局が返る場合、matched は送られない
-        if (game != null) this.onReversiGameStart(game);
+        // 新規招待は HTTP 204 の空文字列、再招待は既存対局を返す
+        if (isReversiGame(game)) this.onReversiGameStart(game);
       })
       .catch((err) => {
         this.log(`Failed to match reversi: ${String(err)}`);
@@ -106,6 +115,8 @@ export default class extends Module {
 
   @bindThis
   private onReversiGameStart(game: ReversiGame) {
+    if (this.activeGameIds.has(game.id)) return;
+
     let strength = 4;
     const friend = this.ai.lookupFriend(
       game.user1Id !== this.ai.account.id ? game.user1Id : game.user2Id
@@ -163,7 +174,11 @@ export default class extends Module {
     //#region バックエンドプロセス開始
     const ai = childProcess.fork(_dirname + '/back.js');
     this.backends.add(ai);
-    ai.once('exit', () => this.backends.delete(ai));
+    this.activeGameIds.add(game.id);
+    ai.once('exit', () => {
+      this.backends.delete(ai);
+      this.activeGameIds.delete(game.id);
+    });
 
     // バックエンドプロセスに情報を渡す
     ai.send({
