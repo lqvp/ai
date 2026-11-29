@@ -1,0 +1,232 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type Ai from '../src/ai.js';
+import type { PostParam } from '../src/api/APIClient.js';
+import { initConfig, resolveConfig } from '../src/config/index.js';
+import EarthquakeModule from '../src/modules/earthquake_warning/index.js';
+import type {
+  WolfxEarthquakeData,
+  WolfxEarthquakeListData,
+  WolfxEarthquakeListEntry,
+} from '../src/modules/earthquake_warning/types.js';
+
+const BASE_CONFIG = {
+  host: 'https://example.com',
+  i: 'test-token',
+};
+
+type Harness = {
+  loadPersistedState(): void;
+  processEarthquakeData(data: WolfxEarthquakeData): Promise<void>;
+  processEarthquakeInfoData(data: WolfxEarthquakeListData): Promise<void>;
+  cleanupState(): void;
+};
+
+function createHarness(persistedData: Record<string, unknown> = {}) {
+  initConfig(
+    resolveConfig({
+      ...BASE_CONFIG,
+      earthquakeWarning: {
+        enabled: true,
+        minIntensityThreshold: 3,
+        minMagnitudeForWeak: 4.0,
+      },
+    } as Parameters<typeof resolveConfig>[0])
+  );
+
+  const doc = {
+    module: 'earthquake_warning',
+    data: structuredClone(persistedData),
+  };
+  const posts: PostParam[] = [];
+  const logs: string[] = [];
+  const post = vi.fn(async (param: PostParam) => {
+    posts.push(param);
+    return { id: `note-${posts.length}` };
+  });
+  const save = vi.fn();
+  const log = vi.fn((message: string) => {
+    logs.push(message);
+  });
+
+  const mod = new EarthquakeModule();
+  mod.init({
+    post,
+    log,
+    repos: {
+      moduleData: {
+        ensure: () => doc,
+        save,
+      },
+    },
+  } as unknown as Ai);
+
+  const harness = mod as unknown as Harness;
+  harness.loadPersistedState();
+  return { mod, harness, doc, posts, logs, post, save };
+}
+
+const earthquake = (
+  overrides: Partial<WolfxEarthquakeData> = {}
+): WolfxEarthquakeData => ({
+  type: 'jma_eew',
+  Title: '緊急地震速報',
+  CodeType: 'Detail',
+  Issue: { Source: '気象庁', Status: '通常' },
+  EventID: '20261129175203',
+  Serial: 1,
+  AnnouncedTime: '2026/11/29 17:52:40',
+  OriginTime: '2026/11/29 17:52:00',
+  Hypocenter: '熊本県天草・芦北地方',
+  Latitude: 32.3,
+  Longitude: 130.5,
+  Magnitude: 5.0,
+  Depth: 10,
+  MaxIntensity: '4',
+  Accuracy: { Epicenter: '', Depth: '', Magnitude: '' },
+  isSea: false,
+  isTraining: false,
+  isAssumption: false,
+  isWarn: false,
+  isFinal: false,
+  isCancel: false,
+  OriginalText: '',
+  ...overrides,
+});
+
+const earthquakeInfoEntry = (
+  overrides: Partial<WolfxEarthquakeListEntry> = {}
+): WolfxEarthquakeListEntry => ({
+  Title: '震源・震度情報',
+  EventID: '20261129175203',
+  time: '2026/11/29 17:52',
+  time_full: '2026/11/29 17:52:00',
+  location: '熊本県天草・芦北地方',
+  magnitude: '5.0',
+  shindo: '4',
+  depth: '10km',
+  latitude: '32.3',
+  longitude: '130.5',
+  info: 'この地震による津波の心配はありません。',
+  ...overrides,
+});
+
+describe('earthquake_warning module state machine', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-29T08:53:00Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('ignores duplicate and out-of-order reports by Serial', async () => {
+    const { harness, posts } = createHarness();
+
+    await harness.processEarthquakeData(earthquake({ Serial: 1 }));
+    await harness.processEarthquakeData(earthquake({ Serial: 1 }));
+    await harness.processEarthquakeData(earthquake({ Serial: 0 }));
+    expect(posts).toHaveLength(1);
+
+    await harness.processEarthquakeData(earthquake({ Serial: 2 }));
+    expect(posts).toHaveLength(2);
+    expect(posts[1].replyId).toBe('note-1');
+  });
+
+  it('does not post updates after the final report', async () => {
+    const { harness, posts } = createHarness();
+
+    await harness.processEarthquakeData(earthquake({ Serial: 1 }));
+    await harness.processEarthquakeData(
+      earthquake({ Serial: 2, isFinal: true })
+    );
+    await harness.processEarthquakeData(earthquake({ Serial: 3 }));
+
+    expect(posts).toHaveLength(2);
+    expect(posts[1].text).toContain('【最終報】');
+  });
+
+  it('restores active events from module data and threads later reports', async () => {
+    const first = createHarness();
+    await first.harness.processEarthquakeData(earthquake({ Serial: 1 }));
+
+    expect(first.doc.data.activeEvents).toMatchObject({
+      '20261129175203': {
+        initialPostId: 'note-1',
+        lastSerial: 1,
+      },
+    });
+
+    const second = createHarness(first.doc.data);
+    await second.harness.processEarthquakeData(earthquake({ Serial: 2 }));
+
+    expect(second.posts).toHaveLength(1);
+    expect(second.posts[0].replyId).toBe('note-1');
+  });
+
+  it('ignores stale first reports without ignoring fresh reports', async () => {
+    const { harness, posts } = createHarness();
+
+    await harness.processEarthquakeData(
+      earthquake({ EventID: 'stale', AnnouncedTime: '2026/11/29 17:20:00' })
+    );
+    await harness.processEarthquakeData(earthquake({ EventID: 'fresh' }));
+
+    expect(posts).toHaveLength(1);
+  });
+
+  it('uses the first earthquake info payload as a baseline, then posts only changes', async () => {
+    const { harness, posts } = createHarness();
+    const firstEntry = earthquakeInfoEntry();
+
+    await harness.processEarthquakeInfoData({ No1: firstEntry });
+    expect(posts).toHaveLength(0);
+
+    await harness.processEarthquakeInfoData({ No1: firstEntry });
+    expect(posts).toHaveLength(0);
+
+    await harness.processEarthquakeInfoData({
+      No1: earthquakeInfoEntry({ magnitude: '5.1' }),
+    });
+    expect(posts).toHaveLength(1);
+    expect(posts[0].text).toContain('【地震情報】震源・震度情報');
+  });
+
+  it('posts confirmed earthquake information to the matching EEW thread', async () => {
+    const { harness, posts } = createHarness();
+
+    await harness.processEarthquakeData(earthquake({ Serial: 1 }));
+    await harness.processEarthquakeInfoData({
+      No1: earthquakeInfoEntry({ EventID: 'baseline-event' }),
+    });
+    await harness.processEarthquakeInfoData({
+      No1: earthquakeInfoEntry({ shindo: '2', magnitude: '2.8' }),
+    });
+
+    expect(posts).toHaveLength(2);
+    expect(posts[1].replyId).toBe('note-1');
+  });
+
+  it('cleans up stale active events', async () => {
+    const stale = earthquake({ Serial: 1 });
+    const { harness, doc } = createHarness({
+      activeEvents: {
+        stale: {
+          eventId: 'stale',
+          initialPostId: 'note-old',
+          lastUpdate: Date.now() - 3 * 60 * 60 * 1000,
+          reportCount: 1,
+          lastSerial: 1,
+          isFinal: false,
+          isCancel: false,
+        },
+      },
+      lastEarthquakeData: { stale },
+    });
+
+    harness.cleanupState();
+    expect(doc.data.activeEvents).toEqual({});
+    expect(doc.data.lastEarthquakeData).toEqual({});
+  });
+});

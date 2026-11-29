@@ -18,7 +18,10 @@ export interface WolfxEarthquakeData {
   Hypocenter: string;
   Latitude: number;
   Longitude: number;
-  Magunitude: number;
+  /** 推奨フィールド。Wolfx 2026-11 時点では Magunitude と同じ値が入る。 */
+  Magnitude?: number;
+  /** @deprecated Wolfx互換フィールド。将来削除される可能性がある。 */
+  Magunitude?: number;
   Depth: number;
   MaxIntensity: string;
   Accuracy: {
@@ -36,7 +39,7 @@ export interface WolfxEarthquakeData {
     Shindo2: string;
     Time: string;
     Type: string;
-    Arrive: boolean;
+    Arrive: string;
   }[];
   isSea: boolean;
   isTraining: boolean;
@@ -50,9 +53,37 @@ export interface WolfxEarthquakeData {
 // WebSocketからのハートビートデータの型定義
 export interface HeartbeatData {
   type: string;
-  ver: string;
+  ver: number;
   id: string;
-  timestamp: number;
+  timestamp: number | string;
+}
+
+// Wolfx jma_eqlist の各地震情報。No1〜No50 に入る。
+export interface WolfxEarthquakeListEntry {
+  Title: string;
+  EventID: string;
+  time: string;
+  time_full: string;
+  location: string;
+  magnitude: string;
+  shindo: string;
+  depth: string;
+  latitude: string;
+  longitude: string;
+  info: string;
+}
+
+export interface WolfxEarthquakeListData {
+  type?: string;
+  md5?: string;
+  [key: string]: unknown;
+}
+
+export interface EarthquakeInfoEvent {
+  eventId: string;
+  signature: string;
+  initialPostId?: string;
+  lastUpdate: number;
 }
 
 export interface P2PQuakeTsunamiData {
@@ -88,7 +119,7 @@ export interface EarthquakeEvent {
   initialPostId: string;
   lastUpdate: number;
   reportCount: number;
+  lastSerial: number;
   isFinal: boolean;
   isCancel: boolean;
-  connectionId: string;
 }

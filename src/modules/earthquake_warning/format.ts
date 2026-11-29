@@ -7,6 +7,7 @@ import type {
   P2PQuakeTsunamiData,
   TsunamiArea,
   WolfxEarthquakeData,
+  WolfxEarthquakeListEntry,
 } from './types.js';
 
 export function generateTsunamiMessage(data: P2PQuakeTsunamiData): string {
@@ -95,8 +96,37 @@ export function convertTsunamiGrade(grade?: string): string {
   return '不明';
 }
 
+/**
+ * Wolfx/P2Pの `YYYY/MM/DD HH:mm:ss` はJSTだがタイムゾーンを持たない。
+ * `new Date()` に直接渡すと実行環境のローカル時刻として解釈されるため、
+ * 明示的に +09:00 として解釈する。ISO/RFC3339形式はそのまま扱う。
+ */
+export function parseJSTDateTime(value: string): Date {
+  if (!value || typeof value !== 'string') {
+    return new Date(Number.NaN);
+  }
+
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(value)) {
+    return new Date(value);
+  }
+
+  const match = value.match(
+    /^(\d{4})[/-](\d{2})[/-](\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/
+  );
+  if (!match) {
+    return new Date(value);
+  }
+
+  const [, year, month, day, hour, minute, second = '00', fraction = ''] =
+    match;
+  const millis = fraction.padEnd(3, '0');
+  return new Date(
+    `${year}-${month}-${day}T${hour}:${minute}:${second}.${millis}+09:00`
+  );
+}
+
 export function formatP2PDateTime(value: string): string {
-  const parsed = new Date(value);
+  const parsed = parseJSTDateTime(value);
 
   if (isNaN(parsed.getTime())) {
     return `${value} JST`;
@@ -157,6 +187,30 @@ export function randomChoice(items: string[]): string {
   return items[r];
 }
 
+export function getEarthquakeMagnitude(data: WolfxEarthquakeData): number {
+  const magnitude = data.Magnitude ?? data.Magunitude;
+  return typeof magnitude === 'number' ? magnitude : Number.NaN;
+}
+
+export function formatEarthquakeMagnitude(data: WolfxEarthquakeData): string {
+  const magnitude = getEarthquakeMagnitude(data);
+  if (Number.isNaN(magnitude) || magnitude === 0) return '不明';
+  if (data.isAssumption && magnitude === 1) return '1.0（仮定値）';
+  return String(magnitude);
+}
+
+function isPlumOnlyReport(data: WolfxEarthquakeData): boolean {
+  return data.CodeType?.includes('最大予測震度のみ') ?? false;
+}
+
+export function formatEarthquakeDepth(data: WolfxEarthquakeData): string {
+  if (data.Depth === 0) return '不明';
+  if ((data.isAssumption || isPlumOnlyReport(data)) && data.Depth === 10) {
+    return '約10km（仮定値）';
+  }
+  return `約${data.Depth}km`;
+}
+
 export function generateEarthquakeMessage(
   data: WolfxEarthquakeData,
   isInitial: boolean,
@@ -194,12 +248,14 @@ export function generateEarthquakeMessage(
     message += '\n\n';
   }
 
-  const announcedTime = formatJSTDateTime(new Date(data.AnnouncedTime));
+  const announcedTime = formatJSTDateTime(parseJSTDateTime(data.AnnouncedTime));
   message += `${announcedTime}、地震速報を受信しました！\n`;
   message += `${data.Hypocenter}付近で震度${convertIntensityDisplay(
     data.MaxIntensity
   )}の揺れが予想されます！\n`;
-  message += `マグニチュードは${data.Magunitude}、震源の深さは約${data.Depth}kmです。\n`;
+  message += `マグニチュードは${formatEarthquakeMagnitude(
+    data
+  )}、震源の深さは${formatEarthquakeDepth(data)}です。\n`;
 
   // 警報の場合は特別な表示
   if (data.isWarn) {
@@ -247,11 +303,17 @@ export function generateEarthquakeMessage(
     const updates: string[] = [];
 
     // マグニチュードの変化
-    if (lastData.Magunitude !== data.Magunitude) {
-      const diff = data.Magunitude - lastData.Magunitude;
+    const lastMagnitude = getEarthquakeMagnitude(lastData);
+    const magnitude = getEarthquakeMagnitude(data);
+    if (
+      Number.isFinite(lastMagnitude) &&
+      Number.isFinite(magnitude) &&
+      lastMagnitude !== magnitude
+    ) {
+      const diff = magnitude - lastMagnitude;
       const direction = diff > 0 ? '上方' : '下方';
       updates.push(
-        `マグニチュード: ${lastData.Magunitude} → ${data.Magunitude} (${direction}修正)`
+        `マグニチュード: ${lastMagnitude} → ${magnitude} (${direction}修正)`
       );
     }
 
@@ -288,9 +350,11 @@ export function generateEarthquakeMessage(
     for (let i = 0; i < Math.min(data.WarnArea.length, 5); i++) {
       // 最大5地域まで表示
       const area = data.WarnArea[i];
-      message += `- ${area.Chiiki}: 震度${convertIntensityDisplay(
-        area.Shindo1
-      )}～${convertIntensityDisplay(area.Shindo2)} (${area.Type})\n`;
+      const lower = convertIntensityDisplay(area.Shindo2);
+      const upper = convertIntensityDisplay(area.Shindo1);
+      const range = lower === upper ? upper : `${lower}～${upper}`;
+      const details = [area.Type, area.Arrive].filter(Boolean).join('・');
+      message += `- ${area.Chiiki}: 震度${range} (${details})\n`;
     }
     if (data.WarnArea.length > 5) {
       message += `他${data.WarnArea.length - 5}地域...\n`;
@@ -298,4 +362,28 @@ export function generateEarthquakeMessage(
   }
 
   return message;
+}
+
+export function generateEarthquakeInfoMessage(
+  entry: WolfxEarthquakeListEntry
+): string {
+  const eventTime = formatJSTDateTime(
+    parseJSTDateTime(entry.time_full || entry.time)
+  );
+  const lines = [
+    `【地震情報】${entry.Title}`,
+    '',
+    `発生時刻: ${eventTime}`,
+    `震源地: ${entry.location}`,
+    `最大震度: ${convertIntensityDisplay(entry.shindo)}`,
+    `マグニチュード: ${entry.magnitude}`,
+    `震源の深さ: ${entry.depth}`,
+  ];
+
+  if (entry.info) {
+    lines.push('', entry.info);
+  }
+
+  lines.push('', '情報源: 気象庁（Wolfx経由）');
+  return lines.join('\n');
 }

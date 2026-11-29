@@ -191,7 +191,8 @@ groundingWithGoogleSearch = true  # Google検索による情報補強
 [earthquakeWarning]
 enabled = true
 minIntensityThreshold = 3 # 震度
-minMagunitudeForWeak = 4.0 # 震源の規模  (注意: APIの仕様に合わせて意図的にtypoを保持)
+minMagnitudeForWeak = 4.0 # 震源の規模（旧設定名 minMagunitudeForWeak も互換のため読み込む）
+earthquakeInfoEnabled = true # Wolfx jma_eqlist による確定済み地震情報も投稿する
 websocketReconnectMaxAttempts = 10
 websocketReconnectDelay = 5000
 maxReconnectDelay = 300000

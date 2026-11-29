@@ -1,5 +1,9 @@
-import { convertIntensityToNumber } from './format.js';
-import type { P2PQuakeTsunamiData, WolfxEarthquakeData } from './types.js';
+import { convertIntensityToNumber, getEarthquakeMagnitude } from './format.js';
+import type {
+  P2PQuakeTsunamiData,
+  WolfxEarthquakeData,
+  WolfxEarthquakeListEntry,
+} from './types.js';
 
 const REQUIRED_FIELDS = [
   'type',
@@ -8,7 +12,7 @@ const REQUIRED_FIELDS = [
   'Hypocenter',
   'Latitude',
   'Longitude',
-  'Magunitude',
+  'Serial',
   'Depth',
   'MaxIntensity',
 ] as const;
@@ -34,16 +38,20 @@ export function validateEarthquakeData(
   if (
     typeof record.EventID !== 'string' ||
     typeof record.Hypocenter !== 'string' ||
-    typeof record.MaxIntensity !== 'string'
+    typeof record.MaxIntensity !== 'string' ||
+    typeof record.Serial !== 'number' ||
+    !Number.isFinite(record.Serial)
   ) {
     log('地震データの型が正しくありません');
     return false;
   }
 
+  const magnitude = record.Magnitude ?? record.Magunitude;
   if (
     Number.isNaN(Number(record.Latitude)) ||
     Number.isNaN(Number(record.Longitude)) ||
-    Number.isNaN(Number(record.Magunitude)) ||
+    typeof magnitude !== 'number' ||
+    !Number.isFinite(magnitude) ||
     Number.isNaN(Number(record.Depth))
   ) {
     log('地震データの数値フィールドが無効です');
@@ -78,6 +86,59 @@ export function validateTsunamiData(
   return true;
 }
 
+export function validateEarthquakeListEntry(
+  data: unknown
+): data is WolfxEarthquakeListEntry {
+  if (!data || typeof data !== 'object') return false;
+  const entry = data as Partial<WolfxEarthquakeListEntry>;
+
+  return (
+    typeof entry.Title === 'string' &&
+    entry.Title.length > 0 &&
+    typeof entry.EventID === 'string' &&
+    entry.EventID.length > 0 &&
+    typeof entry.time === 'string' &&
+    typeof entry.time_full === 'string' &&
+    typeof entry.location === 'string' &&
+    typeof entry.magnitude === 'string' &&
+    typeof entry.shindo === 'string' &&
+    typeof entry.depth === 'string' &&
+    typeof entry.latitude === 'string' &&
+    typeof entry.longitude === 'string' &&
+    typeof entry.info === 'string'
+  );
+}
+
+/** jma_eqlist の No1〜No50 から有効な地震情報だけを順序付きで取り出す。 */
+export function extractEarthquakeListEntries(
+  data: unknown
+): WolfxEarthquakeListEntry[] {
+  if (!data || typeof data !== 'object') return [];
+  const record = data as Record<string, unknown>;
+
+  return Object.keys(record)
+    .filter((key) => /^No\d+$/.test(key))
+    .sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)))
+    .map((key) => record[key])
+    .filter(validateEarthquakeListEntry);
+}
+
+export function earthquakeInfoSignature(
+  entry: WolfxEarthquakeListEntry
+): string {
+  return JSON.stringify([
+    entry.Title,
+    entry.time_full,
+    entry.location,
+    entry.magnitude,
+    entry.shindo,
+    entry.depth,
+    entry.latitude,
+    entry.longitude,
+    entry.info,
+  ]);
+}
+
 export type ReportThreshold = {
   /** これ未満の震度は報告しない */
   minIntensity: number;
@@ -98,7 +159,30 @@ export function shouldReportEarthquake(
     return false;
   }
 
-  if (intensityValue < 4 && data.Magunitude < threshold.minMagnitudeForWeak) {
+  if (
+    intensityValue < 4 &&
+    getEarthquakeMagnitude(data) < threshold.minMagnitudeForWeak
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+/** 確定済みの地震情報を単独ノートとして報告するかどうか。 */
+export function shouldReportEarthquakeInfo(
+  entry: WolfxEarthquakeListEntry,
+  threshold: ReportThreshold
+): boolean {
+  const intensityValue = convertIntensityToNumber(entry.shindo);
+  if (intensityValue < threshold.minIntensity) return false;
+
+  const magnitude = Number.parseFloat(entry.magnitude);
+  if (
+    intensityValue < 4 &&
+    Number.isFinite(magnitude) &&
+    magnitude < threshold.minMagnitudeForWeak
+  ) {
     return false;
   }
 

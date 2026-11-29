@@ -1,41 +1,72 @@
+import got from 'got';
 import type WebSocket from 'ws';
 import config from '@/config/index.js';
 import { bindThis } from '@/decorators.js';
 import Module from '@/module.js';
 import {
   generateEarthquakeMessage as formatEarthquakeMessage,
+  generateEarthquakeInfoMessage,
   generateTsunamiMessage,
+  getEarthquakeMagnitude,
+  parseJSTDateTime,
 } from './format.js';
 import { ManagedSocket } from './socket.js';
 import type {
   EarthquakeEvent,
+  EarthquakeInfoEvent,
   HeartbeatData,
   WolfxEarthquakeData,
+  WolfxEarthquakeListData,
+  WolfxEarthquakeListEntry,
 } from './types.js';
 import {
+  earthquakeInfoSignature,
+  extractEarthquakeListEntries,
   shouldReportEarthquake,
+  shouldReportEarthquakeInfo,
   validateEarthquakeData,
   validateTsunamiData,
 } from './validation.js';
 
-export default class extends Module {
+type EarthquakeWarningData = {
+  activeEvents?: Record<string, EarthquakeEvent>;
+  lastEarthquakeData?: Record<string, WolfxEarthquakeData>;
+  processedTsunamiIds?: Record<string, number>;
+  earthquakeInfoEvents?: Record<string, EarthquakeInfoEvent>;
+};
+
+const STALE_NEW_EVENT_MS = 10 * 60 * 1000;
+const TERMINAL_EVENT_TTL_MS = 60 * 60 * 1000;
+const ACTIVE_EVENT_TTL_MS = 2 * 60 * 60 * 1000;
+const EARTHQUAKE_INFO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export default class extends Module<EarthquakeWarningData> {
   public readonly name = 'earthquake_warning';
 
   private readonly WOLFX_WEBSOCKET_URL = 'wss://ws-api.wolfx.jp/jma_eew';
+  private readonly WOLFX_EARTHQUAKE_INFO_WEBSOCKET_URL =
+    config.earthquakeWarning?.wolfxEarthquakeInfoWebSocketUrl ??
+    'wss://ws-api.wolfx.jp/jma_eqlist';
+  private readonly WOLFX_EARTHQUAKE_INFO_SNAPSHOT_URL =
+    config.earthquakeWarning?.wolfxEarthquakeInfoSnapshotUrl ??
+    'https://api.wolfx.jp/jma_eqlist.json';
   private readonly P2P_WEBSOCKET_URL =
     config.earthquakeWarning?.p2pWebSocketUrl ?? 'wss://api.p2pquake.net/v2/ws';
 
   private wolfx: ManagedSocket | null = null;
+  private wolfxEarthquakeInfo: ManagedSocket | null = null;
   private p2p: ManagedSocket | null = null;
   private lastHeartbeat = 0;
+  private lastEarthquakeInfoHeartbeat = 0;
   private activeEvents: Map<string, EarthquakeEvent> = new Map();
   private pendingEventProcessing = new Map<string, Promise<void>>();
   private lastEarthquakeData: Map<string, WolfxEarthquakeData> = new Map();
   private processedTsunamiIds: Map<string, number> = new Map();
-  // 接続後のデータ無視制御用
-  private ignoreInitialData = true;
-  private initialDataTimer: NodeJS.Timeout | null = null;
-  private connectionId: string = ''; // 空文字列で初期化
+  private earthquakeInfoEvents: Map<string, EarthquakeInfoEvent> = new Map();
+  private earthquakeInfoBaselinePromise: Promise<boolean> | null = null;
+  private earthquakeInfoProcessing: Promise<void> = Promise.resolve();
+  private hasEarthquakeInfoBaseline = false;
+  private stateLoaded = false;
 
   @bindThis
   public install() {
@@ -44,14 +75,57 @@ export default class extends Module {
       return false;
     }
     this.log('地震警報モジュールを初期化しています...');
-    this.connectionId = this.generateConnectionId();
+    this.loadPersistedState();
     this.connectWolfx();
+
+    if (config.earthquakeWarning?.earthquakeInfoEnabled ?? true) {
+      this.earthquakeInfoBaselinePromise =
+        this.initializeEarthquakeInfoBaseline();
+      this.connectWolfxEarthquakeInfo();
+    }
+
     this.connectP2P();
+    this.every(10 * 60 * 1000, () => this.cleanupState(), {
+      immediate: true,
+    });
     return {};
   }
 
-  private generateConnectionId(): string {
-    return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  private loadPersistedState(): void {
+    if (this.stateLoaded) return;
+    this.stateLoaded = true;
+
+    const data = this.getData();
+    this.activeEvents = new Map(Object.entries(data.activeEvents ?? {}));
+    this.lastEarthquakeData = new Map(
+      Object.entries(data.lastEarthquakeData ?? {})
+    );
+    this.processedTsunamiIds = new Map(
+      Object.entries(data.processedTsunamiIds ?? {})
+    );
+    this.earthquakeInfoEvents = new Map(
+      Object.entries(data.earthquakeInfoEvents ?? {})
+    );
+  }
+
+  private persistState(): void {
+    this.setData({
+      ...this.getData(),
+      activeEvents: Object.fromEntries(this.activeEvents),
+      lastEarthquakeData: Object.fromEntries(this.lastEarthquakeData),
+      processedTsunamiIds: Object.fromEntries(this.processedTsunamiIds),
+      earthquakeInfoEvents: Object.fromEntries(this.earthquakeInfoEvents),
+    });
+  }
+
+  private get reportThreshold() {
+    return {
+      minIntensity: config.earthquakeWarning?.minIntensityThreshold ?? 3,
+      minMagnitudeForWeak:
+        config.earthquakeWarning?.minMagnitudeForWeak ??
+        config.earthquakeWarning?.minMagunitudeForWeak ??
+        4.0,
+    };
   }
 
   private get socketOptions() {
@@ -92,6 +166,37 @@ export default class extends Module {
   }
 
   @bindThis
+  private connectWolfxEarthquakeInfo(): void {
+    const heartbeatTimeoutMs =
+      config.earthquakeWarning?.heartbeatTimeoutMs ?? 120_000;
+    const heartbeatIntervalMs =
+      config.earthquakeWarning?.heartbeatIntervalMs ?? 60_000;
+
+    this.lastEarthquakeInfoHeartbeat = Date.now();
+    this.wolfxEarthquakeInfo = new ManagedSocket({
+      ...this.socketOptions,
+      url: this.WOLFX_EARTHQUAKE_INFO_WEBSOCKET_URL,
+      label: 'WolfxEqList',
+      onOpen: () => this.log('Wolfx地震情報WebSocket接続が確立されました'),
+      onMessage: (data) => this.onEarthquakeInfoMessage(data),
+      onError: (error) =>
+        this.log(`Wolfx地震情報WebSocketエラー: ${error.message}`),
+      onClose: (code, reason) =>
+        this.log(
+          `Wolfx地震情報WebSocket接続が閉じられました: ${code} ${reason}`
+        ),
+      heartbeat: {
+        intervalMs: heartbeatIntervalMs,
+        timeoutMs: heartbeatTimeoutMs,
+        isAlive: () =>
+          Date.now() - this.lastEarthquakeInfoHeartbeat <= heartbeatTimeoutMs,
+        onTimeout: () => this.wolfxEarthquakeInfo?.reconnectNow(),
+      },
+    });
+    this.wolfxEarthquakeInfo.connect();
+  }
+
+  @bindThis
   private connectP2P(): void {
     this.p2p = new ManagedSocket({
       ...this.socketOptions,
@@ -102,22 +207,21 @@ export default class extends Module {
       onError: (error) => this.onP2PError(error),
       onClose: (code, reason) => this.onP2PClose(code, reason),
     });
-    this.p2p?.connect();
+    this.p2p.connect();
   }
 
   @bindThis
   private onWolfxOpen(): void {
     this.log('WebSocket接続が確立されました');
+  }
 
-    // 接続直後のデータを無視する
-    this.ignoreInitialData = true;
-
-    if (this.initialDataTimer) clearTimeout(this.initialDataTimer);
-    this.initialDataTimer = setTimeout(() => {
-      this.ignoreInitialData = false;
-      this.initialDataTimer = null;
-      this.log('初期データの無視期間が終了しました');
-    }, 10000);
+  private isHeartbeat(data: unknown): data is HeartbeatData {
+    return (
+      !!data &&
+      typeof data === 'object' &&
+      'type' in data &&
+      data.type === 'heartbeat'
+    );
   }
 
   @bindThis
@@ -135,20 +239,52 @@ export default class extends Module {
         return;
       }
 
-      if (message.type === 'heartbeat') {
-        this.handleHeartbeat(message as unknown as HeartbeatData);
+      if (this.isHeartbeat(message)) {
+        this.lastHeartbeat = Date.now();
+        this.wolfx?.send('ping');
+        return;
+      }
+
+      if (message.type === 'pong') {
+        this.lastHeartbeat = Date.now();
         return;
       }
 
       if (message.type === 'jma_eew') {
-        this.handleEarthquakeData(
-          message as unknown as WolfxEarthquakeData
-        ).catch((error) => {
+        this.handleEarthquakeData(message).catch((error) => {
           this.log(`地震データ処理エラー: ${error}`);
         });
       }
     } catch (error) {
       this.log(`メッセージ処理エラー: ${error}`);
+    }
+  }
+
+  @bindThis
+  private onEarthquakeInfoMessage(data: WebSocket.RawData): void {
+    try {
+      const message = JSON.parse(data.toString()) as { type?: string };
+
+      if (this.isHeartbeat(message)) {
+        this.lastEarthquakeInfoHeartbeat = Date.now();
+        this.wolfxEarthquakeInfo?.send('ping');
+        return;
+      }
+
+      if (message.type === 'pong') {
+        this.lastEarthquakeInfoHeartbeat = Date.now();
+        return;
+      }
+
+      if (message.type !== 'jma_eqlist') return;
+
+      this.handleEarthquakeInfoData(message as WolfxEarthquakeListData).catch(
+        (error) => {
+          this.log(`地震情報処理エラー: ${error}`);
+        }
+      );
+    } catch (error) {
+      this.log(`Wolfx地震情報メッセージ処理エラー: ${error}`);
     }
   }
 
@@ -188,7 +324,9 @@ export default class extends Module {
         return;
       }
 
-      void this.handleTsunamiData(parsed);
+      this.handleTsunamiData(parsed).catch((error) => {
+        this.log(`津波情報処理エラー: ${error}`);
+      });
     } catch (error) {
       this.log(`P2PQuakeメッセージ処理エラー: ${error}`);
     }
@@ -204,32 +342,12 @@ export default class extends Module {
     this.log(`P2PQuake WebSocket接続が閉じられました: ${code} ${reason}`);
   }
 
-  @bindThis
-  private handleHeartbeat(data: HeartbeatData): void {
-    if (
-      !data ||
-      typeof data !== 'object' ||
-      !('type' in data) ||
-      data.type !== 'heartbeat'
-    ) {
-      this.log(
-        `無効なハートビートデータを受信しました: ${JSON.stringify(data)}`
-      );
-      return;
-    }
-
-    this.lastHeartbeat = Date.now();
-    this.wolfx?.send('ping');
-  }
-
   protected onDispose(): void {
-    if (this.initialDataTimer) {
-      clearTimeout(this.initialDataTimer);
-      this.initialDataTimer = null;
-    }
     this.wolfx?.close();
+    this.wolfxEarthquakeInfo?.close();
     this.p2p?.close();
     this.wolfx = null;
+    this.wolfxEarthquakeInfo = null;
     this.p2p = null;
     this.pendingEventProcessing.clear();
   }
@@ -255,9 +373,11 @@ export default class extends Module {
 
       this.log(`津波情報を送信しました: ${data.id}`);
       this.pruneProcessedTsunamiIds();
+      this.persistState();
     } catch (error) {
       // 投稿失敗時は再受信で再試行できるようにする
       this.processedTsunamiIds.delete(data.id);
+      this.persistState();
       this.log(`津波情報の送信エラー: ${error}`);
     }
   }
@@ -278,8 +398,134 @@ export default class extends Module {
     }
   }
 
+  private async initializeEarthquakeInfoBaseline(): Promise<boolean> {
+    try {
+      const payload = await got(this.WOLFX_EARTHQUAKE_INFO_SNAPSHOT_URL, {
+        timeout: { request: 10_000 },
+        headers: {
+          'User-Agent':
+            config.userAgent?.http ||
+            'Misskey-Ai-Bot(https://github.com/lqvp/ai)',
+        },
+      }).json<WolfxEarthquakeListData>();
+
+      this.markEarthquakeInfoBaseline(payload);
+      this.hasEarthquakeInfoBaseline = true;
+      this.log('Wolfx地震情報の初期状態を取得しました');
+      return true;
+    } catch (error) {
+      this.log(`Wolfx地震情報の初期状態取得に失敗しました: ${error}`);
+      return false;
+    }
+  }
+
+  private markEarthquakeInfoBaseline(data: WolfxEarthquakeListData): void {
+    for (const entry of extractEarthquakeListEntries(data)) {
+      const existing = this.earthquakeInfoEvents.get(entry.EventID);
+      this.earthquakeInfoEvents.set(entry.EventID, {
+        eventId: entry.EventID,
+        signature: earthquakeInfoSignature(entry),
+        initialPostId: existing?.initialPostId,
+        lastUpdate: existing?.lastUpdate ?? Date.now(),
+      });
+    }
+    this.hasEarthquakeInfoBaseline = true;
+    this.persistState();
+  }
+
   @bindThis
-  private async handleEarthquakeData(data: WolfxEarthquakeData): Promise<void> {
+  private handleEarthquakeInfoData(
+    data: WolfxEarthquakeListData
+  ): Promise<void> {
+    const run = this.earthquakeInfoProcessing.then(() =>
+      this.processEarthquakeInfoData(data)
+    );
+    this.earthquakeInfoProcessing = run.catch(() => {
+      // 各処理内でログ済みのため無視する
+    });
+    return run;
+  }
+
+  private async processEarthquakeInfoData(
+    data: WolfxEarthquakeListData
+  ): Promise<void> {
+    if (this.earthquakeInfoBaselinePromise) {
+      await this.earthquakeInfoBaselinePromise;
+      this.earthquakeInfoBaselinePromise = null;
+    }
+
+    if (!this.hasEarthquakeInfoBaseline) {
+      // 初回payloadをそのまま投稿すると過去50件が流れるため、必ず基準化する。
+      this.markEarthquakeInfoBaseline(data);
+      this.log('Wolfx地震情報の初回データを基準状態にしました');
+      return;
+    }
+
+    for (const entry of extractEarthquakeListEntries(data)) {
+      await this.processEarthquakeInfoEntry(entry);
+    }
+  }
+
+  private async processEarthquakeInfoEntry(
+    entry: WolfxEarthquakeListEntry
+  ): Promise<void> {
+    const signature = earthquakeInfoSignature(entry);
+    const existing = this.earthquakeInfoEvents.get(entry.EventID);
+
+    if (existing?.signature === signature) {
+      return;
+    }
+
+    const earthquakeEvent = this.activeEvents.get(entry.EventID);
+    const threadPostId =
+      existing?.initialPostId ||
+      (earthquakeEvent?.initialPostId
+        ? earthquakeEvent.initialPostId
+        : undefined);
+    const shouldPost =
+      Boolean(threadPostId) ||
+      shouldReportEarthquakeInfo(entry, this.reportThreshold);
+
+    if (!shouldPost) {
+      this.earthquakeInfoEvents.set(entry.EventID, {
+        eventId: entry.EventID,
+        signature,
+        initialPostId: existing?.initialPostId,
+        lastUpdate: Date.now(),
+      });
+      this.persistState();
+      this.log(
+        `報告基準を満たさない地震情報をスキップしました: ${entry.location} 震度${entry.shindo}`
+      );
+      return;
+    }
+
+    try {
+      const post = await this.ai.post({
+        text: generateEarthquakeInfoMessage(entry),
+        replyId: threadPostId,
+      });
+
+      this.earthquakeInfoEvents.set(entry.EventID, {
+        eventId: entry.EventID,
+        signature,
+        initialPostId: threadPostId ?? post.id,
+        lastUpdate: Date.now(),
+      });
+      this.persistState();
+      this.log(`地震情報を送信しました: ${entry.location} 震度${entry.shindo}`);
+    } catch (error) {
+      this.log(`地震情報送信エラー: ${error}`);
+    }
+  }
+
+  @bindThis
+  private async handleEarthquakeData(data: unknown): Promise<void> {
+    if (!validateEarthquakeData(data, (m) => this.log(m))) {
+      this.log('無効な地震データを受信しました。処理をスキップします。');
+      return;
+    }
+
     const eventId = data.EventID;
 
     // 同一イベントの処理を直列化し、初回投稿中のプレースホルダ展開を防ぐ
@@ -303,24 +549,16 @@ export default class extends Module {
     return run;
   }
 
+  private isStaleNewEvent(data: WolfxEarthquakeData): boolean {
+    const announcedAt = parseJSTDateTime(data.AnnouncedTime).getTime();
+    if (!Number.isFinite(announcedAt)) return false;
+    return Date.now() - announcedAt > STALE_NEW_EVENT_MS;
+  }
+
   @bindThis
   private async processEarthquakeData(
     data: WolfxEarthquakeData
   ): Promise<void> {
-    // データの基本検証
-    if (!validateEarthquakeData(data, (m) => this.log(m))) {
-      this.log('無効な地震データを受信しました。処理をスキップします。');
-      return;
-    }
-
-    // 接続直後のデータは無視
-    if (this.ignoreInitialData) {
-      this.log(
-        `接続直後のデータのため無視します: ${data.Hypocenter} M${data.Magunitude}`
-      );
-      return;
-    }
-
     // トレーニングデータは無視
     if (data.isTraining) {
       this.log('トレーニングデータを受信しました（処理をスキップ）');
@@ -330,18 +568,24 @@ export default class extends Module {
     const eventId = data.EventID;
     const existingEvent = this.activeEvents.get(eventId);
 
+    if (!existingEvent && this.isStaleNewEvent(data)) {
+      this.log(
+        `古い地震データのため無視します: ${data.Hypocenter} M${getEarthquakeMagnitude(data)}`
+      );
+      return;
+    }
+
     // イベントの処理
     if (!existingEvent) {
+      if (data.isCancel) {
+        this.log(`未処理イベントのキャンセルを無視します: ${eventId}`);
+        return;
+      }
+
       // 新しい地震イベント
-      if (
-        !shouldReportEarthquake(data, {
-          minIntensity: config.earthquakeWarning?.minIntensityThreshold ?? 3,
-          minMagnitudeForWeak:
-            config.earthquakeWarning?.minMagunitudeForWeak ?? 4.0,
-        })
-      ) {
+      if (!shouldReportEarthquake(data, this.reportThreshold)) {
         this.log(
-          `報告基準を満たさない地震を検出: ${data.Hypocenter} M${data.Magunitude}`
+          `報告基準を満たさない地震を検出: ${data.Hypocenter} M${getEarthquakeMagnitude(data)}`
         );
         return;
       }
@@ -352,9 +596,9 @@ export default class extends Module {
         initialPostId: '',
         lastUpdate: 0,
         reportCount: 0,
+        lastSerial: 0,
         isFinal: false,
         isCancel: false,
-        connectionId: this.connectionId,
       });
 
       try {
@@ -362,9 +606,30 @@ export default class extends Module {
       } catch (e) {
         // 投稿失敗時はロックを解除して再試行を許す
         this.activeEvents.delete(eventId);
+        this.persistState();
         this.log(`Failed to process new earthquake: ${String(e)}`);
       }
-    } else if (data.isCancel && !existingEvent.isCancel) {
+      return;
+    }
+
+    if (data.Serial <= existingEvent.lastSerial) {
+      this.log(
+        `処理済みの報のため無視します: ${eventId} #${data.Serial} (processed: #${existingEvent.lastSerial})`
+      );
+      return;
+    }
+
+    if (existingEvent.isCancel) {
+      this.log(`キャンセル済みイベントの報を無視します: ${eventId}`);
+      return;
+    }
+
+    if (existingEvent.isFinal && !data.isCancel) {
+      this.log(`最終報済みイベントの報を無視します: ${eventId}`);
+      return;
+    }
+
+    if (data.isCancel && !existingEvent.isCancel) {
       // キャンセル情報
       await this.processCancellation(data, existingEvent);
     } else if (data.isFinal && !existingEvent.isFinal) {
@@ -378,13 +643,6 @@ export default class extends Module {
 
   @bindThis
   private async processNewEarthquake(data: WolfxEarthquakeData): Promise<void> {
-    // 既存のイベントをチェック
-    const existingEvent = this.activeEvents.get(data.EventID);
-    if (existingEvent && existingEvent.connectionId !== this.connectionId) {
-      this.log(`他の接続で既に処理されているイベントです: ${data.EventID}`);
-      return;
-    }
-
     const message = this.generateEarthquakeMessage(data, true);
     const finalMessage = data.isFinal ? `【最終報】\n${message}` : message;
 
@@ -393,30 +651,32 @@ export default class extends Module {
         text: finalMessage,
       });
 
+      this.lastEarthquakeData.set(data.EventID, { ...data });
       this.activeEvents.set(data.EventID, {
         eventId: data.EventID,
         initialPostId: post.id,
         lastUpdate: Date.now(),
         reportCount: 1,
+        lastSerial: data.Serial,
         isFinal: data.isFinal,
         isCancel: data.isCancel,
-        connectionId: this.connectionId,
       });
+      this.persistState();
 
       if (data.isFinal) {
         this.log(
-          `新しい地震速報（最終報）を送信しました: ${data.Hypocenter} M${data.Magunitude}`
+          `新しい地震速報（最終報）を送信しました: ${data.Hypocenter} M${getEarthquakeMagnitude(data)}`
         );
-        this.scheduleEventCleanup(data.EventID);
       } else {
         this.log(
-          `新しい地震速報を送信しました: ${data.Hypocenter} M${data.Magunitude}`
+          `新しい地震速報を送信しました: ${data.Hypocenter} M${getEarthquakeMagnitude(data)}`
         );
       }
     } catch (error) {
       // 初期投稿に失敗したときはプレースホルダを除去し、
       // 続報が空 replyId の通常ノートとして投稿されるのを防ぐ
       this.activeEvents.delete(data.EventID);
+      this.persistState();
       this.log(`メッセージ送信エラー: ${error}`);
     }
   }
@@ -426,14 +686,6 @@ export default class extends Module {
     data: WolfxEarthquakeData,
     existingEvent: EarthquakeEvent
   ): Promise<void> {
-    // 接続IDのチェック
-    if (existingEvent.connectionId !== this.connectionId) {
-      this.log(
-        `他の接続で処理されているイベントの更新は無視します: ${data.EventID}`
-      );
-      return;
-    }
-
     const reportNumber = existingEvent.reportCount + 1;
     const message = `【続報 #${reportNumber}】\n${this.generateEarthquakeMessage(
       data,
@@ -446,14 +698,17 @@ export default class extends Module {
         replyId: existingEvent.initialPostId,
       });
 
+      this.lastEarthquakeData.set(data.EventID, { ...data });
       this.activeEvents.set(data.EventID, {
         ...existingEvent,
         lastUpdate: Date.now(),
         reportCount: reportNumber,
+        lastSerial: data.Serial,
       });
+      this.persistState();
 
       this.log(
-        `地震速報の続報を送信しました: ${data.Hypocenter} M${data.Magunitude}`
+        `地震速報の続報を送信しました: ${data.Hypocenter} M${getEarthquakeMagnitude(data)}`
       );
     } catch (error) {
       this.log(`続報送信エラー: ${error}`);
@@ -465,13 +720,6 @@ export default class extends Module {
     data: WolfxEarthquakeData,
     existingEvent: EarthquakeEvent
   ): Promise<void> {
-    if (existingEvent.connectionId !== this.connectionId) {
-      this.log(
-        `他の接続で処理されているイベントのキャンセルは無視します: ${data.EventID}`
-      );
-      return;
-    }
-
     const message = `さっきの地震速報は取り消されました。実際の揺れはなかったようです。`;
 
     try {
@@ -484,10 +732,11 @@ export default class extends Module {
         ...existingEvent,
         isCancel: true,
         lastUpdate: Date.now(),
+        lastSerial: data.Serial,
       });
+      this.persistState();
 
       this.log(`地震速報のキャンセルを送信しました: ${data.EventID}`);
-      this.scheduleEventCleanup(data.EventID);
     } catch (error) {
       this.log(`キャンセル送信エラー: ${error}`);
     }
@@ -498,18 +747,6 @@ export default class extends Module {
     data: WolfxEarthquakeData,
     existingEvent: EarthquakeEvent
   ): Promise<void> {
-    if (existingEvent.connectionId !== this.connectionId) {
-      this.log(
-        `他の接続で処理されているイベントの最終報は無視します: ${data.EventID}`
-      );
-      return;
-    }
-
-    if (existingEvent.isFinal) {
-      this.log(`すでに最終報として処理済みのイベントです: ${data.EventID}`);
-      return;
-    }
-
     const message = `【最終報】\n${this.generateEarthquakeMessage(
       data,
       false
@@ -521,21 +758,23 @@ export default class extends Module {
         replyId: existingEvent.initialPostId,
       });
 
+      this.lastEarthquakeData.set(data.EventID, { ...data });
       this.activeEvents.set(data.EventID, {
         ...existingEvent,
         isFinal: true,
         lastUpdate: Date.now(),
+        lastSerial: data.Serial,
       });
+      this.persistState();
 
       this.log(`地震速報の最終報を送信しました: ${data.EventID}`);
-      this.scheduleEventCleanup(data.EventID);
     } catch (error) {
       this.log(`最終報送信エラー: ${error}`);
     }
   }
 
   /**
-   * 整形処理を呼び出し、次回比較用のデータを保存する。
+   * 整形処理を呼び出す。比較用データは投稿成功後に保存する。
    */
   @bindThis
   private generateEarthquakeMessage(
@@ -546,18 +785,39 @@ export default class extends Module {
       ? undefined
       : this.lastEarthquakeData.get(data.EventID);
 
-    const message = formatEarthquakeMessage(data, isInitial, previous);
-
-    this.lastEarthquakeData.set(data.EventID, { ...data });
-    return message;
+    return formatEarthquakeMessage(data, isInitial, previous);
   }
 
-  // ユーティリティ関数
   @bindThis
-  private scheduleEventCleanup(eventId: string): void {
-    this.later(3600000, () => {
-      this.activeEvents.delete(eventId);
-      this.lastEarthquakeData.delete(eventId);
-    }); // 1時間後
+  private cleanupState(): void {
+    const now = Date.now();
+    let changed = false;
+
+    for (const [eventId, event] of this.activeEvents) {
+      const ttl =
+        event.isFinal || event.isCancel
+          ? TERMINAL_EVENT_TTL_MS
+          : ACTIVE_EVENT_TTL_MS;
+      if (now - event.lastUpdate > ttl) {
+        this.activeEvents.delete(eventId);
+        this.lastEarthquakeData.delete(eventId);
+        changed = true;
+      }
+    }
+
+    for (const [eventId, event] of this.earthquakeInfoEvents) {
+      if (now - event.lastUpdate > EARTHQUAKE_INFO_TTL_MS) {
+        this.earthquakeInfoEvents.delete(eventId);
+        changed = true;
+      }
+    }
+
+    const beforeTsunamiIds = this.processedTsunamiIds.size;
+    this.pruneProcessedTsunamiIds();
+    changed ||= beforeTsunamiIds !== this.processedTsunamiIds.size;
+
+    if (changed) {
+      this.persistState();
+    }
   }
 }
