@@ -76,7 +76,9 @@ function detectImageType(base64: string): string | null {
       brand === 'heic' ||
       brand === 'heix' ||
       brand === 'hevc' ||
-      brand === 'hevx'
+      brand === 'hevx' ||
+      brand === 'heim' ||
+      brand === 'heis'
     ) {
       return 'image/heic';
     }

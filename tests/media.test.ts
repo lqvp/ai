@@ -86,6 +86,29 @@ describe('fetchNoteFiles', () => {
     );
   });
 
+  it.each(['heim', 'heis'])(
+    'keeps HEIC originals with the %s brand',
+    async (brand) => {
+      const brandBase64 = Buffer.concat([
+        Buffer.alloc(4),
+        Buffer.from(`ftyp${brand}`),
+      ]).toString('base64');
+      urlToBase64Mock.mockResolvedValue(brandBase64);
+
+      const files = await fetchNoteFiles(
+        apiWithFiles([
+          {
+            type: 'image/heic',
+            url: 'https://example.com/original.heic',
+          },
+        ]),
+        'note-1'
+      );
+
+      expect(files).toEqual([{ type: 'image/heic', base64: brandBase64 }]);
+    }
+  );
+
   it('drops unknown bytes instead of trusting the Drive metadata', async () => {
     urlToBase64Mock.mockResolvedValue(
       Buffer.from('<html>not an image</html>').toString('base64')
