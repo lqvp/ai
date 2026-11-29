@@ -167,7 +167,8 @@ describe('keyword composition', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
     const h = createDeps({
-      getKeywordsSince: () => ['京都', '大阪'],
+      // 同長の場合は入力順に検査されるため、削除方式でだけ誤検出が再現する順序にする
+      getKeywordsSince: () => ['大阪', '京都'],
       genText: () => Promise.resolve('京大阪都'),
     });
 
