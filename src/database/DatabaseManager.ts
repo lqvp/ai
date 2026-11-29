@@ -170,6 +170,22 @@ export default class DatabaseManager {
     } catch (err) {
       this.log(chalk.red(`Failed to migrate the memory: ${String(err)}`));
     }
+
+    // 長期間インタラクションがなく関係値もない友達を起動時に掃除する。
+    // friends は無期限に増え続ける唯一の大きいコレクションで、
+    // memory.json は全量シリアライズのためサイズがそのまま書き込みコストになる。
+    try {
+      const removed = this.repositories.friends.removeInactiveFriends(
+        365 * 24 * 60 * 60 * 1000
+      );
+      if (removed > 0) {
+        this.log(chalk.blue(`Removed ${removed} inactive friend(s)`));
+      }
+    } catch (err) {
+      this.log(
+        chalk.red(`Failed to clean up inactive friends: ${String(err)}`)
+      );
+    }
   }
 
   /**

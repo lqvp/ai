@@ -1,7 +1,24 @@
 import type loki from 'lokijs';
-import type { FriendDoc } from '@/friend.js';
+import type { FriendDoc, FriendUser } from '@/friend.js';
 
 export type { FriendDoc };
+
+/**
+ * Userオブジェクトから永続化に必要なフィールドだけを抜き出す。
+ * 完全なUserは1件数KBあり、friendsコレクションがmemory.jsonの
+ * 大部分を占める原因になっていた。
+ */
+export function slimUser(
+  user: Partial<FriendUser> & { id: string }
+): FriendUser {
+  return {
+    id: user.id,
+    username: user.username ?? '',
+    ...(user.host !== undefined ? { host: user.host } : {}),
+    ...(user.name !== undefined ? { name: user.name } : {}),
+    ...(user.birthday !== undefined ? { birthday: user.birthday } : {}),
+  };
+}
 
 export type ContextDoc = {
   isChat: boolean;
@@ -39,19 +56,59 @@ export class FriendRepository {
   }
 
   public upsert(user: FriendDoc['user']): FriendDoc {
+    const slim = slimUser(user);
     const existing = this.findById(user.id);
     if (existing) {
-      existing.user = { ...existing.user, ...user };
+      // 新しい側で値が入っているフィールドだけ上書きする
+      // (undefined で既存値を消さない)
+      existing.user = {
+        ...existing.user,
+        ...Object.fromEntries(
+          Object.entries(slim).filter(([, v]) => v !== undefined)
+        ),
+      };
+      existing.lastInteractedAt = Date.now();
       this.collection.update(existing);
       return existing;
     }
 
-    const doc: FriendDoc = { userId: user.id, user };
+    const doc: FriendDoc = {
+      userId: user.id,
+      user: slim,
+      lastInteractedAt: Date.now(),
+    };
     const inserted = this.collection.insertOne(doc) as FriendDoc | null;
     if (inserted == null) {
       throw new Error(`Failed to insert friend doc for ${user.id}`);
     }
     return inserted;
+  }
+
+  /**
+   * 長期間インタラクションがなく、関係値もモジュールデータも残っていない
+   * 友達ドキュメントを削除する。削除数を返す。
+   *
+   * 結婚済み、親愛度が一定以上、perModulesData があるものは残す。
+   * (ユーザーの関係値や進行状態を不意に消さないため)
+   */
+  public removeInactiveFriends(
+    inactiveSinceMs: number,
+    now: number = Date.now()
+  ): number {
+    const removed: FriendDoc[] = [];
+    for (const doc of this.collection.find()) {
+      const last = doc.lastInteractedAt ?? now;
+      if (now - last < inactiveSinceMs) continue;
+      if (doc.married) continue;
+      if ((doc.love ?? 0) >= 10) continue;
+      const modulesData = doc.perModulesData as
+        | Record<string, unknown>
+        | undefined;
+      if (modulesData != null && Object.keys(modulesData).length > 0) continue;
+      removed.push(doc);
+    }
+    for (const doc of removed) this.collection.remove(doc);
+    return removed.length;
   }
 
   public save(doc: FriendDoc): void {

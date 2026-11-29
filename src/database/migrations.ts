@@ -1,10 +1,11 @@
 import type loki from 'lokijs';
 import type { Meta } from '@/ai.js';
-import type {
-  ContextDoc,
-  FriendDoc,
-  ModuleDataDoc,
-  TimerDoc,
+import {
+  slimUser,
+  type ContextDoc,
+  type FriendDoc,
+  type ModuleDataDoc,
+  type TimerDoc,
 } from './repositories.js';
 
 /**
@@ -13,10 +14,11 @@ import type {
  * - v1: 初版（暗黙。meta.schemaVersion なし）
  * - v2: friends.userId / moduleData.module / contexts の重複を一意化
  * - v3: update-checker の永続タイマー多重化を解消
+ * - v4: friends.user を必要フィールドだけに縮小し lastInteractedAt を付与
  *
  * 形を変えるときはこの値を上げ、`migrate()` に変換を足す。
  */
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export type MigrationContext = {
   meta: Meta;
@@ -105,6 +107,37 @@ export function removeTimersForModule(
 }
 
 /**
+ * friends.user を必要フィールドだけに縮小し、lastInteractedAt を補う。
+ * 既存レコードにはインタラクション時刻の記録がないため現在時刻を入れ、
+ * retention で即削除されないようにする。
+ */
+export function slimFriendUsers(
+  collection: loki.Collection<FriendDoc>,
+  log: (message: string) => void
+): number {
+  let slimmed = 0;
+  for (const doc of collection.find()) {
+    if (doc.user == null || doc.user.id == null) continue;
+    const slim = slimUser(
+      doc.user as Partial<FriendDoc['user']> & { id: string }
+    );
+    const hadExtra = Object.keys(slim).length !== Object.keys(doc.user).length;
+    doc.user = slim;
+    if (doc.lastInteractedAt == null) {
+      doc.lastInteractedAt = Date.now();
+    }
+    collection.update(doc);
+    if (hadExtra) slimmed++;
+  }
+
+  if (slimmed > 0) {
+    log(`Slimmed ${slimmed} friend user document(s)`);
+  }
+
+  return slimmed;
+}
+
+/**
  * スキーマを最新版に合わせる。何もせず終わった場合は false を返す。
  */
 export function migrate(context: MigrationContext): boolean {
@@ -130,6 +163,12 @@ export function migrate(context: MigrationContext): boolean {
       'update-checker',
       context.log
     );
+  }
+
+  if (from < 4) {
+    // v3 -> v4: friends.user は id/username/host/name/birthday だけを
+    // 使うため、memory.json 肥大化の主因だった余分なフィールドを落とす。
+    slimFriendUsers(context.collections.friends, context.log);
   }
 
   context.meta.schemaVersion = CURRENT_SCHEMA_VERSION;

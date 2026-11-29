@@ -32,6 +32,65 @@ describe('FriendRepository', () => {
     expect(updated.user.name).toBe('藍');
     expect(repo.all()).toHaveLength(1);
   });
+
+  it('stores only slim user fields and touches lastInteractedAt', () => {
+    const repo = new FriendRepository(
+      createDb<FriendDoc>('friends', ['userId'])
+    );
+    const before = Date.now();
+    const created = repo.upsert({
+      ...user('1'),
+      avatarUrl: 'https://example.com/a.png',
+      emojis: [{ name: 'x', url: 'y' }],
+    } as unknown as User);
+
+    expect(created.user).toEqual({ id: '1', username: 'user1', host: null });
+    expect(created.lastInteractedAt).toBeGreaterThanOrEqual(before);
+  });
+
+  it('does not overwrite existing fields with undefined on update', () => {
+    const repo = new FriendRepository(
+      createDb<FriendDoc>('friends', ['userId'])
+    );
+    repo.upsert({ ...user('1'), birthday: '2000-01-01' } as unknown as User);
+    const updated = repo.upsert(user('1'));
+
+    expect(updated.user.birthday).toBe('2000-01-01');
+  });
+
+  it('removeInactiveFriends removes only inactive low-relation friends', () => {
+    const repo = new FriendRepository(
+      createDb<FriendDoc>('friends', ['userId'])
+    );
+    const year = 365 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const insert = (doc: Partial<FriendDoc> & { userId: string }) =>
+      repo['collection'].insertOne({
+        user: { id: doc.userId, username: doc.userId },
+        ...doc,
+      } as FriendDoc);
+
+    insert({ userId: 'stale', lastInteractedAt: now - year - 1000 });
+    insert({ userId: 'recent', lastInteractedAt: now - 1000 });
+    insert({
+      userId: 'married',
+      lastInteractedAt: now - year - 1000,
+      married: true,
+    });
+    insert({ userId: 'loved', lastInteractedAt: now - year - 1000, love: 50 });
+    insert({
+      userId: 'gamedata',
+      lastInteractedAt: now - year - 1000,
+      perModulesData: { reversi: { lastPlayedAt: '2026-01-01' } },
+    });
+
+    expect(repo.removeInactiveFriends(year, now)).toBe(1);
+    expect(repo.findById('stale')).toBeNull();
+    expect(repo.findById('recent')).not.toBeNull();
+    expect(repo.findById('married')).not.toBeNull();
+    expect(repo.findById('loved')).not.toBeNull();
+    expect(repo.findById('gamedata')).not.toBeNull();
+  });
 });
 
 describe('ContextRepository', () => {
