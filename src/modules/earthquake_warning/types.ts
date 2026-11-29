@@ -84,6 +84,7 @@ export interface EarthquakeInfoEvent {
   signature: string;
   initialPostId?: string;
   lastUpdate: number;
+  suppressedByDetail?: boolean;
 }
 
 export interface P2PQuakeEarthquakeData {

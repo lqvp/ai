@@ -833,7 +833,7 @@ export default class extends Module<EarthquakeWarningData> {
     }
 
     if (!(config.earthquakeWarning?.earthquakeInfoEnabled ?? true)) return;
-    if (data.issue.type !== 'DetailScale') {
+    if (!['DetailScale', 'ScaleAndDestination'].includes(data.issue.type)) {
       this.processedEarthquakeIds.set(data.id, Date.now());
       this.persistState();
       return;
