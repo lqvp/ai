@@ -3,6 +3,7 @@ import {
   convertIntensityDisplay,
   convertIntensityToNumber,
   convertTsunamiGrade,
+  formatIntensityBadge,
   formatJSTDateTime,
   formatP2PDateTime,
   formatTsunamiArea,
@@ -116,7 +117,9 @@ describe('earthquake messages', () => {
   it('formats a first earthquake report', () => {
     const text = generateEarthquakeMessage(quake, true);
     expect(text).toContain('**震源地** 千葉県北西部付近');
-    expect(text).toContain('**最大予測震度** 震度4');
+    expect(text).toContain(
+      '**最大予測震度** $[bg.color=fae696 $[fg.color=000000 **震度4**]]'
+    );
     expect(text).toContain('**マグニチュード** 5.2');
     expect(text).toContain('**震源の深さ** 約60km');
   });
@@ -158,6 +161,18 @@ describe('earthquake messages', () => {
     expect(text).toContain('千葉県北西部: 震度4～5弱 (予想・未到達)');
   });
 
+  it('uses high-contrast text for JMA intensity badges', () => {
+    expect(formatIntensityBadge('5+')).toBe(
+      '$[bg.color=ff9900 $[fg.color=000000 **震度5強**]]'
+    );
+    expect(formatIntensityBadge('3')).toBe(
+      '$[bg.color=0041ff $[fg.color=ffffff **震度3**]]'
+    );
+    expect(formatIntensityBadge('7')).toBe(
+      '$[bg.color=b40068 $[fg.color=ffffff **震度7**]]'
+    );
+  });
+
   it('formats tsunami areas with height details', () => {
     expect(
       formatTsunamiArea({
@@ -187,7 +202,9 @@ describe('earthquake messages', () => {
 
     expect(text).toContain('【地震情報】震源・震度情報');
     expect(text).toContain('**発生時刻** 2026/11/29 17:52:00 JST');
-    expect(text).toContain('**最大震度** 5弱');
+    expect(text).toContain(
+      '**最大震度** $[bg.color=ffe600 $[fg.color=000000 **震度5弱**]]'
+    );
     expect(text).toContain('熊本県天草・芦北地方');
     expect(text).toContain('情報源: 気象庁（Wolfx経由）');
   });
