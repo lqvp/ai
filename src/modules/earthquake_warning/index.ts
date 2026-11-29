@@ -939,9 +939,14 @@ export default class extends Module<EarthquakeWarningData> {
   }
 
   private async processJmaXmlFeed(): Promise<void> {
-    const xml = await got(this.JMA_XML_FEED_URL, {
-      timeout: { request: 10_000 },
-    }).text();
+    let xml: string | undefined;
+    try {
+      xml = await got(this.JMA_XML_FEED_URL, {
+        timeout: { request: 10_000 },
+      }).text();
+    } catch (error) {
+      this.log(`気象庁XML feed取得エラー: ${error}`);
+    }
     const now = Date.now();
     const staleBefore = now - 24 * 60 * 60 * 1000;
     for (const [id, failedAt] of this.failedJmaXmlIds) {
@@ -962,6 +967,8 @@ export default class extends Module<EarthquakeWarningData> {
     for (const [id, pending] of duePending) {
       await this.processPendingJmaXmlEntry(id, pending);
     }
+
+    if (!xml) return;
 
     const entries = parseJmaXmlFeed(xml)
       .filter((entry) => ['VXSE53', 'VXSE61', 'VXSE62'].includes(entry.product))
