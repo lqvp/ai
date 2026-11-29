@@ -61,11 +61,13 @@ export class ManagedSocket {
     try {
       this.options.log(`${this.options.label} WebSocketに接続しています...`);
 
-      this.ws = new WebSocket(this.options.url, [], {
-        ...(this.options.userAgent
+      this.ws = new WebSocket(
+        this.options.url,
+        [],
+        this.options.userAgent
           ? { headers: { 'User-Agent': this.options.userAgent } }
-          : {}),
-      });
+          : {}
+      );
 
       this.ws.on('open', () => this.guard(() => this.handleOpen()));
       this.ws.on('message', (data) =>

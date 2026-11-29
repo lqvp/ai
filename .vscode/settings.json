@@ -1,7 +1,7 @@
 {
-  "typescript.tsdk": "node_modules\\typescript\\lib",
-  "editor.defaultFormatter": "biomejs.biome",
+  "js/ts.experimental.useTsgo": true,
+  "js/ts.tsdk.path": "./node_modules/tsrs/tsdk",
+  "editor.defaultFormatter": "oxc.oxc-vscode",
   "editor.formatOnSave": true,
-  "biome.linter.enabled": true,
-  "biome.requireConfiguration": true
+  "oxc.typeAware": true
 }

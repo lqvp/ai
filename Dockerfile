@@ -28,7 +28,7 @@ RUN apt-get update && apt-get install -y \
   && rm -rf /var/lib/apt/lists/*
 
 # package.json の packageManager と同じバージョンに固定する
-RUN npm install -g pnpm@10.18.0
+RUN npm install -g pnpm@12.23.0
 
 COPY . /ai
 

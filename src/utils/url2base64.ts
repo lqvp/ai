@@ -54,7 +54,7 @@ function isBlockedLocalAddress(hostname: string): boolean {
     return true;
   }
   // ループバック 127.0.0.0/8 (127.0.0.1 だけでなく 127.x.x.x 全体)
-  if (/^127\./.test(target)) {
+  if (target.startsWith('127.')) {
     return true;
   }
   // リンクローカル 169.254.0.0/16

@@ -9,16 +9,16 @@
   "scripts": {
     "start": "node --expose-gc ./built",
     "start-daemon": "nodemon ./built",
-    "dev": "concurrently -k -p \"[{name}]\" -n \"TSC,NODE\" -c \"cyan.bold,green.bold\" \"pnpm dev:tsc\" \"pnpm dev:nodemon\"",
-    "dev:tsc": "chokidar \"src/**/*.ts\" -c \"pnpm build\"",
+    "dev": "concurrently -k -p \"[{name}]\" -n \"TSRS,NODE\" -c \"cyan.bold,green.bold\" \"pnpm dev:tsrs\" \"pnpm dev:nodemon\"",
+    "dev:tsrs": "chokidar \"src/**/*.ts\" -c \"pnpm build\"",
     "dev:nodemon": "nodemon --watch built --ext js --delay 1500ms built/index.js",
-    "build": "tsc && tsc-alias",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "build": "tsrs -p tsconfig.json && tsc-alias -p tsconfig.json",
+    "typecheck": "tsrs -p tsconfig.json --noEmit && tsrs -p tsconfig.test.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "biome check src tests --write",
-    "lint:ci": "biome ci src tests",
-    "format": "biome format src tests --write",
+    "lint": "oxlint --fix src tests && oxfmt src tests",
+    "lint:ci": "oxlint src tests && oxfmt --check src tests",
+    "format": "oxfmt src tests",
     "preinstall": "npx only-allow pnpm"
   },
   "dependencies": {
@@ -37,7 +37,6 @@
     "ws": "8.23.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
     "@types/iarna__toml": "2.0.5",
     "@types/lokijs": "1.5.14",
     "@types/node": "26.6.11",
@@ -49,8 +48,10 @@
     "chokidar-cli": "3.0.0",
     "concurrently": "10.0.7",
     "nodemon": "3.1.14",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
     "tsc-alias": "^1.8.16",
-    "typescript": "7.0.2",
+    "tsrs": "7.1.0-beta.tsrs5",
     "vitest": "5.1.2"
   },
   "nodemonConfig": {
@@ -64,10 +65,5 @@
     ],
     "delay": "1500",
     "ext": "js"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "@biomejs/biome"
-    ]
   }
 }
