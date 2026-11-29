@@ -251,6 +251,5 @@ describe('earthquake messages', () => {
       '**最大震度** $[bg.color=ffe600 $[fg.color=000000 **震度5弱**]]'
     );
     expect(text).toContain('熊本県天草・芦北地方');
-    expect(text).toContain('情報源: 気象庁（Wolfx経由）');
   });
 });

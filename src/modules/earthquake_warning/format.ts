@@ -412,7 +412,6 @@ export function generateEarthquakeInfoMessage(
     lines.push('', entry.info);
   }
 
-  lines.push('', '情報源: 気象庁（Wolfx経由）');
   return lines.join('\n');
 }
 
@@ -482,7 +481,6 @@ export function generateP2PQuakeEarthquakeInfoMessage(
     lines.push('', `訂正情報: ${data.issue.correct}`);
   }
 
-  lines.push('', '情報源: 気象庁（P2P地震情報経由）');
   return lines.join('\n');
 }
 
@@ -666,6 +664,5 @@ export function generateWolfxTsunamiMessage(data: WolfxTsunamiData): string {
     lines.push('', comment);
   }
 
-  lines.push('', '情報源: 気象庁（Wolfx経由）');
   return lines.join('\n');
 }
