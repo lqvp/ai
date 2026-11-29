@@ -112,6 +112,24 @@ describe('update-checker', () => {
     await check();
 
     expect(post).toHaveBeenCalledTimes(1);
-    expect(doc.data.notifiedVersion).toBe('99.0.0');
+    expect(doc.data.notifiedRelease).toBe('lqvp/ai@99.0.0');
+  });
+
+  it('notifies the same version again when the repository changes', async () => {
+    const gotMock = got as unknown as ReturnType<typeof vi.fn>;
+    gotMock.mockReturnValue({
+      json: async () => ({
+        tag_name: 'v99.0.0',
+        html_url: 'https://example.com/release',
+      }),
+    });
+    const { mod, post, doc } = createModule(60, {
+      notifiedRelease: 'other/repo@99.0.0',
+    });
+
+    await (mod as unknown as { check: () => Promise<void> }).check();
+
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(doc.data.notifiedRelease).toBe('lqvp/ai@99.0.0');
   });
 });

@@ -15,7 +15,7 @@ type GitHubRelease = {
 };
 
 type UpdateCheckerModuleData = {
-  notifiedVersion?: string;
+  notifiedRelease?: string;
 };
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
@@ -94,8 +94,9 @@ export default class UpdateCheckerModule extends Module<UpdateCheckerModuleData>
         this.log(`New version found: ${latestVersion}`);
         const master = config.master;
         const data = this.getData();
-        if (data.notifiedVersion === latestVersion) {
-          this.log(`Already notified for version: ${latestVersion}`);
+        const releaseKey = `${repo}@${latestVersion}`;
+        if (data.notifiedRelease === releaseKey) {
+          this.log(`Already notified for release: ${releaseKey}`);
           return;
         }
         if (master) {
@@ -103,7 +104,7 @@ export default class UpdateCheckerModule extends Module<UpdateCheckerModuleData>
             text: `@${master} 新しいバージョン **${latestVersion}** がリリースされました！🎉\n[リリースノート](${release.html_url})\n\n現在のバージョンは ${currentVersion} です。`,
             visibility: 'home',
           });
-          this.setData({ ...this.getData(), notifiedVersion: latestVersion });
+          this.setData({ ...this.getData(), notifiedRelease: releaseKey });
         }
       }
     } catch (error) {
