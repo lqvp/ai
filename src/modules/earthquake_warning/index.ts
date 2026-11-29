@@ -1014,11 +1014,24 @@ export default class extends Module<EarthquakeWarningData> {
   private markEarthquakeInfoBaseline(data: WolfxEarthquakeListData): void {
     for (const entry of extractEarthquakeListEntries(data)) {
       const existing = this.earthquakeInfoEvents.get(entry.EventID);
+      const detailKey = earthquakeMinuteLocationKey(
+        entry.time_full || entry.time,
+        entry.location
+      );
+      const detailPostId = this.detailedEarthquakePosts.get(detailKey);
+      if (detailPostId) {
+        this.detailedEarthquakePosts.set(
+          `event:${entry.EventID}`,
+          detailPostId
+        );
+      }
       this.earthquakeInfoEvents.set(entry.EventID, {
         eventId: entry.EventID,
         signature: earthquakeInfoSignature(entry),
-        initialPostId: existing?.initialPostId,
+        initialPostId: existing?.initialPostId ?? detailPostId,
         lastUpdate: existing?.lastUpdate ?? Date.now(),
+        suppressedByDetail:
+          existing?.suppressedByDetail ?? Boolean(detailPostId),
       });
     }
     this.hasEarthquakeInfoBaseline = true;
