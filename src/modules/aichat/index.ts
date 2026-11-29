@@ -16,6 +16,7 @@ import {
   normalizeAcct,
 } from './affinity-store.js';
 import { postAutoNote } from './auto-note.js';
+import { maybePostKeywordComposition } from './keyword-composition.js';
 import { ChatHandler } from './chat-handler.js';
 import {
   DEFAULTS,
@@ -76,6 +77,11 @@ export default class extends Module {
   private wanderRunner!: WanderRunner;
   private reactionFollowUp!: ReactionFollowUpHandler;
   private mainStream?: ReturnType<Stream['useSharedConnection']>;
+  /** keyword module 所有の学習済み単語コレクション(作文ノート用に参照) */
+  private learnedKeywords?: import('lokijs').Collection<{
+    keyword: string;
+    learnedAt: number;
+  }>;
 
   /** この生成ラウンドでLLMツールがリアクションを付けたノートIDと記録時刻 */
   private toolReactedNoteIds = new Map<string, number>();
@@ -303,6 +309,15 @@ export default class extends Module {
       );
       this.log(`レガシー自動ノート投稿を有効化: interval=${interval}ms`);
     }
+
+    // keyword module が覚えた単語の作文ノート(1日1回・21時JST)
+    this.learnedKeywords = this.ai.getCollection<{
+      keyword: string;
+      learnedAt: number;
+    }>('_keyword_learnedKeywords');
+    this.every(MINUTES_TO_MS * 30, this.keywordComposition, {
+      immediate: true,
+    });
 
     // リアクション通知受信（好感度微増＋条件付き追いリプ）
     this.mainStream = this.ai.connection.useSharedConnection('main');
@@ -1003,6 +1018,44 @@ export default class extends Module {
         return `${res.text}${res.metadataSuffix}`;
       },
       post: (options) => this.ai.post(options),
+    });
+  }
+
+  @bindThis
+  private async keywordComposition() {
+    await maybePostKeywordComposition({
+      log: (message) => this.log(message),
+      getProvider: () => this.getProvider(),
+      genText: async (aiChat, files) => {
+        const res = await this.genTextDetailed(aiChat, files);
+        if (res == null || 'error' in res) return res;
+        return `${res.text}${res.metadataSuffix}`;
+      },
+      post: (options) => this.ai.post(options),
+      getKeywordsSince: (sinceMs) => {
+        if (!this.learnedKeywords) return [];
+        return this.learnedKeywords
+          .find({ learnedAt: { $gte: sinceMs } })
+          .map((item) => item.keyword);
+      },
+      getLastCompositionDate: () =>
+        (this.getData() as { lastKeywordCompositionDate?: string })
+          .lastKeywordCompositionDate,
+      setLastCompositionDate: (dateKey) => {
+        this.setData({
+          ...this.getData(),
+          lastKeywordCompositionDate: dateKey,
+        });
+      },
+      getLastCompositionAt: () =>
+        (this.getData() as { lastKeywordCompositionAt?: number })
+          .lastKeywordCompositionAt,
+      setLastCompositionAt: (ms) => {
+        this.setData({
+          ...this.getData(),
+          lastKeywordCompositionAt: ms,
+        });
+      },
     });
   }
 
