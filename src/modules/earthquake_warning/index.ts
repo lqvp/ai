@@ -65,6 +65,10 @@ type EarthquakeWarningData = {
   wolfxSpecialEqEvents?: Record<string, WolfxSpecialEqEvent>;
   detailedEarthquakePosts?: Record<string, string>;
   processedJmaXmlIds?: Record<string, number>;
+  pendingJmaXmlEntries?: Record<
+    string,
+    { entry: JmaXmlFeedEntry; lastAttempt: number }
+  >;
 };
 
 const STALE_NEW_EVENT_MS = 10 * 60 * 1000;
@@ -214,6 +218,9 @@ export default class extends Module<EarthquakeWarningData> {
     this.processedJmaXmlIds = new Map(
       Object.entries(data.processedJmaXmlIds ?? {})
     );
+    this.pendingJmaXmlEntries = new Map(
+      Object.entries(data.pendingJmaXmlEntries ?? {})
+    );
   }
 
   private persistState(): void {
@@ -229,6 +236,7 @@ export default class extends Module<EarthquakeWarningData> {
       wolfxSpecialEqEvents: Object.fromEntries(this.wolfxSpecialEqEvents),
       detailedEarthquakePosts: Object.fromEntries(this.detailedEarthquakePosts),
       processedJmaXmlIds: Object.fromEntries(this.processedJmaXmlIds),
+      pendingJmaXmlEntries: Object.fromEntries(this.pendingJmaXmlEntries),
     });
   }
 
@@ -1011,6 +1019,8 @@ export default class extends Module<EarthquakeWarningData> {
       const pending = this.pendingJmaXmlEntries.get(entry.id);
       if (pending) {
         pending.lastAttempt = Date.now();
+        this.pendingJmaXmlEntries.delete(entry.id);
+        this.pendingJmaXmlEntries.set(entry.id, pending);
       } else {
         this.failedJmaXmlIds.set(entry.id, Date.now());
       }
