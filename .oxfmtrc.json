@@ -13,5 +13,8 @@
   "bracketSpacing": true,
   "singleAttributePerLine": false,
   "sortPackageJson": false,
-  "ignorePatterns": []
+  "ignorePatterns": [
+    "built/**",
+    "node_modules/**"
+  ]
 }
