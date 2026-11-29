@@ -163,6 +163,20 @@ describe('keyword composition', () => {
     vi.useRealTimers();
   });
 
+  it('does not count keywords formed only by concatenation after removal', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
+    const h = createDeps({
+      getKeywordsSince: () => ['京都', '大阪'],
+      genText: () => Promise.resolve('京大阪都'),
+    });
+
+    await maybePostKeywordComposition(h.deps);
+
+    expect(h.posts).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
   it('runs in late evening hours too', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-30T14:30:00Z')); // 23:30 JST

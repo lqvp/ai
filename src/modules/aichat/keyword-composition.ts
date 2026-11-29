@@ -109,15 +109,17 @@ export async function maybePostKeywordComposition(
       log('単語作文ノートの生成結果が不正なため投稿をスキップします。');
       return;
     }
-    // 部分一致の誤判定を避けるため、長い単語から順に使われた箇所を消し込む
+    // 部分一致の誤判定を避けるため、長い単語から順に使われた箇所を
+    // 同じ長さのマスクで埋める(削除だと前後が連結して別単語が錯誤生成される)
     // (「京都」と「東京都」のように包含関係がある単語対策)
-    let remaining = normalizedText;
+    const chars = normalizedText.split('');
     const unused: string[] = [];
     for (const k of [...keywords].sort((a, b) => b.length - a.length)) {
-      if (remaining.includes(k)) {
-        remaining = remaining.replace(k, '');
-      } else {
+      const idx = chars.join('').indexOf(k);
+      if (idx === -1) {
         unused.push(k);
+      } else {
+        for (let i = idx; i < idx + k.length; i++) chars[i] = '\0';
       }
     }
     if (unused.length > 0) {
