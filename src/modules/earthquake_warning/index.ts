@@ -119,6 +119,10 @@ export default class extends Module<EarthquakeWarningData> {
   private detailedEarthquakePosts: Map<string, string> = new Map();
   private processedJmaXmlIds: Map<string, number> = new Map();
   private failedJmaXmlIds: Map<string, number> = new Map();
+  private pendingJmaXmlEntries: Map<
+    string,
+    { entry: JmaXmlFeedEntry; lastAttempt: number }
+  > = new Map();
   private jmaXmlProcessing: Promise<void> = Promise.resolve();
   private earthquakeInfoEvents: Map<string, EarthquakeInfoEvent> = new Map();
   private wolfxTsunamiEvents: Map<string, WolfxTsunamiEvent> = new Map();
@@ -929,14 +933,29 @@ export default class extends Module<EarthquakeWarningData> {
       timeout: { request: 10_000 },
     }).text();
     const now = Date.now();
+    const staleBefore = now - 24 * 60 * 60 * 1000;
+    for (const [id, failedAt] of this.failedJmaXmlIds) {
+      if (failedAt < staleBefore) this.failedJmaXmlIds.delete(id);
+    }
+    for (const [id, pending] of this.pendingJmaXmlEntries) {
+      if (pending.lastAttempt < staleBefore)
+        this.pendingJmaXmlEntries.delete(id);
+    }
+
     const entries = parseJmaXmlFeed(xml)
       .filter((entry) => ['VXSE53', 'VXSE61', 'VXSE62'].includes(entry.product))
       .filter((entry) => !this.processedJmaXmlIds.has(entry.id))
+      .filter((entry) => !this.pendingJmaXmlEntries.has(entry.id))
       .filter((entry) => {
         const failedAt = this.failedJmaXmlIds.get(entry.id);
         return !failedAt || now - failedAt >= 10 * 60 * 1000;
       })
       .slice(0, 3);
+
+    const pendingRetry = [...this.pendingJmaXmlEntries.values()].find(
+      (pending) => now - pending.lastAttempt >= 60 * 1000
+    );
+    if (pendingRetry) entries.push(pendingRetry.entry);
 
     for (const entry of entries) {
       await this.processJmaXmlEntry(entry);
@@ -949,6 +968,7 @@ export default class extends Module<EarthquakeWarningData> {
       const xml = await got(entry.url, { timeout: { request: 10_000 } }).text();
       const report = parseJmaXmlReport(xml, entry);
       if (!isJmaXmlSupplementalReport(report)) {
+        this.pendingJmaXmlEntries.delete(entry.id);
         this.persistState();
         return;
       }
@@ -960,6 +980,10 @@ export default class extends Module<EarthquakeWarningData> {
       );
       if (!replyId) {
         this.processedJmaXmlIds.delete(entry.id);
+        this.pendingJmaXmlEntries.set(entry.id, {
+          entry,
+          lastAttempt: Date.now(),
+        });
         this.persistState();
         this.log(`返信先確定前の気象庁XML補足を保留しました: ${report.title}`);
         return;
@@ -979,10 +1003,12 @@ export default class extends Module<EarthquakeWarningData> {
         }
       }
       this.failedJmaXmlIds.delete(entry.id);
+      this.pendingJmaXmlEntries.delete(entry.id);
       this.persistState();
       this.log(`気象庁XML補足情報を送信しました: ${report.title}`);
     } catch (error) {
       this.processedJmaXmlIds.delete(entry.id);
+      this.pendingJmaXmlEntries.delete(entry.id);
       this.failedJmaXmlIds.set(entry.id, Date.now());
       this.persistState();
       this.log(`気象庁XML処理エラー: ${error}`);
