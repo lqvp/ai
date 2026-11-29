@@ -702,7 +702,7 @@ export default class extends Module<EarthquakeWarningData> {
     }
   }
 
-  /** Wolfx津波が使えない間だけP2P津波へ落とす。起動直後の短時間は接続確立を待つ。 */
+  /** Wolfx津波が使えない間だけP2P津波へ落とす。復旧直後の重複よりも警報欠落を優先する。 */
   private shouldUseP2PTsunamiFallback(now = Date.now()): boolean {
     if (!(config.earthquakeWarning?.wolfxTsunamiEnabled ?? true)) return true;
     if (now - this.wolfxTsunamiStartedAt < 10_000) return false;
