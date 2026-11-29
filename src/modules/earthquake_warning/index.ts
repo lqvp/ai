@@ -1086,7 +1086,7 @@ export default class extends Module<EarthquakeWarningData> {
       this.earthquakeInfoEvents.set(entry.EventID, {
         eventId: entry.EventID,
         signature,
-        initialPostId: existing?.initialPostId,
+        initialPostId: existing?.initialPostId ?? detailPostId,
         lastUpdate: Date.now(),
         suppressedByDetail: true,
       });
