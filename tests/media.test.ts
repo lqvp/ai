@@ -86,6 +86,24 @@ describe('fetchNoteFiles', () => {
     );
   });
 
+  it('drops unknown bytes instead of trusting the Drive metadata', async () => {
+    urlToBase64Mock.mockResolvedValue(
+      Buffer.from('<html>not an image</html>').toString('base64')
+    );
+
+    const files = await fetchNoteFiles(
+      apiWithFiles([
+        {
+          type: 'image/png',
+          url: 'https://example.com/not-image.png',
+        },
+      ]),
+      'note-1'
+    );
+
+    expect(files).toEqual([]);
+  });
+
   it('corrects the MIME type from thumbnail bytes', async () => {
     urlToBase64Mock.mockResolvedValue(webpBase64);
 

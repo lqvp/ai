@@ -126,26 +126,11 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-function resolveImageType(
-  declaredType: string,
-  base64: string,
-  isOriginal: boolean
-): string | null {
+function resolveImageType(base64: string): string | null {
   const detectedType = detectImageType(base64);
   if (detectedType && SUPPORTED_IMAGE_TYPES.has(detectedType)) {
     return detectedType;
   }
-
-  // 原本かつマジックナンバー未対応形式でない場合だけ、Drive のメタデータを信頼する。
-  // サムネイルは原本と別形式へ変換されていることがあるため信用しない。
-  if (
-    isOriginal &&
-    detectedType == null &&
-    SUPPORTED_IMAGE_TYPES.has(declaredType)
-  ) {
-    return declaredType;
-  }
-
   return null;
 }
 
@@ -154,29 +139,25 @@ async function fetchImageFile(
   includeUrl: boolean,
   log?: (message: string) => void
 ): Promise<Base64File | null> {
-  const attempts: Array<{ url: string; isOriginal: boolean }> = [];
+  const attempts: string[] = [];
 
   if (file.thumbnailUrl && file.thumbnailUrl !== file.originalUrl) {
-    attempts.push({ url: file.thumbnailUrl, isOriginal: false });
+    attempts.push(file.thumbnailUrl);
   }
   if (file.originalUrl) {
-    attempts.push({ url: file.originalUrl, isOriginal: true });
+    attempts.push(file.originalUrl);
   } else if (file.thumbnailUrl && attempts.length === 0) {
-    attempts.push({ url: file.thumbnailUrl, isOriginal: false });
+    attempts.push(file.thumbnailUrl);
   }
 
   for (const attempt of attempts) {
     try {
-      log?.(`fileUrl: ${attempt.url}`);
-      const base64 = await urlToBase64(attempt.url);
-      const type = resolveImageType(
-        file.declaredType,
-        base64,
-        attempt.isOriginal
-      );
+      log?.(`fileUrl: ${attempt}`);
+      const base64 = await urlToBase64(attempt);
+      const type = resolveImageType(base64);
       if (type == null) continue;
 
-      return includeUrl ? { type, base64, url: attempt.url } : { type, base64 };
+      return includeUrl ? { type, base64, url: attempt } : { type, base64 };
     } catch (err) {
       log?.(
         `Failed to fetch note file: ${err instanceof Error ? err.message : String(err)}`

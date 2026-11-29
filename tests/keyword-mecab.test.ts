@@ -12,4 +12,10 @@ describe('mecab cmd', () => {
       )
     ).rejects.toThrow('mecab timed out after 50ms');
   });
+
+  it('rejects after the timeout even when a wrapper leaves stdio open', async () => {
+    await expect(
+      cmd('/bin/sh', ['-c', 'sleep 1 & wait'], 'input\n', 50)
+    ).rejects.toThrow('mecab timed out after 50ms');
+  });
 });

@@ -45,9 +45,7 @@ export default class extends Module {
       const mainStream = this.ai.connection.useSharedConnection('main');
       mainStream.on('pageEvent', (msg: { event: string; user: User }) => {
         if (msg.event === 'inviteReversi') {
-          this.ai.api('reversi/match', {
-            userId: msg.user.id,
-          });
+          this.matchReversi(msg.user.id);
         }
       });
     }
@@ -67,9 +65,7 @@ export default class extends Module {
           msg.friend.updateReversiStrength(0);
         }
 
-        this.ai.api('reversi/match', {
-          userId: msg.userId,
-        });
+        this.matchReversi(msg.userId);
       } else {
         msg.reply(serifs.reversi.decline);
       }
@@ -78,6 +74,18 @@ export default class extends Module {
     } else {
       return false;
     }
+  }
+
+  private matchReversi(userId: string): void {
+    this.ai
+      .api<ReversiGame | null>('reversi/match', { userId })
+      .then((game) => {
+        // 再招待で未開始の既存対局が返る場合、matched は送られない
+        if (game != null) this.onReversiGameStart(game);
+      })
+      .catch((err) => {
+        this.log(`Failed to match reversi: ${String(err)}`);
+      });
   }
 
   @bindThis

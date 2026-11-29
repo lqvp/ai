@@ -45,22 +45,30 @@ export async function cmd(
   timeoutMs = 10_000
 ): Promise<string[]> {
   const child = spawn(command, args);
-  let timedOut = false;
-  const timeout = setTimeout(() => {
-    timedOut = true;
-    child.kill('SIGKILL');
-  }, timeoutMs);
-  timeout.unref();
+  let timeout!: NodeJS.Timeout;
+  const timedOut = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => {
+      child.kill('SIGKILL');
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      reject(new Error(`mecab timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    timeout.unref();
+  });
 
   try {
-    // spawn 失敗 (コマンドが存在しない等) で Promise が滞留しないよう
-    // 'error' イベントでも解決させる
+    // spawn 失敗 (コマンドが存在しない等) や stdin の EPIPE で
+    // Promise が滞留しないよう 'error' イベントでも解決させる
     const childFailed = new Promise<never>((_, reject) => {
       child.on('error', reject);
+      child.stdin.on('error', reject);
     });
 
     const stdoutPromise = streamText(child.stdout);
     const stderrPromise = streamText(child.stderr);
+    stdoutPromise.catch(() => undefined);
+    stderrPromise.catch(() => undefined);
 
     child.stdin.write(stdin);
     child.stdin.end();
@@ -68,12 +76,9 @@ export async function cmd(
     const [exitCode] = (await Promise.race([
       once(child, 'close'),
       childFailed,
+      timedOut,
     ])) as [number | null];
     const [stdout, stderr] = await Promise.all([stdoutPromise, stderrPromise]);
-
-    if (timedOut) {
-      throw new Error(`mecab timed out after ${timeoutMs}ms`);
-    }
 
     if (exitCode !== 0) {
       throw new Error(
