@@ -184,23 +184,23 @@ export function jmaXmlReportSignature(report: JmaXmlReport): string {
 }
 
 export function isJmaXmlSupplementalReport(report: JmaXmlReport): boolean {
+  if (report.controlStatus !== '通常') return false;
+
   return Boolean(
     ['VXSE61', 'VXSE62'].includes(report.product) ||
     report.maxLongPeriod ||
     report.longPeriodAreas.length > 0 ||
     report.infoType === '訂正' ||
-    report.infoType === '取消' ||
-    report.controlStatus === '訂正' ||
-    report.controlStatus === '取消'
+    report.infoType === '取消'
   );
 }
 
 export function formatJmaXmlSupplementMessage(report: JmaXmlReport): string {
   const lines = [`**【地震情報】公式XML補足**`];
-  if (report.infoType === '訂正' || report.controlStatus === '訂正') {
+  if (report.infoType === '訂正') {
     lines[0] = '**【地震情報】訂正**';
   }
-  if (report.infoType === '取消' || report.controlStatus === '取消') {
+  if (report.infoType === '取消') {
     lines[0] = '**【地震情報】取消**';
   }
 

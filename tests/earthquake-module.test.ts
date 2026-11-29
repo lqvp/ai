@@ -296,6 +296,21 @@ describe('earthquake_warning module state machine', () => {
     expect(posts[2].text).toContain('熊本県 熊本中央区大江: 震度4');
   });
 
+  it('threads a later P2P detail into an earlier Wolfx summary', async () => {
+    const { harness, posts } = createHarness();
+
+    await harness.processEarthquakeInfoData({
+      No1: earthquakeInfoEntry({ EventID: 'baseline-event' }),
+    });
+    await harness.processEarthquakeInfoData({ No1: earthquakeInfoEntry() });
+    expect(posts).toHaveLength(1);
+
+    await harness.handleP2PQuakeEarthquakeData(p2pEarthquake());
+
+    expect(posts).toHaveLength(2);
+    expect(posts[1].replyId).toBe('note-1');
+  });
+
   it('deduplicates P2P detail ids and suppresses duplicate Wolfx summaries', async () => {
     const { harness, posts } = createHarness();
     const detail = p2pEarthquake();

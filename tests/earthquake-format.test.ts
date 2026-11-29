@@ -9,6 +9,7 @@ import {
   formatTsunamiArea,
   generateEarthquakeMessage,
   generateEarthquakeInfoMessage,
+  generateP2PQuakeEarthquakeInfoMessage,
   generateTsunamiMessage,
   generateWolfxTsunamiMessage,
   parseJSTDateTime,
@@ -184,6 +185,35 @@ describe('earthquake messages', () => {
         maxHeight: { value: 3 },
       })
     ).toBe('相模湾 (大津波警報) 直ちに津波来襲と予測 / 到達中 / 予想高さ: 3m');
+  });
+
+  it('labels ambiguous domestic tsunami warnings without overstating them', () => {
+    const text = generateP2PQuakeEarthquakeInfoMessage({
+      id: 'p2p-1',
+      code: 551,
+      time: '2026/11/29 18:10:00',
+      issue: {
+        source: '気象庁',
+        time: '2026/11/29 18:11:00',
+        type: 'DetailScale',
+      },
+      earthquake: {
+        time: '2026/11/29 18:10:00',
+        maxScale: 40,
+        domesticTsunami: 'Warning',
+        hypocenter: {
+          name: '紀伊水道',
+          depth: 50,
+          latitude: 33.9,
+          longitude: 135,
+          magnitude: 3.4,
+        },
+      },
+      points: [],
+    });
+
+    expect(text).toContain('**津波** 津波予報（種類不明）');
+    expect(text).not.toContain('**津波** 津波警報');
   });
 
   it('formats Wolfx tsunami information with level badges and waves', () => {

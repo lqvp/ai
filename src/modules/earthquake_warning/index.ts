@@ -118,6 +118,7 @@ export default class extends Module<EarthquakeWarningData> {
   private detailedEarthquakeKeys: Map<string, number> = new Map();
   private detailedEarthquakePosts: Map<string, string> = new Map();
   private processedJmaXmlIds: Map<string, number> = new Map();
+  private failedJmaXmlIds: Map<string, number> = new Map();
   private jmaXmlProcessing: Promise<void> = Promise.resolve();
   private earthquakeInfoEvents: Map<string, EarthquakeInfoEvent> = new Map();
   private wolfxTsunamiEvents: Map<string, WolfxTsunamiEvent> = new Map();
@@ -846,7 +847,10 @@ export default class extends Module<EarthquakeWarningData> {
       data.earthquake.hypocenter.name
     );
     const matchedEvent = this.findMatchingEarthquakeEvent(data);
-    const replyId = matchedEvent?.latestPostId || matchedEvent?.initialPostId;
+    const replyId =
+      matchedEvent?.latestPostId ||
+      matchedEvent?.initialPostId ||
+      this.detailedEarthquakePosts.get(detailKey);
     const shouldPost =
       Boolean(replyId) ||
       shouldReportP2PQuakeEarthquake(data, this.reportThreshold);
@@ -881,6 +885,14 @@ export default class extends Module<EarthquakeWarningData> {
   }
 
   private async initializeJmaXmlBaseline(): Promise<void> {
+    if (
+      this.processedJmaXmlIds.size > 0 ||
+      this.detailedEarthquakePosts.size > 0 ||
+      this.earthquakeInfoEvents.size > 0
+    ) {
+      return;
+    }
+
     try {
       const xml = await got(this.JMA_XML_FEED_URL, {
         timeout: { request: 10_000 },
@@ -905,9 +917,14 @@ export default class extends Module<EarthquakeWarningData> {
     const xml = await got(this.JMA_XML_FEED_URL, {
       timeout: { request: 10_000 },
     }).text();
+    const now = Date.now();
     const entries = parseJmaXmlFeed(xml)
       .filter((entry) => ['VXSE53', 'VXSE61', 'VXSE62'].includes(entry.product))
       .filter((entry) => !this.processedJmaXmlIds.has(entry.id))
+      .filter((entry) => {
+        const failedAt = this.failedJmaXmlIds.get(entry.id);
+        return !failedAt || now - failedAt >= 10 * 60 * 1000;
+      })
       .slice(0, 3);
 
     for (const entry of entries) {
@@ -930,6 +947,13 @@ export default class extends Module<EarthquakeWarningData> {
         report.originTime,
         report.hypocenterName
       );
+      if (!replyId) {
+        this.processedJmaXmlIds.delete(entry.id);
+        this.persistState();
+        this.log(`返信先確定前の気象庁XML補足を保留しました: ${report.title}`);
+        return;
+      }
+
       const post = await this.ai.post({
         text: formatJmaXmlSupplementMessage(report),
         replyId,
@@ -943,10 +967,12 @@ export default class extends Module<EarthquakeWarningData> {
           });
         }
       }
+      this.failedJmaXmlIds.delete(entry.id);
       this.persistState();
       this.log(`気象庁XML補足情報を送信しました: ${report.title}`);
     } catch (error) {
       this.processedJmaXmlIds.delete(entry.id);
+      this.failedJmaXmlIds.set(entry.id, Date.now());
       this.persistState();
       this.log(`気象庁XML処理エラー: ${error}`);
     }
@@ -1085,17 +1111,13 @@ export default class extends Module<EarthquakeWarningData> {
       entry.time_full || entry.time,
       entry.location
     );
+    const detailPostId = this.detailedEarthquakePosts.get(detailKey);
     if (
-      this.detailedEarthquakeKeys.has(detailKey) &&
+      detailPostId &&
       !existing?.initialPostId &&
       !existing?.suppressedByDetail
     ) {
-      const detailPostId = this.detailedEarthquakePosts.get(detailKey);
-      if (detailPostId)
-        this.detailedEarthquakePosts.set(
-          `event:${entry.EventID}`,
-          detailPostId
-        );
+      this.detailedEarthquakePosts.set(`event:${entry.EventID}`, detailPostId);
       this.earthquakeInfoEvents.set(entry.EventID, {
         eventId: entry.EventID,
         signature,

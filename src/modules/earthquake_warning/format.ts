@@ -422,7 +422,7 @@ function tsunamiKindLabel(value?: string): string {
   if (value === 'Checking') return '調査中';
   if (value === 'NonEffective') return '若干の海面変動';
   if (value === 'Watch') return '津波注意報';
-  if (value === 'Warning') return '津波警報';
+  if (value === 'Warning') return '津波予報（種類不明）';
   return value || '不明';
 }
 

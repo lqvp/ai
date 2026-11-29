@@ -44,4 +44,14 @@ describe('JMA XML parser', () => {
     expect(text).toContain('鹿児島県薩摩: 長周期地震動階級2');
     expect(text).not.toContain('情報源:');
   });
+  it('does not treat training or test reports as real earthquake information', () => {
+    const [entry] = parseJmaXmlFeed(feedXml);
+    const trainingXml = reportXml.replace(
+      '<Status>通常</Status>',
+      '<Status>訓練</Status>'
+    );
+    const report = parseJmaXmlReport(trainingXml, entry);
+
+    expect(isJmaXmlSupplementalReport(report)).toBe(false);
+  });
 });
