@@ -191,13 +191,23 @@ groundingWithGoogleSearch = true  # Google検索による情報補強
 [earthquakeWarning]
 enabled = true
 minIntensityThreshold = 3 # 震度
-minMagunitudeForWeak = 4.0 # 震源の規模  (注意: APIの仕様に合わせて意図的にtypoを保持)
+minMagnitudeForWeak = 4.0 # 震源の規模（旧設定名 minMagunitudeForWeak も互換のため読み込む）
+earthquakeInfoEnabled = true # 確定済み地震情報（P2P詳細/Wolfx summary）も投稿する
 websocketReconnectMaxAttempts = 10
 websocketReconnectDelay = 5000
 maxReconnectDelay = 300000
 heartbeatTimeoutMs = 120000
 heartbeatIntervalMs = 60000
-p2pWebSocketUrl = "wss://api.p2pquake.net/v2/ws" # P2P地震情報WebSocket（津波情報を受信）
+wolfxWebSocketUrl = "wss://ws-api.wolfx.jp/jma_eew" # Wolfx緊急地震速報WebSocket
+wolfxTsunamiEnabled = true # Wolfx jma_tsunami による詳細な津波情報を投稿する（false時はP2P津波情報を使用）
+wolfxTsunamiWebSocketUrl = "wss://ws-api.wolfx.jp/jma_tsunami" # Wolfx津波情報WebSocket
+wolfxSpecialEqEnabled = true # 南海トラフ臨時情報・後発地震注意情報を投稿する
+wolfxSpecialEqWebSocketUrl = "wss://ws-api.wolfx.jp/jma_special_eq" # Wolfx特別地震情報WebSocket
+wolfxSpecialEqSnapshotUrl = "https://api.wolfx.jp/jma_special_eq.json" # 初回の重複投稿防止用スナップショット
+jmaXmlEnabled = true # 気象庁防災情報XMLを直接購読し、長周期地震動や訂正/取消を補足投稿する
+jmaXmlFeedUrl = "https://www.data.jma.go.jp/developer/xml/feed/eqvol.xml" # 気象庁XML Atom feed
+jmaXmlPollIntervalMs = 60000 # 気象庁XML polling間隔
+p2pWebSocketUrl = "wss://api.p2pquake.net/v2/ws" # P2P地震情報WebSocket（確定地震情報・津波fallbackを受信）
 
 # 気圧監視設定（Open-Meteo / 気象庁MSM）
 [kiatsu]

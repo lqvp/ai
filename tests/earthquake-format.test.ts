@@ -3,11 +3,16 @@ import {
   convertIntensityDisplay,
   convertIntensityToNumber,
   convertTsunamiGrade,
+  formatIntensityBadge,
   formatJSTDateTime,
   formatP2PDateTime,
   formatTsunamiArea,
   generateEarthquakeMessage,
+  generateEarthquakeInfoMessage,
+  generateP2PQuakeEarthquakeInfoMessage,
   generateTsunamiMessage,
+  generateWolfxTsunamiMessage,
+  parseJSTDateTime,
   randomChoice,
 } from '../src/modules/earthquake_warning/format.js';
 import type { WolfxEarthquakeData } from '../src/modules/earthquake_warning/types.js';
@@ -24,6 +29,7 @@ const quake: WolfxEarthquakeData = {
   Hypocenter: '千葉県北西部',
   Latitude: 35.5,
   Longitude: 140,
+  Magnitude: 5.2,
   Magunitude: 5.2,
   Depth: 60,
   MaxIntensity: '4',
@@ -64,6 +70,12 @@ describe('earthquake intensity helpers', () => {
       '09:00:00'
     );
     expect(formatP2PDateTime('invalid')).toBe('invalid JST');
+    expect(parseJSTDateTime('2026/11/29 17:52:40').toISOString()).toBe(
+      '2026-11-29T08:52:40.000Z'
+    );
+    expect(formatP2PDateTime('2026/11/29 17:52:40')).toContain(
+      '2026/11/29 17:52:40'
+    );
   });
 
   it('picks deterministic items', () => {
@@ -106,13 +118,21 @@ describe('earthquake messages', () => {
 
   it('formats a first earthquake report', () => {
     const text = generateEarthquakeMessage(quake, true);
-    expect(text).toContain('千葉県北西部付近で震度4');
-    expect(text).toContain('マグニチュードは5.2');
-    expect(text).toContain('震源の深さは約60km');
+    expect(text).toContain('**震源地** 千葉県北西部付近');
+    expect(text).toContain(
+      '**最大予測震度** $[bg.color=fae696 $[fg.color=000000 **震度4**]]'
+    );
+    expect(text).toContain('**マグニチュード** 5.2');
+    expect(text).toContain('**震源の深さ** 約60km');
   });
 
   it('shows update deltas against previous report', () => {
-    const previous = { ...quake, Magunitude: 4.8, Depth: 50 };
+    const previous = {
+      ...quake,
+      Magnitude: 4.8,
+      Magunitude: 4.8,
+      Depth: 50,
+    };
     const text = generateEarthquakeMessage(
       { ...quake, MaxIntensity: '5-' },
       false,
@@ -130,17 +150,29 @@ describe('earthquake messages', () => {
         WarnArea: [
           {
             Chiiki: '千葉県北西部',
-            Shindo1: '4',
-            Shindo2: '5-',
+            Shindo1: '5-',
+            Shindo2: '4',
             Time: '2026-01-01T00:00:00+09:00',
             Type: '予想',
-            Arrive: true,
+            Arrive: '未到達',
           },
         ],
       },
       true
     );
-    expect(text).toContain('千葉県北西部: 震度4～5弱 (予想)');
+    expect(text).toContain('千葉県北西部: 震度4～5弱 (予想・未到達)');
+  });
+
+  it('uses high-contrast text for JMA intensity badges', () => {
+    expect(formatIntensityBadge('5+')).toBe(
+      '$[bg.color=ff9900 $[fg.color=000000 **震度5強**]]'
+    );
+    expect(formatIntensityBadge('3')).toBe(
+      '$[bg.color=0041ff $[fg.color=ffffff **震度3**]]'
+    );
+    expect(formatIntensityBadge('7')).toBe(
+      '$[bg.color=b40068 $[fg.color=ffffff **震度7**]]'
+    );
   });
 
   it('formats tsunami areas with height details', () => {
@@ -153,5 +185,101 @@ describe('earthquake messages', () => {
         maxHeight: { value: 3 },
       })
     ).toBe('相模湾 (大津波警報) 直ちに津波来襲と予測 / 到達中 / 予想高さ: 3m');
+  });
+
+  it('labels ambiguous domestic tsunami warnings without overstating them', () => {
+    const text = generateP2PQuakeEarthquakeInfoMessage({
+      id: 'p2p-1',
+      code: 551,
+      time: '2026/11/29 18:10:00',
+      issue: {
+        source: '気象庁',
+        time: '2026/11/29 18:11:00',
+        type: 'DetailScale',
+      },
+      earthquake: {
+        time: '2026/11/29 18:10:00',
+        maxScale: 40,
+        domesticTsunami: 'Warning',
+        hypocenter: {
+          name: '紀伊水道',
+          depth: 50,
+          latitude: 33.9,
+          longitude: 135,
+          magnitude: 3.4,
+        },
+      },
+      points: [],
+    });
+
+    expect(text).toContain('**津波** 津波予報（種類不明）');
+    expect(text).not.toContain('**津波** 津波警報');
+  });
+
+  it('formats Wolfx tsunami information with level badges and waves', () => {
+    const text = generateWolfxTsunamiMessage({
+      status: 'active',
+      trusted: true,
+      validUntil: '2026-11-29T10:00:00.000Z',
+      report: {
+        id: 'report-1',
+        product: 'VTSE41',
+        time: '2026-11-29T09:00:00.000Z',
+        status: 'issued',
+        issuedAt: '2026-11-29T09:01:00.000Z',
+        title: '津波警報・津波予報',
+        eventIds: ['20261129175203'],
+      },
+      areas: [
+        {
+          name: '沖縄本島地方',
+          level: 'warning',
+          firstWave: { time: '2026-11-29T10:00:00.000Z' },
+          maxWave: { height: 3, text: '３ｍ' },
+        },
+        {
+          name: '奄美群島・トカラ列島',
+          level: 'advisory',
+          firstWave: { condition: '津波到達中と推測' },
+          maxWave: { height: 1, text: '１ｍ' },
+        },
+      ],
+      comments: { warning: 'ただちに避難してください。' },
+    });
+
+    expect(text).toContain('**🌊 津波警報・津波予報**');
+    expect(text).toContain(
+      '$[bg.color=ff2800 $[fg.color=000000 **津波警報**]]'
+    );
+    expect(text).toContain(
+      '沖縄本島地方: 予想高さ ３ｍ / 第1波 2026/11/29 19:00:00頃'
+    );
+    expect(text).toContain(
+      '奄美群島・トカラ列島: 予想高さ １ｍ / 津波到達中と推測'
+    );
+    expect(text).toContain('ただちに避難してください。');
+  });
+
+  it('formats confirmed earthquake information', () => {
+    const text = generateEarthquakeInfoMessage({
+      Title: '震源・震度情報',
+      EventID: '20261129175203',
+      time: '2026/11/29 17:52',
+      time_full: '2026/11/29 17:52:00',
+      location: '熊本県天草・芦北地方',
+      magnitude: '2.7',
+      shindo: '5-',
+      depth: '10km',
+      latitude: '32.3',
+      longitude: '130.5',
+      info: 'この地震による津波の心配はありません。',
+    });
+
+    expect(text).toContain('【地震情報】震源・震度情報');
+    expect(text).toContain('**発生時刻** 2026/11/29 17:52:00 JST');
+    expect(text).toContain(
+      '**最大震度** $[bg.color=ffe600 $[fg.color=000000 **震度5弱**]]'
+    );
+    expect(text).toContain('熊本県天草・芦北地方');
   });
 });

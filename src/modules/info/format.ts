@@ -85,6 +85,7 @@ export const CONFIG_LABELS = {
     enable: '地震速報',
     minIntensity: '最小震度閾値',
     minMagnitude: '弱震時の最小規模',
+    earthquakeInfo: '確定地震情報',
   },
   pressure: {
     enabled: '気圧監視',
@@ -270,7 +271,13 @@ export function formatEarthquakeSettings(): string {
     );
     lines.push(
       `- ${CONFIG_LABELS.earthquake.minMagnitude}: ${safeConfigValue(
-        config.earthquakeWarning.minMagunitudeForWeak
+        config.earthquakeWarning.minMagnitudeForWeak ??
+          config.earthquakeWarning.minMagunitudeForWeak
+      )}`
+    );
+    lines.push(
+      `- ${CONFIG_LABELS.earthquake.earthquakeInfo}: ${formatBooleanSetting(
+        config.earthquakeWarning.earthquakeInfoEnabled ?? true
       )}`
     );
   }

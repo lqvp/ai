@@ -184,13 +184,27 @@ export type Config = {
   earthquakeWarning?: {
     enabled?: boolean;
     minIntensityThreshold?: number;
+    minMagnitudeForWeak?: number;
+    /** @deprecated 旧APIのtypoに合わせた設定名。minMagnitudeForWeak を優先する。 */
     minMagunitudeForWeak?: number;
+    earthquakeInfoEnabled?: boolean;
     websocketReconnectMaxAttempts?: number;
     websocketReconnectDelay?: number;
     maxReconnectDelay?: number;
     heartbeatTimeoutMs?: number;
     heartbeatIntervalMs?: number;
     p2pWebSocketUrl?: string;
+    wolfxWebSocketUrl?: string;
+    wolfxTsunamiEnabled?: boolean;
+    wolfxTsunamiWebSocketUrl?: string;
+    wolfxSpecialEqEnabled?: boolean;
+    wolfxSpecialEqWebSocketUrl?: string;
+    wolfxSpecialEqSnapshotUrl?: string;
+    jmaXmlEnabled?: boolean;
+    jmaXmlFeedUrl?: string;
+    jmaXmlPollIntervalMs?: number;
+    wolfxEarthquakeInfoWebSocketUrl?: string;
+    wolfxEarthquakeInfoSnapshotUrl?: string;
   };
   kiatsu?: {
     enabled?: boolean;
