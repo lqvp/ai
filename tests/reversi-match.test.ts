@@ -11,10 +11,16 @@ vi.mock('child_process', async (importOriginal) => {
 
 const forkMock = vi.mocked(fork);
 
+type StreamMessage = {
+  type: string;
+  body: { key?: string; value?: unknown; [key: string]: unknown };
+};
+
 type FakeChannel = {
   send: ReturnType<typeof vi.fn>;
   addListener: ReturnType<typeof vi.fn>;
   dispose: ReturnType<typeof vi.fn>;
+  emit: (message: StreamMessage) => void;
 };
 
 type FriendStub = {
@@ -36,10 +42,16 @@ type Harness = {
 
 function createHarness(response: unknown) {
   const instance = new ReversiModule() as unknown as Harness;
+  let streamListener: ((message: StreamMessage) => void) | undefined;
   const channel: FakeChannel = {
     send: vi.fn(),
-    addListener: vi.fn(),
+    addListener: vi.fn(
+      (_: string, listener: (message: StreamMessage) => void) => {
+        streamListener = listener;
+      }
+    ),
     dispose: vi.fn(),
+    emit: (message: StreamMessage) => streamListener?.(message),
   };
   const api = vi.fn(async () => response);
   const friend: FriendStub = {
@@ -140,7 +152,7 @@ describe('reversi matchReversi', () => {
     const game = createGame();
     const fake = fakeChildProcess();
     forkMock.mockReturnValue(fake.child);
-    const { instance, friend } = createHarness(null);
+    const { instance, friend, channel } = createHarness(null);
 
     instance.onReversiGameStart(game);
     friend.doc.reversiStrength = 0;
@@ -148,6 +160,31 @@ describe('reversi matchReversi', () => {
 
     expect(forkMock).toHaveBeenCalledTimes(1);
     expect(fake.sendMock).toHaveBeenCalledWith({
+      type: 'setStrength',
+      body: { value: 0 },
+    });
+    expect(friend.doc.reversiStrength).toBeNull();
+
+    channel.emit({ type: 'started', body: { game } });
+    expect(fake.sendMock.mock.calls.map(([message]) => message.type)).toEqual([
+      '_init_',
+      'setStrength',
+      'started',
+    ]);
+  });
+
+  it('does not change strength after the game has already started', () => {
+    const game = createGame();
+    const fake = fakeChildProcess();
+    forkMock.mockReturnValue(fake.child);
+    const { instance, friend, channel } = createHarness(null);
+
+    instance.onReversiGameStart(game);
+    channel.emit({ type: 'started', body: { game } });
+    friend.doc.reversiStrength = 0;
+    instance.onReversiGameStart(game);
+
+    expect(fake.sendMock).not.toHaveBeenCalledWith({
       type: 'setStrength',
       body: { value: 0 },
     });

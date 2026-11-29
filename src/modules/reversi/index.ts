@@ -27,6 +27,7 @@ export default class extends Module {
   /** 対局ごとに fork したバックエンド。停止時に確実に kill する。 */
   private backends = new Set<childProcess.ChildProcess>();
   private activeGames = new Map<string, childProcess.ChildProcess>();
+  private startedGameIds = new Set<string>();
   public readonly name = 'reversi';
 
   /**
@@ -127,10 +128,12 @@ export default class extends Module {
     if (activeBackend) {
       if (friend?.doc.reversiStrength != null) {
         friend.updateReversiStrength(null);
-        activeBackend.send({
-          type: 'setStrength',
-          body: { value: strength },
-        });
+        if (!this.startedGameIds.has(game.id)) {
+          activeBackend.send({
+            type: 'setStrength',
+            body: { value: strength },
+          });
+        }
       }
       return;
     }
@@ -191,6 +194,7 @@ export default class extends Module {
     ai.once('exit', () => {
       this.backends.delete(ai);
       this.activeGames.delete(game.id);
+      this.startedGameIds.delete(game.id);
     });
 
     // バックエンドプロセスに情報を渡す
@@ -225,6 +229,7 @@ export default class extends Module {
     gw.addListener(
       '*',
       (message: { type: string; body: { key?: string; value?: unknown } }) => {
+        if (message.type === 'started') this.startedGameIds.add(game.id);
         ai.send(message);
 
         if (message.type === 'updateSettings') {
