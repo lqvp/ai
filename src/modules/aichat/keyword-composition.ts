@@ -1,5 +1,5 @@
 import config from '@/config/index.js';
-import { getZonedParts, nowHour, todayKey } from '@/services/clock.js';
+import { nowHour, todayKey } from '@/services/clock.js';
 import { getGeminiApiUrl } from './constants.js';
 import { resolveOpenaiSettings } from './openai-settings.js';
 import type { AiChat, Base64File } from './types.js';
@@ -23,15 +23,6 @@ export type KeywordCompositionDeps = {
 };
 
 export const KEYWORD_COMPOSITION_HOUR = 21;
-
-/**
- * 指定時刻のJSTでの日付変更点(0:00 JST)をUTCエポックmsで返す。
- * JSTは固定UTC+9でDSTがないため単純な引き算で求められる。
- */
-export function startOfDayJstMs(date: Date = new Date()): number {
-  const { year, month, day } = getZonedParts(date, 'Asia/Tokyo');
-  return Date.UTC(year, month - 1, day, 0, 0, 0) - 9 * 60 * 60 * 1000;
-}
 
 export function buildKeywordCompositionPrompt(keywords: string[]): string {
   return `あなたはMisskeyで活動する藍という名前の女の子のbotです。
@@ -59,7 +50,8 @@ export async function maybePostKeywordComposition(
 ): Promise<void> {
   const { log } = deps;
 
-  if (nowHour() !== KEYWORD_COMPOSITION_HOUR) return;
+  // 21時以降〜同日中なら投稿を許容し、再起動等で21時台を逃しても当日投稿できるようにする
+  if (nowHour() < KEYWORD_COMPOSITION_HOUR) return;
 
   const dateKey = todayKey();
   if (deps.getLastCompositionDate() === dateKey) return;
@@ -80,7 +72,7 @@ export async function maybePostKeywordComposition(
   const apiUrl = openaiSettings ? openaiSettings.apiUrl : getGeminiApiUrl();
 
   const aiChat: AiChat = {
-    question: '',
+    question: '指示どおりに作文して、投稿本文だけを出力してください。',
     prompt: buildKeywordCompositionPrompt(keywords),
     api: apiUrl,
     key: apiKey || '',
@@ -105,6 +97,12 @@ export async function maybePostKeywordComposition(
     }
     if (normalizedText.includes('[object Object]')) {
       log('単語作文ノートの生成結果が不正なため投稿をスキップします。');
+      return;
+    }
+    if (!keywords.some((k) => normalizedText.includes(k))) {
+      log(
+        '生成結果に覚えた単語が1つも使われていないため投稿をスキップします。'
+      );
       return;
     }
 

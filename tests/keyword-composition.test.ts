@@ -2,7 +2,6 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   buildKeywordCompositionPrompt,
   maybePostKeywordComposition,
-  startOfDayJstMs,
   type KeywordCompositionDeps,
 } from '../src/modules/aichat/keyword-composition.js';
 import { initConfig, resolveConfig } from '../src/config/index.js';
@@ -23,7 +22,7 @@ function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
     getProvider: () => 'gemini',
     genText: (aiChat) => {
       generated.push({ prompt: aiChat.prompt });
-      return Promise.resolve('覚えた単語で作文しました');
+      return Promise.resolve('藍という単語を覚えたので使ってみます！');
     },
     post: (options) => {
       posts.push(options);
@@ -108,10 +107,28 @@ describe('keyword composition', () => {
     vi.useRealTimers();
   });
 
-  it('startOfDayJstMs returns midnight JST in epoch ms', () => {
-    // 2026-11-30 12:30 UTC = 21:30 JST -> 当日0:00 JST = 2026-11-29 15:00 UTC
-    const ms = startOfDayJstMs(new Date('2026-11-30T12:30:00Z'));
-    expect(new Date(ms).toISOString()).toBe('2026-11-29T15:00:00.000Z');
+  it('does not post when the generated text uses none of the keywords', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
+    const h = createDeps({
+      genText: () => Promise.resolve('関係ない文章'),
+    });
+
+    await maybePostKeywordComposition(h.deps);
+
+    expect(h.posts).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it('runs in late evening hours too', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-30T14:30:00Z')); // 23:30 JST
+    const h = createDeps();
+
+    await maybePostKeywordComposition(h.deps);
+
+    expect(h.posts).toHaveLength(1);
+    vi.useRealTimers();
   });
 
   it('prompt requires using all keywords', () => {

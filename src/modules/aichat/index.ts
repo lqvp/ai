@@ -16,10 +16,7 @@ import {
   normalizeAcct,
 } from './affinity-store.js';
 import { postAutoNote } from './auto-note.js';
-import {
-  maybePostKeywordComposition,
-  startOfDayJstMs,
-} from './keyword-composition.js';
+import { maybePostKeywordComposition } from './keyword-composition.js';
 import { ChatHandler } from './chat-handler.js';
 import {
   DEFAULTS,
@@ -318,7 +315,9 @@ export default class extends Module {
       keyword: string;
       learnedAt: number;
     }>('_keyword_learnedKeywords');
-    this.every(MINUTES_TO_MS * 60, this.keywordComposition);
+    this.every(MINUTES_TO_MS * 30, this.keywordComposition, {
+      immediate: true,
+    });
 
     // リアクション通知受信（好感度微増＋条件付き追いリプ）
     this.mainStream = this.ai.connection.useSharedConnection('main');
@@ -1024,7 +1023,9 @@ export default class extends Module {
 
   @bindThis
   private async keywordComposition() {
-    const dayStartMs = startOfDayJstMs();
+    // 直近24時間のローリング窓にすることで、21時の集計後〜深夜に覚えた単語も
+    // 翌日の作文対象から漏れないようにする
+    const windowStartMs = Date.now() - 24 * 60 * 60 * 1000;
     await maybePostKeywordComposition({
       log: (message) => this.log(message),
       getProvider: () => this.getProvider(),
@@ -1037,7 +1038,7 @@ export default class extends Module {
       getTodaysKeywords: () => {
         if (!this.learnedKeywords) return [];
         return this.learnedKeywords
-          .find({ learnedAt: { $gte: dayStartMs } })
+          .find({ learnedAt: { $gte: windowStartMs } })
           .map((item) => item.keyword);
       },
       getLastCompositionDate: () =>
