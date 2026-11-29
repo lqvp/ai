@@ -12,6 +12,11 @@ const urlToBase64Mock = vi.mocked(urlToBase64);
 const jpegBase64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]).toString(
   'base64'
 );
+const webpBase64 = Buffer.concat([
+  Buffer.from('RIFF'),
+  Buffer.alloc(4),
+  Buffer.from('WEBP'),
+]).toString('base64');
 
 function apiWithFiles(files: Partial<DriveFile>[]): APIClient['api'] {
   return (async () => ({ files })) as APIClient['api'];
@@ -55,6 +60,50 @@ describe('fetchNoteFiles', () => {
     expect(files).toEqual([{ type: 'image/jpeg', base64: jpegBase64 }]);
     expect(urlToBase64Mock).toHaveBeenCalledWith(
       'https://example.com/thumbnail.jpg'
+    );
+  });
+
+  it('corrects the MIME type from thumbnail bytes', async () => {
+    urlToBase64Mock.mockResolvedValue(webpBase64);
+
+    const files = await fetchNoteFiles(
+      apiWithFiles([
+        {
+          type: 'image/jpeg',
+          url: 'https://example.com/original.jpg',
+          thumbnailUrl: 'https://example.com/thumbnail.webp',
+        },
+      ]),
+      'note-1'
+    );
+
+    expect(files).toEqual([{ type: 'image/webp', base64: webpBase64 }]);
+    expect(urlToBase64Mock).toHaveBeenCalledTimes(1);
+    expect(urlToBase64Mock).toHaveBeenCalledWith(
+      'https://example.com/thumbnail.webp'
+    );
+  });
+
+  it('falls back to the original when the thumbnail cannot be used', async () => {
+    urlToBase64Mock.mockImplementation((url) =>
+      Promise.resolve(url.includes('thumbnail') ? 'AAAA' : jpegBase64)
+    );
+
+    const files = await fetchNoteFiles(
+      apiWithFiles([
+        {
+          type: 'image/jpeg',
+          url: 'https://example.com/original.jpg',
+          thumbnailUrl: 'https://example.com/thumbnail unknown',
+        },
+      ]),
+      'note-1'
+    );
+
+    expect(files).toEqual([{ type: 'image/jpeg', base64: jpegBase64 }]);
+    expect(urlToBase64Mock).toHaveBeenCalledTimes(2);
+    expect(urlToBase64Mock).toHaveBeenLastCalledWith(
+      'https://example.com/original.jpg'
     );
   });
 

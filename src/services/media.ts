@@ -13,10 +13,14 @@ type NoteWithFiles = Partial<Note>;
 export type FetchNoteFilesOptions = {
   /** 取得したファイル URL を結果に含めるか */
   includeUrl?: boolean;
-  /** 画像 MIME タイプを正規化するか */
-  normalizeImageType?: boolean;
   /** ログ出力（省略可） */
   log?: (message: string) => void;
+};
+
+type ImageFileInfo = {
+  declaredType: string;
+  originalUrl?: string;
+  thumbnailUrl?: string;
 };
 
 const MIME_ALIASES: Record<string, string> = {
@@ -34,12 +38,8 @@ const SUPPORTED_IMAGE_TYPES = new Set([
 const MAX_FILES = 4;
 const MAX_CONCURRENT_FETCHES = 2;
 
-function normalizeImageType(type: string): string {
-  return MIME_ALIASES[type] ?? type;
-}
-
 function canonicalImageType(type: string): string {
-  return normalizeImageType(type.toLowerCase());
+  return MIME_ALIASES[type.toLowerCase()] ?? type.toLowerCase();
 }
 
 function detectImageType(base64: string): string | null {
@@ -67,46 +67,40 @@ function detectImageType(base64: string): string | null {
   if (bytes.toString('ascii', 0, 4) === 'GIF8') {
     return 'image/gif';
   }
+  if (bytes.length >= 12 && bytes.toString('ascii', 4, 8) === 'ftyp') {
+    const brand = bytes.toString('ascii', 8, 12);
+    if (brand === 'avif' || brand === 'avis') return 'image/avif';
+    if (
+      brand === 'heic' ||
+      brand === 'heix' ||
+      brand === 'hevc' ||
+      brand === 'hevx' ||
+      brand === 'mif1' ||
+      brand === 'msf1'
+    ) {
+      return 'image/heic';
+    }
+  }
   return null;
 }
 
-function pickImageFileInfo(
-  file: DriveFile,
-  shouldNormalize: boolean
-): { type?: string; url?: string; requiresConvertedThumbnail: boolean } {
+function pickImageFileInfo(file: DriveFile): ImageFileInfo | null {
   const rawType = typeof file?.type === 'string' ? file.type : undefined;
-  if (!rawType) return { requiresConvertedThumbnail: false };
+  if (!rawType) return null;
 
-  const canonicalType = canonicalImageType(rawType);
-  if (
-    !canonicalType.startsWith('image/') ||
-    canonicalType === 'image/svg+xml'
-  ) {
-    return { requiresConvertedThumbnail: false };
-  }
-
-  const outputType = shouldNormalize ? canonicalType : rawType;
-  const originalUrl =
-    typeof file?.url === 'string' && file.url ? file.url : undefined;
-  const thumbnailUrl =
-    typeof file?.thumbnailUrl === 'string' && file.thumbnailUrl
-      ? file.thumbnailUrl
-      : undefined;
-
-  // 対応形式の原本は MIME と実体が一致するため原本を使う。
-  // HEIC/AVIF 等は LLM が扱えない可能性が高いので、変換済みサムネイルを試す。
-  if (SUPPORTED_IMAGE_TYPES.has(canonicalType)) {
-    return {
-      type: outputType,
-      url: originalUrl ?? thumbnailUrl,
-      requiresConvertedThumbnail: false,
-    };
+  const declaredType = canonicalImageType(rawType);
+  if (!declaredType.startsWith('image/') || declaredType === 'image/svg+xml') {
+    return null;
   }
 
   return {
-    type: outputType,
-    url: thumbnailUrl ?? originalUrl,
-    requiresConvertedThumbnail: thumbnailUrl != null,
+    declaredType,
+    originalUrl:
+      typeof file?.url === 'string' && file.url ? file.url : undefined,
+    thumbnailUrl:
+      typeof file?.thumbnailUrl === 'string' && file.thumbnailUrl
+        ? file.thumbnailUrl
+        : undefined,
   };
 }
 
@@ -131,6 +125,67 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+function resolveImageType(
+  declaredType: string,
+  base64: string,
+  isOriginal: boolean
+): string | null {
+  const detectedType = detectImageType(base64);
+  if (detectedType && SUPPORTED_IMAGE_TYPES.has(detectedType)) {
+    return detectedType;
+  }
+
+  // 原本かつマジックナンバー未対応形式でない場合だけ、Drive のメタデータを信頼する。
+  // サムネイルは原本と別形式へ変換されていることがあるため信用しない。
+  if (
+    isOriginal &&
+    detectedType == null &&
+    SUPPORTED_IMAGE_TYPES.has(declaredType)
+  ) {
+    return declaredType;
+  }
+
+  return null;
+}
+
+async function fetchImageFile(
+  file: ImageFileInfo,
+  includeUrl: boolean,
+  log?: (message: string) => void
+): Promise<Base64File | null> {
+  const attempts: Array<{ url: string; isOriginal: boolean }> = [];
+
+  if (file.thumbnailUrl && file.thumbnailUrl !== file.originalUrl) {
+    attempts.push({ url: file.thumbnailUrl, isOriginal: false });
+  }
+  if (file.originalUrl) {
+    attempts.push({ url: file.originalUrl, isOriginal: true });
+  } else if (file.thumbnailUrl && attempts.length === 0) {
+    attempts.push({ url: file.thumbnailUrl, isOriginal: false });
+  }
+
+  for (const attempt of attempts) {
+    try {
+      log?.(`fileUrl: ${attempt.url}`);
+      const base64 = await urlToBase64(attempt.url);
+      const type = resolveImageType(
+        file.declaredType,
+        base64,
+        attempt.isOriginal
+      );
+      if (type == null) continue;
+
+      return includeUrl ? { type, base64, url: attempt.url } : { type, base64 };
+    } catch (err) {
+      log?.(
+        `Failed to fetch note file: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
+
+  return null;
+}
+
 /**
  * ノートに添付された画像を base64 化して返す。
  *
@@ -142,52 +197,20 @@ export async function fetchNoteFiles(
   noteId: string,
   options: FetchNoteFilesOptions = {}
 ): Promise<Base64File[]> {
-  const {
-    includeUrl = false,
-    normalizeImageType: shouldNormalize,
-    log,
-  } = options;
+  const { includeUrl = false, log } = options;
 
   const note = await api<NoteWithFiles>('notes/show', { noteId });
   if (!note?.files?.length) return [];
 
-  const files = note.files.slice(0, MAX_FILES);
+  const files = note.files
+    .map((file) => pickImageFileInfo(file))
+    .filter((file): file is ImageFileInfo => file != null)
+    .slice(0, MAX_FILES);
+
   const results = await mapWithConcurrency(
     files,
     MAX_CONCURRENT_FETCHES,
-    async (file): Promise<Base64File | null> => {
-      const { type, url, requiresConvertedThumbnail } = pickImageFileInfo(
-        file,
-        Boolean(shouldNormalize)
-      );
-      if (!type || !url) return null;
-
-      try {
-        log?.(`fileUrl: ${url}`);
-        const base64 = await urlToBase64(url);
-        const detectedType = detectImageType(base64);
-        const canonicalType = canonicalImageType(type);
-        const resolvedType = detectedType ?? canonicalType;
-
-        // 変換済みサムネイルを使う場合は実体の MIME を優先し、
-        // 判別できない/未対応なら誤った MIME のまま LLM へ送らない。
-        if (!SUPPORTED_IMAGE_TYPES.has(canonicalImageType(resolvedType))) {
-          return null;
-        }
-        if (requiresConvertedThumbnail && detectedType == null) {
-          return null;
-        }
-
-        return includeUrl
-          ? { type: resolvedType, base64, url }
-          : { type: resolvedType, base64 };
-      } catch (err) {
-        log?.(
-          `Failed to fetch note file: ${err instanceof Error ? err.message : String(err)}`
-        );
-        return null;
-      }
-    }
+    (file) => fetchImageFile(file, includeUrl, log)
   );
 
   return results.filter((file): file is Base64File => file != null);
