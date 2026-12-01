@@ -3,8 +3,6 @@
 
 ## [本家と違う部分があります](./torisetu-fork.md)
 
-## [設定ファイルの移行ガイド](./docs/MIGRATION-GUIDE.md)
-
 ## これなに
 Misskey用の日本語Botです。
 

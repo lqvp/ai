@@ -44,8 +44,7 @@ export default class APIClient {
    */
   private getDefaultUserAgent(): string {
     return (
-      config.core.userAgent?.http ||
-      'Misskey-Ai-Bot(https://github.com/lqvp/ai)'
+      config.bot.userAgent?.http || 'Misskey-Ai-Bot(https://github.com/lqvp/ai)'
     );
   }
 
@@ -59,7 +58,7 @@ export default class APIClient {
   ) {
     try {
       const form = new FormData();
-      form.set('i', config.core.token);
+      form.set('i', config.bot.token);
       form.set(
         'file',
         new File([new Uint8Array(file)], meta.filename, {
@@ -70,7 +69,7 @@ export default class APIClient {
       // got 15 では URL を options オブジェクトに入れられない。
       // また、再試行すると同じファイルが二重に作られるため retry は無効化する。
       const res = await got
-        .post(`${config.core.apiUrl}/drive/files/create`, {
+        .post(`${config.server.apiUrl}/drive/files/create`, {
           body: form,
           headers: {
             'User-Agent': this.getDefaultUserAgent(),
@@ -128,8 +127,8 @@ export default class APIClient {
   public api<T>(endpoint: string, param?: ApiParam): Promise<T> {
     this.log(`API: ${endpoint}`);
     return got
-      .post(`${config.core.apiUrl}/${endpoint}`, {
-        json: { i: config.core.token, ...param },
+      .post(`${config.server.apiUrl}/${endpoint}`, {
+        json: { i: config.bot.token, ...param },
         headers: {
           'User-Agent': this.getDefaultUserAgent(),
         },

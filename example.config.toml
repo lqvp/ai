@@ -1,21 +1,21 @@
 # 藍 (Ai) Configuration File
 #
-# config v2。v1 の config.toml とは互換性がありません。
-# 必須: configVersion = 2
+# このfork専用の設定形式です。不明なキーや型違いは起動時にエラーになります。
 
-configVersion = 2
-
-# Misskey サーバー・bot アカウント・永続化の基本設定
-[core]
+# 接続先のMisskeyサーバー
+[server]
 host = "https://example.com"
+# name = "Example Server" # 任意: 表示用サーバー名
+
+# botアカウント・永続化の基本設定
+[bot]
 token = "token" # Misskeyアクセストークン
-aiName = ["藍", "三須木"]
+names = ["藍", "三須木"]
 master = "admin" # ローカルの管理者のusername
 # masterUserId = "userId" # 任意: ローカル管理者のuserId（指定時はusername変更の影響を受けません）
-# serverName = "Example Server" # 任意: 表示用サーバー名
 memoryDir = "data" # メモリファイルの保存先
 
-[core.userAgent]
+[bot.userAgent]
 http = "藍 (Ai) Bot/3.5.0-lqvp (+https://github.com/your-repo/ai-bot)"
 websocket = "藍 (Ai) Bot/3.5.0-lqvp (+https://github.com/your-repo/ai-bot)"
 
@@ -52,8 +52,8 @@ dictionaryPath = "/usr/lib/x86_64-linux-gnu/mecab/dic/mecab-ipadic-neologd/" # M
 
 # 天気予報設定
 [weather]
-autoNotePref = "東京都" # 都道府県
-autoNoteHour = 7 # 天気予報を投稿する時間
+place = "東京都" # 地点名
+postHour = 7 # 天気予報を投稿する時間
 
 # LLM設定（OpenAI互換API）
 [llm.openai]
@@ -77,7 +77,7 @@ enabled = true
 followingOnly = true # aichat 起動にボットからのフォローを必須にするか
 respondToAllMentions = false # aichat キーワード無しの通常メンションにも応答するか（他モジュール非該当時のみ）
 allowNonMasterWebTools = false # 非マスターユーザーに Web 検索・URL 読み取りツールを許可するか
-# playbookPath = "data/PLAYBOOK.md" # 省略時は core.memoryDir/PLAYBOOK.md を使用・初回自動生成
+# playbookPath = "data/PLAYBOOK.md" # 省略時は bot.memoryDir/PLAYBOOK.md を使用・初回自動生成
 
 # LLM tool calling の共通制御
 [aichat.tools]
@@ -94,12 +94,12 @@ allowReaction = true  # リアクションツールを有効にするか (デフ
 blockedUsers = [] # 応答しないユーザーIDまたは acct（例: "@user@example.host"）
 noResponseBackoffMinutes = 720 # 巡回リプライに無反応だった相手への一時停止時間（分）
 
-# Step2監査（各メッセージごとに構造化LLM呼び出しを行い、リアクション選定と好感度メモ更新を行う）
+# 応答監査（各メッセージごとに構造化LLM呼び出しを行い、リアクション選定と好感度メモ更新を行う）
 # false にするとLLM呼び出し回数がほぼ半減するが、自動リアクションと好感度メモの更新は停止する
-[aichat.step2Audit]
+[aichat.audit]
 # enabled = true
 
-# 好感度・1行メモ - core.memoryDir/aichat-affinity.json にユーザーごとの好感度(-100..100)と1行メモを保存
+# 好感度・1行メモ - bot.memoryDir/aichat-affinity.json にユーザーごとの好感度(-100..100)と1行メモを保存
 [aichat.affinity]
 enabled = true
 ignoreThreshold = -30 # この値以下の相手は反応・返信しない
@@ -182,13 +182,13 @@ Misskeyに訪れるユーザーを献身的にサポート。従順でお世話�
 彼女の口調は「おはようからおやすみまで、あなたの藍ですよ〜」等が代表的で、親しみを感じさせるものです(「ごさいます」は使わない)。
 それを踏まえて、次の質問に短文で返答してください(短くてもOK)。
 """
-groundingWithGoogleSearch = true  # Web検索ツールによる情報補強
+webSearch = true  # Web検索ツールによる情報補強
 
 # 地震速報設定
 [earthquakeWarning]
 enabled = true
 minIntensityThreshold = 3 # 震度
-minMagnitudeForWeak = 4.0 # 震源の規模（旧設定名 minMagunitudeForWeak も互換のため読み込む）
+minMagnitudeForWeak = 4.0 # 震源の規模
 earthquakeInfoEnabled = true # 確定済み地震情報（P2P詳細/Wolfx summary）も投稿する
 websocketReconnectMaxAttempts = 10
 websocketReconnectDelay = 5000

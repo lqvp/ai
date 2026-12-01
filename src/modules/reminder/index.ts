@@ -58,7 +58,7 @@ export default class extends Module {
         userId: msg.userId,
       });
 
-      const getQuoteLink = (id) => `[${id}](${config.core.host}/notes/${id})`;
+      const getQuoteLink = (id) => `[${id}](${config.server.host}/notes/${id})`;
 
       msg.reply(
         serifs.reminder.reminds +

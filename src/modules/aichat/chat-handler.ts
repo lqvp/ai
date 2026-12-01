@@ -91,11 +91,7 @@ export class ChatHandler {
     if (allowWebTools && msg.includes([GROUNDING_TARGET])) {
       exist.grounding = true;
     }
-    if (
-      allowWebTools &&
-      exist.fromMention &&
-      config.aichat.chat?.groundingWithGoogleSearch
-    ) {
+    if (allowWebTools && exist.fromMention && config.aichat.chat?.webSearch) {
       exist.grounding = true;
     }
     if (!allowWebTools) {

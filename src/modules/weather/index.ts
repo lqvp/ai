@@ -10,11 +10,11 @@ import { formatWeatherToMfm } from './format.js';
 const DAILY_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 function defaultWeatherPlace(): string {
-  return config.weather?.autoNotePref ?? '東京都';
+  return config.weather?.place ?? '東京都';
 }
 
 function defaultAutoNoteHour(): number {
-  return config.weather?.autoNoteHour ?? 7;
+  return config.weather?.postHour ?? 7;
 }
 
 function normalizeDateLabel(dayInput?: string): string {

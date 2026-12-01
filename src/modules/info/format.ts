@@ -78,7 +78,7 @@ export const CONFIG_LABELS = {
     randomTalkProbability: '反応確率',
     randomTalkFollowingOnly: 'フォロー限定',
     chatEnabled: 'チャット',
-    chatGrounding: 'Google検索連携',
+    webSearch: 'Web検索連携',
   },
   earthquake: {
     enable: '地震速報',
@@ -230,8 +230,8 @@ export function formatAIFeatures(): string {
       )}`
     );
     lines.push(
-      `- ${CONFIG_LABELS.ai.chatGrounding}: ${formatBooleanSetting(
-        config.aichat.chat.groundingWithGoogleSearch
+      `- ${CONFIG_LABELS.ai.webSearch}: ${formatBooleanSetting(
+        config.aichat.chat.webSearch
       )}`
     );
   }
@@ -258,8 +258,7 @@ export function formatEarthquakeSettings(): string {
     );
     lines.push(
       `- ${CONFIG_LABELS.earthquake.minMagnitude}: ${safeConfigValue(
-        config.earthquakeWarning.minMagnitudeForWeak ??
-          config.earthquakeWarning.minMagunitudeForWeak
+        config.earthquakeWarning.minMagnitudeForWeak
       )}`
     );
     lines.push(
@@ -312,14 +311,13 @@ export function formatOtherSettings(): string {
   const lines: string[] = [CONFIG_LABELS.sections.others];
 
   const weatherHour =
-    config.weather?.autoNoteHour !== null &&
-    config.weather?.autoNoteHour !== undefined
-      ? `${config.weather?.autoNoteHour}時`
+    config.weather?.postHour !== null && config.weather?.postHour !== undefined
+      ? `${config.weather?.postHour}時`
       : FORMAT_DEFAULTS.notSet;
   lines.push(`- ${CONFIG_LABELS.others.weatherAutoNoteHour}: ${weatherHour}`);
   lines.push(
     `- ${CONFIG_LABELS.others.weatherAutoNotePref}: ${safeConfigValue(
-      config.weather?.autoNotePref
+      config.weather?.place
     )}`
   );
 

@@ -104,7 +104,7 @@ export default class InfoModule extends Module {
       await updateDatabaseStats(this.ai);
 
       const isMaster =
-        msg.user.username === config.core.master && msg.user.host === null;
+        msg.user.username === config.bot.master && msg.user.host === null;
       let response = `ℹ️ バージョン: ${getVersion()}\n`;
 
       if (isMaster) {
@@ -135,8 +135,8 @@ export default class InfoModule extends Module {
     );
 
     let reply = `\n🖥️ **システム情報**\n`;
-    reply += `- ホスト: ${config.core.host}\n`;
-    reply += `- サーバー名: ${config.core.serverName || '未設定'}\n`;
+    reply += `- ホスト: ${config.server.host}\n`;
+    reply += `- サーバー名: ${config.server.name || '未設定'}\n`;
     reply += `- 稼働時間: ${formatUptime(uptime)}\n`;
     reply += `- 起動時刻: ${formatDate(new Date(this.startTime))}\n`;
 

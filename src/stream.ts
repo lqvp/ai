@@ -33,7 +33,7 @@ export default class Stream extends EventEmitter {
     const wsOptions = {
       WebSocket: WebSocket,
       // User-Agentを設定（WebSocket接続時にヘッダーとして送信）
-      ...(config.core.userAgent?.websocket && {
+      ...(config.bot.userAgent?.websocket && {
         // reconnecting-websocketライブラリでは直接User-Agentを設定できないため、
         // WebSocketインスタンスをカスタマイズ
         WebSocket: class extends WebSocket {
@@ -47,7 +47,7 @@ export default class Stream extends EventEmitter {
               headers: {
                 ...options?.headers,
                 'User-Agent':
-                  config.core.userAgent?.websocket ||
+                  config.bot.userAgent?.websocket ||
                   'Misskey-Ai-Bot(https://github.com/lqvp/ai)',
               },
             });
@@ -57,7 +57,7 @@ export default class Stream extends EventEmitter {
     };
 
     this.stream = new ReconnectingWebsocket(
-      `${config.core.wsUrl}/streaming?i=${encodeURIComponent(config.core.token)}`,
+      `${config.server.wsUrl}/streaming?i=${encodeURIComponent(config.bot.token)}`,
       [],
       wsOptions
     );

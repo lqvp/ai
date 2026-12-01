@@ -101,8 +101,8 @@ export default class extends Module {
 
     const emojiSize = emojisData.length;
 
-    const server_name = config.core.serverName
-      ? config.core.serverName
+    const server_name = config.server.name
+      ? config.server.name
       : 'このサーバー';
     this.log('Posting...');
 
@@ -199,7 +199,7 @@ export default class extends Module {
     ) {
       return false;
     } else {
-      if (msg.user.username !== config.core.master || msg.user.host != null) {
+      if (msg.user.username !== config.bot.master || msg.user.host != null) {
         this.log('Check CustomEmojis requested but not master');
         return true;
       }

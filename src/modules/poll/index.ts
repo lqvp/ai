@@ -139,7 +139,7 @@ export default class extends Module {
   private async mentionHook(msg: Message) {
     if (
       !msg.or(['/poll']) ||
-      msg.user.username !== config.core.master ||
+      msg.user.username !== config.bot.master ||
       msg.user.host != null
     ) {
       return false;

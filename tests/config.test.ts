@@ -11,19 +11,20 @@ import {
 import { formatPressureSettings } from '../src/modules/info/format.js';
 
 const base = {
-  configVersion: 2 as const,
-  core: {
+  server: {
     host: 'https://example.com/',
+  },
+  bot: {
     token: 'token',
   },
 };
 
-function withCore(core: Record<string, unknown>) {
+function withServer(server: Record<string, unknown>) {
   return {
     ...base,
-    core: {
-      ...base.core,
-      ...core,
+    server: {
+      ...base.server,
+      ...server,
     },
   };
 }
@@ -31,20 +32,14 @@ function withCore(core: Record<string, unknown>) {
 describe('resolveConfig', () => {
   it('normalizes host and derives urls', () => {
     const config = resolveConfig(base);
-    expect(config.core.host).toBe('https://example.com');
-    expect(config.core.apiUrl).toBe('https://example.com/api');
-    expect(config.core.wsUrl).toBe('wss://example.com');
+    expect(config.server.host).toBe('https://example.com');
+    expect(config.server.apiUrl).toBe('https://example.com/api');
+    expect(config.server.wsUrl).toBe('wss://example.com');
   });
 
   it('derives ws:// for http hosts', () => {
-    const config = resolveConfig(withCore({ host: 'http://localhost:3000' }));
-    expect(config.core.wsUrl).toBe('ws://localhost:3000');
-  });
-
-  it('requires configVersion 2', () => {
-    expect(() => resolveConfig({ core: base.core } as never)).toThrow(
-      /configVersion = 2/
-    );
+    const config = resolveConfig(withServer({ host: 'http://localhost:3000' }));
+    expect(config.server.wsUrl).toBe('ws://localhost:3000');
   });
 
   it('keeps aichat.tools.maxRounds even without web tool integrations', () => {
@@ -63,30 +58,15 @@ describe('resolveConfig', () => {
     expect(config.llm.budget?.maxCallsPerDay).toBe(123);
   });
 
-  it('rejects config v1 top-level keys', () => {
-    expect(() =>
-      resolveConfig({
-        ...base,
-        host: 'https://legacy.example.com',
-      } as never)
-    ).toThrow(/config v1/);
-    expect(() =>
-      resolveConfig({
-        ...base,
-        gemini: { enabled: true },
-      } as never)
-    ).toThrow(/config v1/);
-  });
-
   it('rejects missing host/token', () => {
     expect(() => resolveConfig({})).toThrow(ConfigError);
     expect(() =>
-      resolveConfig({ configVersion: 2, core: { host: 'https://example.com' } })
+      resolveConfig({ server: { host: 'https://example.com' } })
     ).toThrow(ConfigError);
   });
 
   it('rejects invalid host and probability', () => {
-    expect(() => resolveConfig(withCore({ host: 'example.com' }))).toThrow(
+    expect(() => resolveConfig(withServer({ host: 'example.com' }))).toThrow(
       ConfigError
     );
     expect(() =>
@@ -116,24 +96,32 @@ describe('resolveConfig', () => {
     ).toThrow(ConfigError);
   });
 
-  it('accepts in-range maxResults and ignores unknown sections', () => {
+  it('accepts in-range maxResults and rejects unknown sections', () => {
     const config = resolveConfig({
       ...base,
-      integrations: { exa: { search: { maxResults: 3 } } },
-      jenkins: { something: true },
+      integrations: {
+        exa: { search: { maxResults: 1 } },
+        jina: { search: { maxResults: 5 } },
+      },
     });
-    expect(config.integrations.exa?.search?.maxResults).toBe(3);
+    expect(config.integrations.exa?.search?.maxResults).toBe(1);
+    expect(config.integrations.jina?.search?.maxResults).toBe(5);
+    expect(() =>
+      resolveConfig({ ...base, jenkins: { something: true } } as never)
+    ).toThrow(/不明な設定キー/);
   });
 
   it('strips trailing slashes from wsUrl', () => {
-    const config = resolveConfig(withCore({ host: 'https://example.com///' }));
-    expect(config.core.wsUrl).toBe('wss://example.com');
+    const config = resolveConfig(
+      withServer({ host: 'https://example.com///' })
+    );
+    expect(config.server.wsUrl).toBe('wss://example.com');
   });
 
   it('validates aichat, masterUserId and openai.jsonMode', () => {
     const config = resolveConfig({
       ...base,
-      core: { ...base.core, masterUserId: 'uid-1' },
+      bot: { ...base.bot, masterUserId: 'uid-1' },
       llm: { openai: { jsonMode: 'none' } },
       aichat: {
         enabled: true,
@@ -155,7 +143,7 @@ describe('resolveConfig', () => {
         },
       },
     });
-    expect(config.core.masterUserId).toBe('uid-1');
+    expect(config.bot.masterUserId).toBe('uid-1');
     expect(config.aichat?.affinity?.ignoreThreshold).toBe(-40);
     expect(config.aichat?.wander?.timelines).toEqual(['home', 'hybrid']);
     expect(config.aichat?.wander?.minRunsPerHour).toBe(2);
@@ -218,22 +206,9 @@ describe('resolveConfig', () => {
     expect(() =>
       resolveConfig({
         ...base,
-        core: { ...base.core, masterUserId: 123 as never },
+        bot: { ...base.bot, masterUserId: 123 as never },
       })
     ).toThrow(ConfigError);
-  });
-
-  it('tolerates legacy PR #511 aichat keys without throwing', () => {
-    const config = resolveConfig({
-      ...base,
-      aichat: {
-        episodeMemory: { enabled: true },
-        moodEngine: { enabled: true },
-        tlDiary: { enabled: true },
-        proactiveFollowup: { enabled: true },
-      } as never,
-    });
-    expect(config.core.host).toBe('https://example.com');
   });
 
   it('keeps kiatsu settings as written (defaults live in the module)', () => {
@@ -351,23 +326,6 @@ describe('resolveConfig', () => {
     expect(config.kiatsu?.hysteresisHpa).toBe(0);
     expect(config.kiatsu?.maxPostsPerDay).toBe(24);
   });
-
-  it('ignores legacy kiatsu keys left in a local config.toml', () => {
-    // 移行前の config.toml をそのまま使っても起動できること
-    const config = resolveConfig({
-      ...base,
-      kiatsu: {
-        enabled: true,
-        latitude: 36.3219,
-        longitude: 139.0033,
-        locationCode: '13102',
-        postIntervalMs: 43200000,
-        minPostLevel: 2,
-      } as never,
-    });
-    expect(config.core.host).toBe('https://example.com');
-    expect(config.kiatsu?.latitude).toBe(36.3219);
-  });
 });
 
 describe('loadConfig', () => {
@@ -385,13 +343,13 @@ describe('loadConfig', () => {
     const file = join(dir, 'config.toml');
     writeFileSync(
       file,
-      'configVersion = 2\n[core]\nhost = "https://example.com"\ntoken = "token"\n[features]\nnoting = true\n',
+      '[server]\nhost = "https://example.com"\n[bot]\ntoken = "token"\n[features]\nnoting = true\n',
       'utf8'
     );
 
     const config = loadConfig(file);
-    expect(config.core.host).toBe('https://example.com');
-    expect(config.core.apiUrl).toBe('https://example.com/api');
+    expect(config.server.host).toBe('https://example.com');
+    expect(config.server.apiUrl).toBe('https://example.com/api');
     expect(config.features.noting).toBe(true);
   });
 
@@ -445,21 +403,6 @@ describe('kiatsu の座標指定', () => {
         kiatsu: { latitude: 36.3219, longitude: 139.0033 },
       } as Parameters<typeof resolveConfig>[0])
     ).not.toThrow();
-  });
-});
-
-describe('廃止キーの後方互換', () => {
-  it('旧 postIntervalMs が文字列や 0 でも起動を止めない', () => {
-    // 旧設定では postIntervalMs = "43200000" や 0 のように書かれていた。
-    // 廃止キーは無視するのが約束なので、型や値を理由に起動を失敗させない。
-    for (const postIntervalMs of ['43200000', '', 0, -1, false]) {
-      const config = resolveConfig({
-        ...base,
-        kiatsu: { postIntervalMs, locationCode: '13102' },
-      } as unknown as Parameters<typeof resolveConfig>[0]);
-
-      expect(config.kiatsu?.latitude).toBeUndefined();
-    }
   });
 });
 

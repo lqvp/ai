@@ -129,23 +129,6 @@ describe('KiatsuModule (index.ts)', () => {
     mod.dispose();
   });
 
-  it('旧設定キーが残っていれば起動時に1回だけ警告ログを出す', async () => {
-    vi.spyOn(openMeteo, 'fetchForecast').mockResolvedValue(
-      buildForecastAt(new Date(), 0)
-    );
-    const { mod, logs } = createHarness({
-      locationCode: '13102',
-      postIntervalMs: 43200000,
-    });
-
-    mod.getHooks();
-    await vi.advanceTimersByTimeAsync(0);
-
-    const warnings = logs.filter((l) => l.includes('廃止された設定キー'));
-    expect(warnings).toHaveLength(1);
-    mod.dispose();
-  });
-
   it('カスタム座標かつ locationName 未設定時、公開投稿や返信に座標を漏洩しない', async () => {
     vi.spyOn(openMeteo, 'fetchForecast').mockResolvedValue(
       buildForecastAt(new Date(), -2.4)

@@ -26,8 +26,8 @@ function withoutKeysOrUndefined(
 }
 
 /**
- * 既存の振る舞いテストを v1 風の最小入力から起こすためのテスト専用アダプタ。
- * config schema 自体のテストはこれを使わず、tests/config.test.ts が v2 入力を直接検証する。
+ * 既存の振る舞いテストを旧来の最小入力から起こすためのテスト専用アダプタ。
+ * config schema 自体のテストはこれを使わず、tests/config.test.ts が正本形式を直接検証する。
  */
 export function resolveTestConfig(raw: Obj = {}) {
   const gemini = obj(raw.gemini);
@@ -46,15 +46,16 @@ export function resolveTestConfig(raw: Obj = {}) {
   ]);
 
   return resolveConfig({
-    configVersion: 2,
-    core: {
+    server: {
       host: raw.host ?? 'https://example.com',
+      name: raw.serverName,
+    },
+    bot: {
       token: raw.i ?? 'token',
       master: raw.master,
       masterUserId: raw.masterUserId,
       memoryDir: raw.memoryDir,
-      serverName: raw.serverName,
-      aiName: raw.aiName,
+      names: raw.aiName,
       userAgent: raw.userAgent,
     },
     features: {
@@ -105,8 +106,8 @@ export function resolveTestConfig(raw: Obj = {}) {
     earthquakeWarning: objOrUndefined(raw.earthquakeWarning),
     kiatsu: objOrUndefined(raw.kiatsu),
     weather: {
-      autoNotePref: raw.weatherAutoNotePref,
-      autoNoteHour: raw.weatherAutoNoteHour,
+      place: raw.weatherAutoNotePref,
+      postHour: raw.weatherAutoNoteHour,
     },
     updateChecker: objOrUndefined(raw.updateChecker),
     info: objOrUndefined(raw.info),

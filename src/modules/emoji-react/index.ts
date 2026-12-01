@@ -91,7 +91,7 @@ export default class extends Module {
     if (includes(note.text, ['ねこ', 'cat'])) return react('😺');
     if (includes(note.text, ['いぬ', 'dog'])) return react('🐶');
 
-    if (config.core.aiName && includes(note.text, config.core.aiName))
+    if (config.bot.names && includes(note.text, config.bot.names))
       return react('🙌');
   }
 }

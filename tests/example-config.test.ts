@@ -12,19 +12,19 @@ describe('example.config.toml', () => {
     expect(() => resolveConfig(example)).not.toThrow();
   });
 
-  it('is a config v2 document with canonical grouped sections', () => {
-    expect(example.configVersion).toBe(2);
-    expect(example.core.host).toMatch(/^https?:\/\//);
-    expect(typeof example.core.token).toBe('string');
+  it('uses canonical grouped sections without a version key', () => {
+    expect(example.configVersion).toBeUndefined();
+    expect(example.server.host).toMatch(/^https?:\/\//);
+    expect(typeof example.bot.token).toBe('string');
     expect(example.features.noting).toBe(true);
     expect(example.features.keyword).toBe(true);
     expect(example.features.chart).toBe(true);
-    expect(example.core.memoryDir).toBe('data');
-    expect(example.weather.autoNoteHour).toBe(7);
+    expect(example.bot.memoryDir).toBe('data');
+    expect(example.weather.postHour).toBe(7);
   });
 
-  it('keeps userAgent under core', () => {
-    expect(example.core.userAgent).toEqual({
+  it('keeps userAgent under bot', () => {
+    expect(example.bot.userAgent).toEqual({
       http: expect.any(String),
       websocket: expect.any(String),
     });

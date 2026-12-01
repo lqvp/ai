@@ -124,7 +124,7 @@ export default class Message {
   public get extractedText(): string {
     if (this.text == null) return '';
 
-    const host = new URL(config.core.host).host.replace(/\./g, '\\.');
+    const host = new URL(config.server.host).host.replace(/\./g, '\\.');
     return (this.text as string)
       .replace(new RegExp(`^@${this.ai.account.username}@${host}\\s`, 'i'), '')
       .replace(new RegExp(`^@${this.ai.account.username}\\s`, 'i'), '')

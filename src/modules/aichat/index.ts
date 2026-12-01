@@ -149,17 +149,15 @@ export default class extends Module {
       return false;
     }
 
-    this.warnLegacyConfigIfPresent();
-
-    const memoryDir = path.resolve(config.core.memoryDir || '.');
+    const memoryDir = path.resolve(config.bot.memoryDir || '.');
     const playbookPath = config.aichat?.playbookPath
       ? path.resolve(config.aichat.playbookPath)
       : path.join(memoryDir, 'PLAYBOOK.md');
 
     this.playbookLoader = new PlaybookLoader({
       filePath: playbookPath,
-      aiName: config.core.aiName?.[0] || this.ai.account.name || '藍',
-      master: config.core.master || 'admin',
+      aiName: config.bot.names?.[0] || this.ai.account.name || '藍',
+      master: config.bot.master || 'admin',
       log: (m) => this.log(m),
     });
     void this.playbookLoader.ensureSeeded();
@@ -376,22 +374,6 @@ export default class extends Module {
     this.mainStream?.dispose();
     this.mainStream = undefined;
     this.reactionFollowUp?.dispose();
-  }
-
-  private warnLegacyConfigIfPresent(): void {
-    const rawAichat = config.aichat as Record<string, unknown> | undefined;
-    if (!rawAichat) return;
-    const legacyKeys = [
-      'episodeMemory',
-      'moodEngine',
-      'tlDiary',
-      'proactiveFollowup',
-    ].filter((key) => rawAichat[key] !== undefined);
-    if (legacyKeys.length > 0) {
-      this.log(
-        `非推奨の旧設定 (${legacyKeys.join(', ')}) が config.toml に残っています。新設計(PLAYBOOK.md / aichat-affinity.json / aichat.wander)では無視されます。`
-      );
-    }
   }
 
   @bindThis
@@ -633,7 +615,7 @@ export default class extends Module {
     turnSeq: number,
     options: { react: boolean }
   ): Promise<string | null> {
-    if (config.aichat?.step2Audit?.enabled === false) return null;
+    if (config.aichat?.audit?.enabled === false) return null;
     try {
       const allowReaction =
         options.react && !msg.isChat && !this.toolReactedNoteIds.has(msg.id);
@@ -776,7 +758,7 @@ export default class extends Module {
       }
 
       // react_only の場合のみ Step 2 を使ってリアクション1つを選び、ai.ts へ委譲する
-      if (config.aichat?.step2Audit?.enabled === false) {
+      if (config.aichat?.audit?.enabled === false) {
         return { reaction: 'like' };
       }
       try {
@@ -922,7 +904,7 @@ export default class extends Module {
     // 判定は先頭のアカウントメンションを除いた本文に対して行う。
     // ノート全体を見ると、botのユーザー名がaiNameと一致する場合に
     // `@bot remind 〜` 等の他モジュールのコマンドまで横取りしてしまう。
-    const keywords = [this.name, ...(config.core.aiName ?? [])];
+    const keywords = [this.name, ...(config.bot.names ?? [])];
     if (!includes(msg.extractedText, keywords)) {
       return false;
     }

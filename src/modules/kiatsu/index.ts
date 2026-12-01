@@ -87,9 +87,6 @@ function parseLocalHourMs(timeLocal: string): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** 旧設定キー。読み込まれても使われないため、起動時に警告する。 */
-const LEGACY_KEYS = ['locationCode', 'postIntervalMs', 'minPostLevel'] as const;
-
 /** 再起動をまたいで保持する状態（日次上限と警報フラグ）。 */
 type KiatsuData = {
   /** 状態を保存したときの地点。地点を変えたら状態は引き継がない */
@@ -232,7 +229,6 @@ export default class extends Module<KiatsuData> {
     // 自動登録してしまうため、mentionHook を止められない。
     if (config.kiatsu?.enabled === false) return false;
 
-    this.warnLegacyKeys();
     this.restoreState();
 
     // 設定ミスは起動時に落とす。ティックごとに evaluateAlert が例外を投げると、
@@ -248,26 +244,6 @@ export default class extends Module<KiatsuData> {
     this.startMonitoring();
 
     return { mentionHook: this.mentionHook };
-  }
-
-  /**
-   * 旧キーが設定に残っていれば警告する。
-   *
-   * 旧 `locationCode` は黙って無視され、地点が既定（中央区）に戻る。
-   * 利用者が別地点を指定していた場合、気づかないまま違う地点の予報を
-   * 投稿し続けることになるため、起動時に1回だけ知らせる。
-   */
-  private warnLegacyKeys(): void {
-    const kiatsu = config.kiatsu as Record<string, unknown> | undefined;
-    if (!kiatsu) return;
-
-    const found = LEGACY_KEYS.filter((key) => kiatsu[key] !== undefined);
-    if (found.length === 0) return;
-
-    this.log(
-      `廃止された設定キーを無視しました: ${found.join(', ')}。` +
-        '地点は latitude / longitude / locationName で指定してください。'
-    );
   }
 
   @bindThis

@@ -248,7 +248,7 @@ const sharedGuards = new Map<string, LlmUsageGuard>();
 export function getLlmUsageGuard(
   log?: (message: string) => void
 ): LlmUsageGuard {
-  const memoryDir = path.resolve(config.core.memoryDir || '.');
+  const memoryDir = path.resolve(config.bot.memoryDir || '.');
   const filePath = path.join(memoryDir, 'aichat-llm-usage.json');
   let guard = sharedGuards.get(filePath);
   if (guard == null) {
