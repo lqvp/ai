@@ -95,26 +95,25 @@ describe('resolveConfig', () => {
     ).toThrow(ConfigError);
   });
 
-  it('rejects out-of-range maxResults', () => {
+  it('rejects out-of-range maxResults with the setting path', () => {
     expect(() =>
       resolveConfig({
         ...base,
         integrations: { exa: { search: { maxResults: 99 } } },
-        jenkins: { something: true },
       })
-    ).toThrow(ConfigError);
+    ).toThrow(/integrations\.exa\.search\.maxResults/);
   });
 
-  it('accepts in-range maxResults and rejects unknown sections', () => {
+  it('accepts in-range integration settings and rejects unknown sections', () => {
     const config = resolveConfig({
       ...base,
       integrations: {
         exa: { search: { maxResults: 1 } },
-        jina: { search: { maxResults: 5 } },
+        jina: { read: { tokenBudget: 100 } },
       },
     });
     expect(config.integrations.exa?.search?.maxResults).toBe(1);
-    expect(config.integrations.jina?.search?.maxResults).toBe(5);
+    expect(config.integrations.jina?.read?.tokenBudget).toBe(100);
     expect(() =>
       resolveConfig({ ...base, jenkins: { something: true } } as never)
     ).toThrow(/不明な設定キー/);
