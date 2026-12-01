@@ -582,8 +582,9 @@ function validateLeaf(
           )
         );
       case 'visibility':
-        return !['public', 'home', 'followers', 'specified'].includes(
-          String(value)
+        return (
+          typeof value !== 'string' ||
+          !['public', 'home', 'followers', 'specified'].includes(value)
         );
       case 'jsonMode':
         return value !== 'none' && value !== 'json_object';

@@ -77,6 +77,15 @@ describe('resolveConfig', () => {
     ).toThrow(ConfigError);
   });
 
+  it('rejects non-scalar defaultVisibility values', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        posting: { defaultVisibility: ['home'] as never },
+      })
+    ).toThrow(/posting\.defaultVisibility/);
+  });
+
   it('rejects non-string update checker repositories', () => {
     expect(() =>
       resolveConfig({
