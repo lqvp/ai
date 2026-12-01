@@ -56,11 +56,16 @@ export function buildKeywordCompositionPrompt(keywords: string[]): string {
 - 本文中にハッシュタグは付けない`;
 }
 
-function scheduledTimeForToday(now: number, random: () => number): number {
+function startOfJstDay(now: number): number {
   const jstNow = now + 9 * 60 * 60 * 1000;
-  const startOfDayJst =
-    Math.floor(jstNow / DAY_MS) * DAY_MS - 9 * 60 * 60 * 1000;
-  return startOfDayJst + Math.floor(random() * DAY_MS);
+  return Math.floor(jstNow / DAY_MS) * DAY_MS - 9 * 60 * 60 * 1000;
+}
+
+function scheduledTimeForDayStart(
+  dayStart: number,
+  random: () => number
+): number {
+  return dayStart + Math.floor(random() * DAY_MS);
 }
 
 /**
@@ -78,17 +83,19 @@ export async function maybePostKeywordComposition(
   const now = Date.now();
   const random = deps.random ?? Math.random;
   let scheduledAt = deps.getScheduledCompositionAt();
-  const todayStart = scheduledTimeForToday(now, () => 0);
-  if (
-    scheduledAt == null ||
-    scheduledAt < todayStart ||
-    scheduledAt >= todayStart + DAY_MS
-  ) {
-    scheduledAt = scheduledTimeForToday(now, random);
+  const todayStart = startOfJstDay(now);
+  if (scheduledAt == null) {
+    scheduledAt = scheduledTimeForDayStart(todayStart, random);
     deps.setScheduledCompositionAt(scheduledAt);
   }
 
   if (now < scheduledAt) return;
+
+  // 予定時刻を過ぎていたら日付またぎ後でも実行し、深夜枠だけを
+  // 投稿できない日が出ないようにする。実行日の翌日分を先に抽選する。
+  deps.setScheduledCompositionAt(
+    scheduledTimeForDayStart(todayStart + DAY_MS, random)
+  );
 
   // 0個でも「その日の実行済み」として記録し、同日の再評価を防ぐ
   deps.setLastCompositionDate(dateKey);

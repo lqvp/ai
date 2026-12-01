@@ -73,7 +73,7 @@ describe('keyword composition', () => {
     expect(h.posts).toHaveLength(1);
     expect(h.generated[0].prompt).toContain('藍');
     expect(h.generated[0].prompt).toContain('寿司');
-    expect(h.getScheduledAt()).toBe(new Date('2026-11-30T03:00:00Z').getTime());
+    expect(h.getScheduledAt()).toBe(new Date('2026-12-01T03:00:00Z').getTime());
   });
 
   it('does nothing before the randomized time', async () => {
@@ -97,6 +97,24 @@ describe('keyword composition', () => {
     await maybePostKeywordComposition(h.deps);
 
     expect(h.posts).toHaveLength(1);
+  });
+
+  it('runs an overdue schedule after midnight instead of discarding it', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-30T15:05:00Z')); // 2026-12-01 00:05 JST
+    let scheduledAt = new Date('2026-11-30T14:59:00Z').getTime(); // 23:59 JST
+    const h = createDeps({
+      getScheduledCompositionAt: () => scheduledAt,
+      setScheduledCompositionAt: (ms) => {
+        scheduledAt = ms;
+      },
+    });
+
+    await maybePostKeywordComposition(h.deps);
+
+    expect(h.posts).toHaveLength(1);
+    expect(h.getLastDate()).toBe('2026-12-01');
+    expect(scheduledAt).toBe(new Date('2026-12-02T03:00:00Z').getTime());
   });
 
   it('posts nothing and still marks done when no keywords learned', async () => {
