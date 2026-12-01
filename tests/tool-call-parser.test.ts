@@ -192,6 +192,22 @@ describe('additional tool call markup formats', () => {
     expect(new Set(result.toolCalls.map((call) => call.id)).size).toBe(2);
   });
 
+  it('removes non-array tool_calls JSON while preserving reply text', () => {
+    const result = parseToolCallsFromContent('回答です。\n{"tool_calls":null}');
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe('回答です。');
+  });
+
+  it('removes truncated key-ordered tool_calls JSON while preserving reply text', () => {
+    const result = parseToolCallsFromContent(
+      '回答です。\n{"content":"補足","tool_calls":[{"function":{"name":"exa_search"'
+    );
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe('回答です。');
+  });
+
   it('deduplicates explicit tool call ids', () => {
     const calls = ensureUniqueToolCallIds([
       {

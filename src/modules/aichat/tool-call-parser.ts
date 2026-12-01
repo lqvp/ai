@@ -181,6 +181,11 @@ function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
     if (jsonStart === -1) break;
     const jsonEnd = findMatchingBrace(content, jsonStart);
     if (jsonEnd === -1) {
+      const rawFragment = content.substring(jsonStart);
+      if (/"tool_calls"\s*:/.test(rawFragment)) {
+        matches.push({ start: jsonStart, end: content.length - 1, calls: [] });
+        break;
+      }
       scanIndex = jsonStart + 1;
       continue;
     }
@@ -188,19 +193,26 @@ function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
     const rawJson = content.substring(jsonStart, jsonEnd + 1);
     try {
       const parsed = JSON.parse(rawJson) as { tool_calls?: unknown };
-      if (Array.isArray(parsed.tool_calls)) {
-        const calls = parsed.tool_calls
-          .map((entry) =>
-            toolCallFromJson(entry, `call_json_${fallbackIndex++}`)
-          )
-          .filter((entry): entry is ParsedToolCall => entry != null);
+      if (Object.prototype.hasOwnProperty.call(parsed, 'tool_calls')) {
+        const calls = Array.isArray(parsed.tool_calls)
+          ? parsed.tool_calls
+              .map((entry) =>
+                toolCallFromJson(entry, `call_json_${fallbackIndex++}`)
+              )
+              .filter((entry): entry is ParsedToolCall => entry != null)
+          : [];
         matches.push({ start: jsonStart, end: jsonEnd, calls });
       }
       // 有効なJSONオブジェクトの内側は独立した埋め込みとして再走査しない。
       // これにより arguments 内の入れ子 tool_calls を誤検出しない。
       scanIndex = jsonEnd + 1;
     } catch {
-      scanIndex = jsonStart + 1;
+      if (/"tool_calls"\s*:/.test(rawJson)) {
+        matches.push({ start: jsonStart, end: jsonEnd, calls: [] });
+        scanIndex = jsonEnd + 1;
+      } else {
+        scanIndex = jsonStart + 1;
+      }
     }
   }
 
