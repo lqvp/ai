@@ -1,12 +1,9 @@
-import config from '@/config/index.js';
 import { todayKey } from '@/services/clock.js';
-import { getGeminiApiUrl } from './constants.js';
 import { resolveOpenaiSettings } from './openai-settings.js';
 import type { AiChat, Base64File } from './types.js';
 
 export type KeywordCompositionDeps = {
   log: (message: string) => void;
-  getProvider: () => 'gemini' | 'openai';
   genText: (
     aiChat: AiChat,
     files: Base64File[]
@@ -112,12 +109,9 @@ export async function maybePostKeywordComposition(
     return;
   }
 
-  const provider = deps.getProvider();
-  const openaiSettings = provider === 'openai' ? resolveOpenaiSettings() : null;
-  const apiKey = openaiSettings
-    ? openaiSettings.apiKey || ''
-    : config.llm.gemini?.apiKey || '';
-  const apiUrl = openaiSettings ? openaiSettings.apiUrl : getGeminiApiUrl();
+  const openaiSettings = resolveOpenaiSettings();
+  const apiKey = openaiSettings.apiKey || '';
+  const apiUrl = openaiSettings.apiUrl;
 
   const aiChat: AiChat = {
     question: '指示どおりに作文して、投稿本文だけを出力してください。',

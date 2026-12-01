@@ -1,13 +1,6 @@
-import config from '@/config/index.js';
-
 /** API関連定数 */
-export const TYPE_GEMINI = 'gemini';
+export const TYPE_AICHAT = 'openai';
 export const GROUNDING_TARGET = 'ggg';
-
-export function getGeminiApiUrl(): string {
-  const model = config.llm.gemini?.model || 'gemini-2.5-flash';
-  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-}
 
 export const EXA_TOOL_SEARCH = 'exa_search';
 export const JINA_TOOL_READ = 'jina_read';

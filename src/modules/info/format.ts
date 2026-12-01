@@ -68,7 +68,6 @@ export const CONFIG_LABELS = {
     defaultVisibility: 'デフォルト公開範囲',
   },
   ai: {
-    enabled: 'Gemini',
     model: 'モデル',
     thinkingBudget: '思考予算',
     autoNoteEnabled: '自動ノート',
@@ -96,10 +95,6 @@ export const CONFIG_LABELS = {
   others: {
     weatherAutoNoteHour: '天気自動投稿時刻',
     weatherAutoNotePref: '天気地域設定',
-    imagenEnabled: 'Imagen',
-    imagenModel: 'Imagenモデル',
-    veoEnabled: 'Veo',
-    veoModel: 'Veoモデル',
   },
 } as const;
 
@@ -178,7 +173,6 @@ export function formatPostSettings(): string {
 
 export function formatAIFeatures(): string {
   if (
-    !config.llm.gemini &&
     !config.aichat.autoNote &&
     !config.aichat.randomTalk &&
     !config.aichat.chat
@@ -187,22 +181,6 @@ export function formatAIFeatures(): string {
   }
 
   const lines: string[] = [CONFIG_LABELS.sections.aiFeatures];
-
-  if (config.llm.gemini) {
-    lines.push(
-      `- ${CONFIG_LABELS.ai.enabled}: ${formatBooleanSetting(
-        config.llm.gemini.enabled
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.ai.model}: ${safeConfigValue(config.llm.gemini.model)}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.ai.thinkingBudget}: ${safeConfigValue(
-        config.llm.gemini.thinkingBudget
-      )}`
-    );
-  }
 
   if (config.aichat.autoNote) {
     lines.push(
@@ -344,30 +322,6 @@ export function formatOtherSettings(): string {
       config.weather?.autoNotePref
     )}`
   );
-
-  if (config.integrations.imagen) {
-    lines.push(
-      `- ${CONFIG_LABELS.others.imagenEnabled}: ${formatBooleanSetting(
-        config.integrations.imagen.enabled
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.others.imagenModel}: ${safeConfigValue(
-        config.integrations.imagen.model
-      )}`
-    );
-  }
-
-  if (config.integrations.veo) {
-    lines.push(
-      `- ${CONFIG_LABELS.others.veoEnabled}: ${formatBooleanSetting(
-        config.integrations.veo.enabled
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.others.veoModel}: ${safeConfigValue(config.integrations.veo.model)}`
-    );
-  }
 
   return lines.join('\n') + '\n';
 }

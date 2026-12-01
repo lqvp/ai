@@ -21,7 +21,7 @@ export function mimeToExtension(mimeType: string, fallback = 'bin'): string {
 
 export type UploadOptions = {
   mimeType: string;
-  /** ファイル名の接頭辞（例: `imagen`） */
+  /** ファイル名の接頭辞（例: `image`） */
   prefix: string;
   fallbackExtension?: string;
 };

@@ -134,7 +134,7 @@ describe('resolveConfig', () => {
     const config = resolveConfig({
       ...base,
       core: { ...base.core, masterUserId: 'uid-1' },
-      llm: { provider: 'openai', openai: { jsonMode: 'none' } },
+      llm: { openai: { jsonMode: 'none' } },
       aichat: {
         enabled: true,
         affinity: { ignoreThreshold: -40 },

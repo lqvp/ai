@@ -192,7 +192,7 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
       postIds: ['prev-1'],
       createdAt: 1000,
       expiresAt: 1000 + 30 * 60_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       history: [{ role: 'user', content: 'hi' }],
     };
@@ -291,7 +291,7 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
       sessionId: 'sess-original',
       postId: 'p1',
       createdAt: 1,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       history: [{ role: 'user', content: 'hi' }],
     });
@@ -342,7 +342,7 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
     });
 
     const result = await handler.handle(
-      { postId: 'p1', createdAt: 0, type: 'gemini', fromMention: true },
+      { postId: 'p1', createdAt: 0, type: 'openai', fromMention: true },
       createFakeMessage('aichat こんにちは', { id: 'x' })
     );
 
@@ -374,14 +374,14 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
     };
 
     const ignored = await makeHandler('[[IGNORE]]').handle(
-      { postId: 'p1', createdAt: 0, type: 'gemini', fromMention: true },
+      { postId: 'p1', createdAt: 0, type: 'openai', fromMention: true },
       msg
     );
     expect(ignored.status).toBe('ignored');
     expect(replyCalled).toBe(false);
 
     const reactOnly = await makeHandler('[[REACT_ONLY]]').handle(
-      { postId: 'p1', createdAt: 0, type: 'gemini', fromMention: true },
+      { postId: 'p1', createdAt: 0, type: 'openai', fromMention: true },
       msg
     );
     expect(reactOnly.status).toBe('react_only');
@@ -405,7 +405,7 @@ describe('aichat contextHook branching and ignore boundaries', () => {
       createdAt: 1,
       updatedAt: 1,
       expiresAt: Date.now() + 60_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: [{ role: 'model', content: '元の会話' }],
@@ -460,7 +460,7 @@ describe('aichat contextHook branching and ignore boundaries', () => {
       createdAt: 1,
       updatedAt: 2,
       expiresAt: Date.now() + 60_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: currentTurn,
@@ -539,7 +539,7 @@ describe('aichat contextHook branching and ignore boundaries', () => {
       createdAt: startMs - 30 * 60_000,
       updatedAt: startMs - 1000,
       expiresAt: startMs + 1000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: [{ role: 'model', content: '元の会話' }],
@@ -738,7 +738,7 @@ describe('ReactionFollowUpHandler', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: [{ role: 'model', content: '元気ですか？' }],
@@ -807,7 +807,7 @@ describe('ReactionFollowUpHandler', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: [{ role: 'model', content: '別の会話' }],
@@ -860,7 +860,7 @@ describe('ReactionFollowUpHandler', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-carol',
       history: [{ role: 'model', content: '低好感度の会話' }],
@@ -893,7 +893,7 @@ describe('ReactionFollowUpHandler', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-bob',
       history: [{ role: 'model', content: '破損時の会話' }],
@@ -948,7 +948,7 @@ describe('ReactionFollowUpHandler persistence', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: reactor.id,
       history: [{ role: 'model', content: '元気ですか？' }],
@@ -1025,7 +1025,7 @@ describe('ReactionFollowUpHandler concurrency', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: [{ role: 'model', content: '元気ですか？' }],
@@ -1098,7 +1098,7 @@ describe('aichat engagement commands and streaming contract', () => {
       createdAt: Date.now() - 1000,
       updatedAt: Date.now() - 1000,
       expiresAt: Date.now() + TIMEOUT_TIME,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       isChat: true,
       chatUserId: 'u-alice',

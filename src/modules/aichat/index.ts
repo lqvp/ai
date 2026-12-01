@@ -23,7 +23,7 @@ import {
   HOURS_TO_MS,
   MINUTES_TO_MS,
   TIMEOUT_TIME,
-  TYPE_GEMINI,
+  TYPE_AICHAT,
 } from './constants.js';
 import { EmojiCatalog, type EmojiCatalogItem } from './emoji-catalog.js';
 import { isBlockedAichatUser } from './engagement.js';
@@ -37,7 +37,6 @@ import {
   createReactionFollowUpStateStore,
   ReactionFollowUpHandler,
 } from './reaction-followup.js';
-import { resolveProvider } from './structured-llm.js';
 import { TextGenerator } from './text-generator.js';
 import type { AiChat, Base64File, TimelineContext } from './types.js';
 import {
@@ -144,9 +143,7 @@ export default class extends Module {
       })
     );
 
-    const isEnabled =
-      config.aichat?.enabled ??
-      Boolean(config.llm.gemini?.enabled || config.llm?.provider === 'openai');
+    const isEnabled = config.aichat?.enabled ?? true;
     if (!isEnabled) {
       this.log('aichat機能が無効になっています');
       return false;
@@ -463,11 +460,6 @@ export default class extends Module {
   }
 
   @bindThis
-  private getProvider(): 'gemini' | 'openai' {
-    return resolveProvider();
-  }
-
-  @bindThis
   private async genTextDetailed(
     aiChat: AiChat,
     files: Base64File[],
@@ -477,12 +469,7 @@ export default class extends Module {
     for (const [id, ts] of this.toolReactedNoteIds) {
       if (now - ts > 3_600_000) this.toolReactedNoteIds.delete(id);
     }
-    return this.generator.genTextDetailed(
-      this.getProvider(),
-      aiChat,
-      files,
-      msg
-    );
+    return this.generator.genTextDetailed(aiChat, files, msg);
   }
 
   @bindThis
@@ -871,7 +858,7 @@ export default class extends Module {
           createdAt: nowMs,
           updatedAt: nowMs,
           expiresAt: nowMs + TIMEOUT_TIME,
-          type: TYPE_GEMINI,
+          type: TYPE_AICHAT,
           fromMention: true,
           isFallbackMention: options.isFallbackMention,
           isChat: msg.isChat,
@@ -1135,7 +1122,6 @@ export default class extends Module {
   private async autoNote() {
     await postAutoNote({
       log: (message) => this.log(message),
-      getProvider: () => this.getProvider(),
       genText: async (aiChat, files) => {
         const res = await this.genTextDetailed(aiChat, files);
         if (res == null || 'error' in res) return res;
@@ -1149,7 +1135,6 @@ export default class extends Module {
   private async keywordComposition() {
     await maybePostKeywordComposition({
       log: (message) => this.log(message),
-      getProvider: () => this.getProvider(),
       genText: async (aiChat, files) => {
         const res = await this.genTextDetailed(aiChat, files);
         if (res == null || 'error' in res) return res;

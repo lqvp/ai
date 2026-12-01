@@ -80,7 +80,7 @@ export const MAX_URLS_PER_TURN = 3;
 
 /**
  * 質問文と会話履歴から YouTube URL とフォールバック用のプレビュー文を集める。
- * Gemini / OpenAI 両方のプロンプト構築で共有する。
+ * OpenAI 互換プロンプト構築で共有する。
  */
 export async function collectUrlInfo(
   aiChat: AiChat,

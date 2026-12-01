@@ -7,19 +7,13 @@ import type { User } from '@/misskey/types.js';
 import serifs from '@/serifs.js';
 import { fetchNoteFiles } from '@/services/media.js';
 import { plain } from '@/utils/mfm.js';
-import {
-  DEFAULTS,
-  GROUNDING_TARGET,
-  getGeminiApiUrl,
-  TIMEOUT_TIME,
-} from './constants.js';
+import { DEFAULTS, GROUNDING_TARGET, TIMEOUT_TIME } from './constants.js';
 import type {
   AiChatHist,
   ChatHistoryRepository,
 } from './history-repository.js';
 import { resolveOpenaiSettings } from './openai-settings.js';
 import { sanitizeFriendName } from './prompt-builder.js';
-import { resolveProvider } from './structured-llm.js';
 import type { AiChat, Base64File, ProviderDetailedResponse } from './types.js';
 import {
   extractUrls,
@@ -153,25 +147,21 @@ export class ChatHandler {
     }
     const safeFriendName = sanitizeFriendName(rawFriendName);
 
-    const provider = resolveProvider();
-    const openaiSettings =
-      provider === 'openai' ? resolveOpenaiSettings() : null;
-    const apiKey = openaiSettings
-      ? openaiSettings.apiKey || ''
-      : config.llm.gemini?.apiKey || '';
+    const openaiSettings = resolveOpenaiSettings();
+    const apiKey = openaiSettings.apiKey || '';
 
-    const requiresOpenaiKey =
-      openaiSettings != null &&
-      openaiSettings.apiUrl.startsWith('https://api.openai.com');
+    const requiresOpenaiKey = openaiSettings.apiUrl.startsWith(
+      'https://api.openai.com'
+    );
 
-    if ((!openaiSettings && !apiKey) || (requiresOpenaiKey && !apiKey)) {
+    if (requiresOpenaiKey && !apiKey) {
       await msg
         .reply(serifs.aichat.nothing(exist.type))
         .catch((err) => log(`Missing key reply failed: ${String(err)}`));
       return { status: 'failed' };
     }
 
-    const apiUrl = openaiSettings ? openaiSettings.apiUrl : getGeminiApiUrl();
+    const apiUrl = openaiSettings.apiUrl;
 
     const [playbookText, affinityContext] = await Promise.all([
       this.deps.buildPlaybookText?.() ?? Promise.resolve(''),

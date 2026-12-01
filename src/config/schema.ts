@@ -13,13 +13,6 @@ export type OpenaiProviderConfig = {
   jsonMode?: 'none' | 'json_object';
 };
 
-export type GeminiProviderConfig = {
-  enabled?: boolean;
-  apiKey?: string;
-  model?: string;
-  thinkingBudget?: number;
-};
-
 export type AutoNoteConfig = {
   enabled?: boolean;
   prompt?: string;
@@ -193,27 +186,13 @@ export type Config = {
     dictionaryPath?: string;
   };
   llm: {
-    provider?: 'gemini' | 'openai';
     openai?: OpenaiProviderConfig;
-    gemini?: GeminiProviderConfig;
     budget?: LlmBudgetConfig;
   };
   aichat: AichatConfig;
   integrations: {
     jina?: JinaConfig;
     exa?: ExaConfig;
-    imagen?: {
-      enabled?: boolean;
-      apiKey?: string;
-      model?: string;
-    };
-    veo?: {
-      enabled?: boolean;
-      apiKey?: string;
-      model?: string;
-      pollIntervalMs?: number;
-      maxWaitMs?: number;
-    };
   };
   earthquakeWarning?: {
     enabled?: boolean;
@@ -280,9 +259,7 @@ export type RawConfig = {
   follow?: Partial<Config['follow']>;
   mecab?: Partial<Config['mecab']>;
   llm?: {
-    provider?: 'gemini' | 'openai';
     openai?: OpenaiProviderConfig;
-    gemini?: GeminiProviderConfig;
     budget?: LlmBudgetConfig;
   };
   aichat?: AichatConfig;
@@ -317,10 +294,9 @@ type LegacyConfig = {
   checkEmojisEnabled?: boolean;
   checkEmojisAtOnce?: boolean;
   aiProvider?: {
-    provider?: 'gemini' | 'openai';
     openai?: OpenaiProviderConfig;
   };
-  gemini?: GeminiProviderConfig & {
+  aichatFeatures?: {
     autoNote?: AutoNoteConfig;
     randomTalk?: RandomTalkConfig;
     chat?: AichatChatConfig;
@@ -348,8 +324,6 @@ type LegacyConfig = {
   kiatsu?: Config['kiatsu'];
   weatherAutoNotePref?: string;
   weatherAutoNoteHour?: number;
-  imagen?: NonNullable<Config['integrations']['imagen']>;
-  veo?: NonNullable<Config['integrations']['veo']>;
   updateChecker?: Config['updateChecker'];
   info?: Config['info'];
 };
@@ -453,16 +427,16 @@ function validateAndResolveLegacy(input: LegacyRawConfig): LegacyConfig {
 
   const userAgent = raw.userAgent;
 
-  const gemini = isObject(raw.gemini)
-    ? (copyForNormalization(raw.gemini) as Record<string, unknown>)
+  const aichatFeatures = isObject(raw.aichatFeatures)
+    ? (copyForNormalization(raw.aichatFeatures) as Record<string, unknown>)
     : undefined;
-  if (gemini) {
-    if (gemini.autoNote != null) {
-      const autoNote = copyForNormalization(gemini.autoNote) as Record<
+  if (aichatFeatures) {
+    if (aichatFeatures.autoNote != null) {
+      const autoNote = copyForNormalization(aichatFeatures.autoNote) as Record<
         string,
         unknown
       >;
-      gemini.autoNote = autoNote;
+      aichatFeatures.autoNote = autoNote;
       if (autoNote.probability !== undefined) {
         const p = Number(autoNote.probability);
         if (!Number.isFinite(p) || p < 0 || p > 1) {
@@ -489,12 +463,11 @@ function validateAndResolveLegacy(input: LegacyRawConfig): LegacyConfig {
       }
     }
 
-    if (gemini.randomTalk != null) {
-      const randomTalk = copyForNormalization(gemini.randomTalk) as Record<
-        string,
-        unknown
-      >;
-      gemini.randomTalk = randomTalk;
+    if (aichatFeatures.randomTalk != null) {
+      const randomTalk = copyForNormalization(
+        aichatFeatures.randomTalk
+      ) as Record<string, unknown>;
+      aichatFeatures.randomTalk = randomTalk;
       if (randomTalk.probability !== undefined) {
         const p = Number(randomTalk.probability);
         if (!Number.isFinite(p) || p < 0 || p > 1) {
@@ -990,7 +963,7 @@ function validateAndResolveLegacy(input: LegacyRawConfig): LegacyConfig {
     ...(raw as LegacyConfig),
     host,
     userAgent: userAgent as LegacyConfig['userAgent'],
-    gemini: gemini as LegacyConfig['gemini'],
+    aichatFeatures: aichatFeatures as LegacyConfig['aichatFeatures'],
     wsUrl,
     apiUrl: host ? `${host}/api` : '',
   };
@@ -1023,7 +996,6 @@ function toLegacyRawConfig(input: RawConfig): {
   const posting = isObject(input.posting) ? input.posting : {};
   const follow = isObject(input.follow) ? input.follow : {};
   const mecab = isObject(input.mecab) ? input.mecab : {};
-  const llm = isObject(input.llm) ? input.llm : {};
   const aichat = isObject(input.aichat) ? input.aichat : {};
   const weather = isObject(input.weather) ? input.weather : {};
   const aichatTools = isObject(aichat.tools) ? aichat.tools : {};
@@ -1035,23 +1007,16 @@ function toLegacyRawConfig(input: RawConfig): {
       : Math.max(1, Math.floor(Number(maxRounds) || 1));
   const jina = section(input.integrations?.jina);
   const exa = section(input.integrations?.exa);
-  const geminiProvider = section(input.llm?.gemini) as
-    | Record<string, unknown>
-    | undefined;
   const autoNote = section(input.aichat?.autoNote);
   const randomTalk = section(input.aichat?.randomTalk);
   const aichatChat = section(input.aichat?.chat);
-  const gemini =
-    geminiProvider != null ||
-    autoNote != null ||
-    randomTalk != null ||
-    aichatChat != null
+  const aichatFeatures =
+    autoNote != null || randomTalk != null || aichatChat != null
       ? ({
-          ...geminiProvider,
           autoNote,
           randomTalk,
           chat: aichatChat,
-        } as LegacyConfig['gemini'])
+        } as LegacyConfig['aichatFeatures'])
       : undefined;
 
   let legacyAichat = section(input.aichat) as
@@ -1102,15 +1067,12 @@ function toLegacyRawConfig(input: RawConfig): {
       mecab: mecab.path as string | undefined,
       mecabDic: mecab.dictionaryPath as string | undefined,
       aiProvider: {
-        provider: llm.provider as 'gemini' | 'openai' | undefined,
         openai: section(input.llm?.openai),
       },
-      gemini,
+      aichatFeatures,
       aichat: legacyAichat,
       jina: jina as LegacyConfig['jina'],
       exa: exa as LegacyConfig['exa'],
-      imagen: section(input.integrations?.imagen),
-      veo: section(input.integrations?.veo),
       earthquakeWarning: section(input.earthquakeWarning),
       kiatsu: section(input.kiatsu),
       weatherAutoNotePref: weather.autoNotePref as string | undefined,
@@ -1167,24 +1129,14 @@ function fromLegacyConfig(legacy: LegacyConfig, maxRounds?: number): Config {
       dictionaryPath: legacy.mecabDic,
     },
     llm: {
-      provider: legacy.aiProvider?.provider,
       openai: legacy.aiProvider?.openai,
-      gemini:
-        legacy.gemini == null
-          ? undefined
-          : {
-              enabled: legacy.gemini.enabled,
-              apiKey: legacy.gemini.apiKey,
-              model: legacy.gemini.model,
-              thinkingBudget: legacy.gemini.thinkingBudget,
-            },
       budget: legacy.aichat?.llmBudget,
     },
     aichat: {
       ...legacyAichatRest,
-      autoNote: legacy.gemini?.autoNote,
-      randomTalk: legacy.gemini?.randomTalk,
-      chat: legacy.gemini?.chat,
+      autoNote: legacy.aichatFeatures?.autoNote,
+      randomTalk: legacy.aichatFeatures?.randomTalk,
+      chat: legacy.aichatFeatures?.chat,
       tools: {
         maxRounds,
         misskey: legacyMisskeyTools,
@@ -1208,8 +1160,6 @@ function fromLegacyConfig(legacy: LegacyConfig, maxRounds?: number): Config {
               apiKey: legacy.exa.apiKey,
               search: legacy.exa.search,
             },
-      imagen: legacy.imagen,
-      veo: legacy.veo,
     },
     earthquakeWarning: legacy.earthquakeWarning,
     kiatsu: legacy.kiatsu,
@@ -1250,8 +1200,6 @@ const LEGACY_TOP_LEVEL_KEYS = [
   'gemini',
   'jina',
   'exa',
-  'imagen',
-  'veo',
   'weatherAutoNotePref',
   'weatherAutoNoteHour',
 ];

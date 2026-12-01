@@ -173,7 +173,7 @@ async function fetchImageFile(
 /**
  * ノートに添付された画像を base64 化して返す。
  *
- * aichat / imagen で同じ処理が重複していたため共通化した。
+ * aichat で同じ処理が重複していたため共通化した。
  * 1ファイルの取得失敗は他のファイルを止めない。
  */
 export async function fetchNoteFiles(

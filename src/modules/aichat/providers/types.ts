@@ -3,7 +3,7 @@ import type { MisskeyToolContext } from '../misskey-tools.js';
 import type { AiChat, TimelineContext } from '../types.js';
 
 /**
- * プロバイダ実装（Gemini / OpenAI 互換）が必要とするモジュール側の機能。
+ * OpenAI 互換プロバイダ実装が必要とするモジュール側の機能。
  * ここを満たせば別プロバイダを追加できる。
  */
 export type ProviderContext = {

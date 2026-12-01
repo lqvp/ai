@@ -98,48 +98,12 @@ describe('stripThinkingTags & extractJsonObject', () => {
 });
 
 describe('callStructuredJson', () => {
-  it('calls Gemini with responseMimeType, skips thought parts, and omits thinkingConfig/tools', async () => {
-    nextResponse = {
-      candidates: [
-        {
-          finishReason: 'STOP',
-          content: {
-            parts: [
-              { text: '{"delta": 99}', thought: true },
-              { text: '{"delta": 1}' },
-            ],
-          },
-        },
-      ],
-    };
-
-    const res = await callStructuredJson<{ delta: number }>({
-      provider: 'gemini',
-      geminiConfig: { apiKey: 'g-key', apiUrl: `${baseUrl}/gemini` },
-      system: 'sys',
-      user: 'usr',
-      maxTokens: 256,
-      parse: (obj) =>
-        typeof obj.delta === 'number' ? { delta: obj.delta } : null,
-    });
-
-    expect(res).toEqual({ delta: 1 });
-    expect(lastRequest?.body?.tools).toBeUndefined();
-    const genCfg = lastRequest?.body?.generationConfig as Record<
-      string,
-      unknown
-    >;
-    expect(genCfg.responseMimeType).toBe('application/json');
-    expect(genCfg.thinkingConfig).toBeUndefined();
-  });
-
   it('calls OpenAI key-less without Authorization or response_format by default', async () => {
     nextResponse = {
       choices: [{ message: { content: 'thinking...</think>{"ok": true}' } }],
     };
 
     const res = await callStructuredJson<{ ok: boolean }>({
-      provider: 'openai',
       openaiConfig: { baseUrl, model: 'local-glm' },
       system: 'sys',
       user: 'usr',
@@ -152,7 +116,6 @@ describe('callStructuredJson', () => {
     expect(lastRequest?.body?.response_format).toBeUndefined();
 
     await callStructuredJson({
-      provider: 'openai',
       openaiConfig: { baseUrl, model: 'local-glm', jsonMode: 'json_object' },
       system: 'sys',
       user: 'usr',
@@ -177,7 +140,6 @@ describe('callStructuredJson', () => {
     };
 
     const res = await callStructuredJson<{ ok: boolean }>({
-      provider: 'openai',
       openaiConfig: { baseUrl, model: 'local-glm' },
       system: 'sys',
       user: 'usr',
@@ -194,7 +156,6 @@ describe('callStructuredJson', () => {
     };
 
     const res = await callStructuredJson<{ ok: boolean }>({
-      provider: 'openai',
       openaiConfig: { baseUrl, model: 'local-glm' },
       system: 'sys',
       user: 'usr',

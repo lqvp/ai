@@ -39,11 +39,6 @@ export function resolveTestConfig(raw: Obj = {}) {
   const exaTool = obj(exa.tool);
   const jinaTool = obj(jina.tool);
 
-  const geminiProvider = withoutKeysOrUndefined(raw.gemini, [
-    'autoNote',
-    'randomTalk',
-    'chat',
-  ]);
   const aichat = withoutKeys(aichatInput, [
     'llmBudget',
     'misskeyTools',
@@ -87,9 +82,9 @@ export function resolveTestConfig(raw: Obj = {}) {
       dictionaryPath: raw.mecabDic,
     },
     llm: {
-      provider: aiProvider.provider,
-      openai: objOrUndefined(aiProvider.openai),
-      gemini: geminiProvider,
+      openai:
+        objOrUndefined(aiProvider.openai) ??
+        (gemini.apiKey != null ? { apiKey: gemini.apiKey } : undefined),
       budget: objOrUndefined(aichatInput.llmBudget),
     },
     aichat: {
@@ -106,8 +101,6 @@ export function resolveTestConfig(raw: Obj = {}) {
     integrations: {
       exa: withoutKeysOrUndefined(raw.exa, ['tool']),
       jina: withoutKeysOrUndefined(raw.jina, ['tool']),
-      imagen: objOrUndefined(raw.imagen),
-      veo: objOrUndefined(raw.veo),
     },
     earthquakeWarning: objOrUndefined(raw.earthquakeWarning),
     kiatsu: objOrUndefined(raw.kiatsu),
@@ -117,5 +110,5 @@ export function resolveTestConfig(raw: Obj = {}) {
     },
     updateChecker: objOrUndefined(raw.updateChecker),
     info: objOrUndefined(raw.info),
-  } as Parameters<typeof resolveConfig>[0]);
+  } as unknown as Parameters<typeof resolveConfig>[0]);
 }

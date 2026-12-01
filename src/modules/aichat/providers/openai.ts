@@ -26,7 +26,7 @@ import { buildOpenaiTools, executeToolCall } from '../tools.js';
 import type {
   AiChat,
   Base64File,
-  GeminiApiResponse,
+  AiTextResponse,
   OpenaiAssistantMessage,
   OpenaiMessage,
   OpenaiOptions,
@@ -430,7 +430,7 @@ export async function genTextByOpenai(
   files: Base64File[],
   msg: Message | undefined,
   ctx: ProviderContext
-): Promise<GeminiApiResponse> {
+): Promise<AiTextResponse> {
   const res = await genTextByOpenaiDetailed(aiChat, files, msg, ctx);
   if (res == null || 'error' in res) return res;
   return `${res.text}${res.metadataSuffix}`;

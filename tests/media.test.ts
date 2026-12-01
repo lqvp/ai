@@ -67,7 +67,7 @@ describe('fetchNoteFiles', () => {
     );
   });
 
-  it('keeps HEIC originals that Gemini can read when no thumbnail exists', async () => {
+  it('keeps HEIC originals when no thumbnail exists', async () => {
     urlToBase64Mock.mockResolvedValue(heicBase64);
 
     const files = await fetchNoteFiles(

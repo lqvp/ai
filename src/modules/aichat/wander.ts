@@ -11,7 +11,7 @@ import {
   DEFAULTS,
   MINUTES_TO_MS,
   TIMEOUT_TIME,
-  TYPE_GEMINI,
+  TYPE_AICHAT,
 } from './constants.js';
 import type { EmojiCatalog } from './emoji-catalog.js';
 import type {
@@ -622,7 +622,7 @@ export class WanderRunner {
               createdAt: nowMs,
               updatedAt: nowMs,
               expiresAt: nowMs + TIMEOUT_TIME,
-              type: TYPE_GEMINI,
+              type: TYPE_AICHAT,
               fromMention: false,
               originalNoteId: target.note.id,
               ownerUserId: target.note.userId,
@@ -721,7 +721,7 @@ export class WanderRunner {
             createdAt: nowMs,
             updatedAt: nowMs,
             expiresAt: nowMs + TIMEOUT_TIME,
-            type: TYPE_GEMINI,
+            type: TYPE_AICHAT,
             fromMention: false,
             history: historyItems,
             historySnapshots: {

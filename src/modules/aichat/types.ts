@@ -45,45 +45,6 @@ export type AiChat = {
   allowSentinels?: boolean;
 };
 
-export type GeminiPart = {
-  inlineData?: {
-    mimeType: string;
-    data: string;
-  };
-  fileData?: {
-    mimeType: string;
-    fileUri: string;
-  };
-  text?: string;
-  thought?: boolean;
-};
-
-export type GeminiParts = GeminiPart[];
-
-export type GeminiSystemInstruction = {
-  role: string;
-  parts: [{ text: string }];
-};
-
-export type GeminiContents = {
-  role: string;
-  parts: GeminiParts;
-};
-
-export type GeminiOptions = {
-  contents?: GeminiContents[];
-  systemInstruction?: GeminiSystemInstruction;
-  tools?: Array<{
-    url_context?: {};
-    google_search?: {};
-  }>;
-  generationConfig?: {
-    thinkingConfig?: {
-      thinkingBudget?: number;
-    };
-  };
-};
-
 export type ApiErrorResponse = {
   error: true;
   errorCode: number | null;
@@ -100,7 +61,7 @@ export type ProviderDetailedResponse =
   | ApiErrorResponse
   | null;
 
-export type GeminiApiResponse = string | ApiErrorResponse | null;
+export type AiTextResponse = string | ApiErrorResponse | null;
 
 // OpenAI API互換の型定義
 export type OpenaiContentPart = {
@@ -168,8 +129,6 @@ export type OpenaiOptions = {
   tools?: OpenaiFunctionTool[];
   tool_choice?: OpenaiToolChoice;
 };
-
-export type AiProvider = 'gemini' | 'openai';
 
 export type UrlPreview = {
   title: string;

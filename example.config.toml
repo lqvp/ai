@@ -55,10 +55,7 @@ dictionaryPath = "/usr/lib/x86_64-linux-gnu/mecab/dic/mecab-ipadic-neologd/" # M
 autoNotePref = "東京都" # 都道府県
 autoNoteHour = 7 # 天気予報を投稿する時間
 
-# LLMプロバイダー共通設定
-[llm]
-provider = "gemini" # デフォルトのAIプロバイダー (例: "gemini", "openai")
-
+# LLM設定（OpenAI互換API）
 [llm.openai]
 apiKey = "token" # OpenAI APIキー（キー不要のエンドポイントでは省略可）
 baseUrl = "https://api.openai.com" # OpenAI APIのベースURL（`.../v1` 付きでも可）
@@ -66,16 +63,6 @@ model = "gpt-4" # 使用するモデル (例: "gpt-4", "gpt-3.5-turbo")
 # temperature = 0.7 # 生成の温度（省略時はAPI側のデフォルト）
 # maxTokens = 2048 # 最大トークン数（省略時はAPI側のデフォルト）
 # timeoutMs = 120000 # リクエストタイムアウト（ミリ秒、省略時120000）
-
-[llm.gemini]
-enabled = true
-apiKey = "token"  # Gemini API キー
-model = "gemini-2.5-flash"  # 使用するモデル
-# 思考機能設定 (Gemini 2.5のみ対応)
-# -1: 動的thinking (モデルが自動で調整)
-# 0: thinking無効
-# 128-32768: 固定thinkingトークン数
-thinkingBudget = -1
 
 # LLM呼び出し全体の保護（メンション・wander・監査を含む。aichat-llm-usage.json に保存）
 [llm.budget]
@@ -195,7 +182,7 @@ Misskeyに訪れるユーザーを献身的にサポート。従順でお世話�
 彼女の口調は「おはようからおやすみまで、あなたの藍ですよ〜」等が代表的で、親しみを感じさせるものです(「ごさいます」は使わない)。
 それを踏まえて、次の質問に短文で返答してください(短くてもOK)。
 """
-groundingWithGoogleSearch = true  # Google検索による情報補強
+groundingWithGoogleSearch = true  # Web検索ツールによる情報補強
 
 # 地震速報設定
 [earthquakeWarning]
@@ -232,20 +219,6 @@ hysteresisHpa = 0.5            # 解除の幅（0〜5、かつ |alertThresholdHp
 maxPostsPerDay = 1             # 1日の投稿上限
 maxErrorRetries = 5            # 連続エラーで停止するまでの回数（0〜100）
 errorCooldownMs = 3600000      # エラー後の待機時間 (ミリ秒)
-
-# Imagen設定
-[integrations.imagen]
-enabled = true # Imagen機能を有効化
-apiKey = "token" # Imagen APIキー（省略時は llm.gemini.apiKey を使用）
-model = "imagen-3.0-generate-002" # 使用するモデル imagen-4.0-ultra-generate-preview-06-06が一番強い
-
-# Veo設定
-[integrations.veo]
-enabled = true # Veo機能を有効化
-apiKey = "token"  # Veo APIキー（省略時は llm.gemini.apiKey を使用）
-model = "veo-3.0-fast-generate-preview"
-pollIntervalMs = 10000 # ポーリング間隔 (ミリ秒)
-maxWaitMs = 900000 # 最大待機時間 (ミリ秒)
 
 # Jina AI 設定（OpenAI互換プロバイダー使用時のみ有効）
 # jina.ai の検索/読み取りAPIをツール呼び出し経由で利用できるようにします。

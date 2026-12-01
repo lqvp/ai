@@ -1,12 +1,10 @@
 import config from '@/config/index.js';
 import { nowHour } from '@/services/clock.js';
-import { getGeminiApiUrl } from './constants.js';
 import { resolveOpenaiSettings } from './openai-settings.js';
 import type { AiChat, Base64File } from './types.js';
 
 export type AutoNoteDeps = {
   log: (message: string) => void;
-  getProvider: () => 'gemini' | 'openai';
   genText: (
     aiChat: AiChat,
     files: Base64File[]
@@ -52,22 +50,15 @@ export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
 
   log('自動ノート投稿開始');
 
-  const provider = deps.getProvider();
-  const openaiSettings = provider === 'openai' ? resolveOpenaiSettings() : null;
-  const apiKey = openaiSettings
-    ? openaiSettings.apiKey || ''
-    : config.llm.gemini?.apiKey || '';
-  const apiUrl = openaiSettings ? openaiSettings.apiUrl : getGeminiApiUrl();
+  const openaiSettings = resolveOpenaiSettings();
+  const apiKey = openaiSettings.apiKey || '';
+  const apiUrl = openaiSettings.apiUrl;
 
-  const requiresOpenaiKey =
-    openaiSettings != null &&
-    openaiSettings.apiUrl.startsWith('https://api.openai.com');
+  const requiresOpenaiKey = openaiSettings.apiUrl.startsWith(
+    'https://api.openai.com'
+  );
 
-  if (
-    (!openaiSettings && !apiKey) ||
-    (requiresOpenaiKey && !apiKey) ||
-    !config.aichat.autoNote.prompt
-  ) {
+  if ((requiresOpenaiKey && !apiKey) || !config.aichat.autoNote.prompt) {
     log('APIキーまたは自動ノート用プロンプトが設定されていません。');
     return;
   }

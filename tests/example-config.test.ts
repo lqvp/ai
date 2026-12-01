@@ -44,21 +44,17 @@ describe('example.config.toml', () => {
   });
 
   it('uses llm-owned provider and budget sections', () => {
-    expect(example.llm.provider).toBe('gemini');
     expect(example.llm.openai.model).toBe('gpt-4');
-    expect(example.llm.gemini.model).toBe('gemini-2.5-flash');
+    expect(example.llm.gemini).toBeUndefined();
+    expect(example.llm.provider).toBeUndefined();
     expect(example.llm.budget.maxCallsPerDay).toBe(1000);
   });
 
   it('uses integrations for external services', () => {
-    expect(example.integrations.imagen.enabled).toBe(true);
-    expect(example.integrations.veo.enabled).toBe(true);
     expect(example.integrations.jina.search.maxResults).toBe(5);
     expect(example.integrations.exa.search.maxResults).toBe(5);
     expect(example.jina).toBeUndefined();
     expect(example.exa).toBeUndefined();
-    expect(example.imagen).toBeUndefined();
-    expect(example.veo).toBeUndefined();
   });
 
   it('configures kiatsu with Open-Meteo coordinates instead of a location code', () => {

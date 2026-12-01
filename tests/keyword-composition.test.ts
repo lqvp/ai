@@ -12,7 +12,7 @@ function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
     resolveTestConfig({
       host: 'https://example.com/',
       i: 'token',
-      gemini: { enabled: true, apiKey: 'key' },
+      aiProvider: { openai: { apiKey: 'key' } },
     } as never)
   );
   const posts: { text: string }[] = [];
@@ -22,7 +22,6 @@ function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
   let scheduledAt: number | undefined;
   const deps: KeywordCompositionDeps = {
     log: () => undefined,
-    getProvider: () => 'gemini',
     genText: (aiChat) => {
       generated.push({ prompt: aiChat.prompt });
       return Promise.resolve('藍と寿司を覚えたので両方使ってみます！');

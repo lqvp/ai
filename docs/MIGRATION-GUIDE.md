@@ -7,7 +7,7 @@ config v2 は v1 と互換性がありません。`config.toml` は `configVersi
 1. 先頭に `configVersion = 2` を追加する
 2. サーバー接続・bot 本体の設定を `[core]` へ移す
 3. 機能フラグを `[features]`、投稿設定を `[posting]` へ移す
-4. LLM プロバイダー設定を `[llm]` / `[llm.openai]` / `[llm.gemini]` へ移す
+4. LLM 設定を `[llm.openai]` へ移す（Gemini provider と imagen/veo は廃止）
 5. aichat 関連機能を `[aichat]` 配下へ集約する
 6. 外部サービス連携を `[integrations]` 配下へ集約する
 
@@ -44,12 +44,7 @@ config v2 は v1 と互換性がありません。`config.toml` は `configVersi
 | `mecabDic` | `mecab.dictionaryPath` |
 | `weatherAutoNotePref` | `weather.autoNotePref` |
 | `weatherAutoNoteHour` | `weather.autoNoteHour` |
-| `aiProvider.provider` | `llm.provider` |
 | `aiProvider.openai.*` | `llm.openai.*` |
-| `gemini.enabled` | `llm.gemini.enabled` |
-| `gemini.apiKey` | `llm.gemini.apiKey` |
-| `gemini.model` | `llm.gemini.model` |
-| `gemini.thinkingBudget` | `llm.gemini.thinkingBudget` |
 | `aichat.llmBudget.*` | `llm.budget.*` |
 | `exa.tool.maxRounds` / `jina.tool.maxRounds` | `aichat.tools.maxRounds` |
 | `aichat.misskeyTools.*` | `aichat.tools.misskey.*` |
@@ -58,8 +53,10 @@ config v2 は v1 と互換性がありません。`config.toml` は `configVersi
 | `gemini.chat.*` | `aichat.chat.*` |
 | `jina.*` | `integrations.jina.*` |
 | `exa.*` | `integrations.exa.*` |
-| `imagen.*` | `integrations.imagen.*` |
-| `veo.*` | `integrations.veo.*` |
+
+## Gemini / Google 依存機能の廃止
+
+chat用 Gemini provider、画像生成/編集の imagen、動画生成の veo は廃止しました。v2 では OpenAI 互換 API (`llm.openai`) のみを設定します。v1 の `gemini.enabled` / `gemini.apiKey` / `gemini.model` / `gemini.thinkingBudget` / `imagen.*` / `veo.*` に移行先はありません。`
 
 ## tool calling の maxRounds
 
