@@ -86,6 +86,31 @@ function contextNoteText(note: Note | undefined): string | null {
   return note.text.replace(/\s+/g, ' ').trim().slice(0, 500);
 }
 
+export function buildReplyChainContext(
+  conversationNotes: Note[],
+  replyTarget: Note | undefined,
+  currentNoteId: string,
+  limit = REPLY_CHAIN_CONTEXT_LIMIT
+): { text: string }[] {
+  // notes/conversation は指定ノート自身を返さず、近い祖先から古い順に返す。
+  // 古い順へ並べ直し、直接の返信先を必ず末尾（最新）へ追加する。
+  const chainNotes = [...conversationNotes].reverse();
+  if (replyTarget != null) chainNotes.push(replyTarget);
+  const seenChainNoteIds = new Set<string>();
+  const uniqueChainNotes = chainNotes.filter((note) => {
+    if (seenChainNoteIds.has(note.id)) return false;
+    seenChainNoteIds.add(note.id);
+    return true;
+  });
+
+  return uniqueChainNotes
+    .filter((note) => note.id !== currentNoteId)
+    .map((note) => contextNoteText(note))
+    .filter((text): text is string => text != null)
+    .slice(-limit)
+    .map((text) => ({ text }));
+}
+
 export default class extends Module {
   public readonly name = 'aichat';
   private history!: ChatHistoryRepository;
@@ -660,20 +685,31 @@ export default class extends Module {
   ): Promise<TimelineContext | undefined> {
     if (msg.isChat) return undefined;
 
-    const [conversationResult, userNotesResult] = await Promise.allSettled([
-      msg.replyId
-        ? this.ai.api<Note[] | undefined>('notes/conversation', {
-            noteId: msg.replyId,
-            limit: REPLY_CHAIN_CONTEXT_LIMIT,
-          })
-        : Promise.resolve(undefined),
-      this.ai.api<Note[] | undefined>('users/notes', {
-        userId: msg.userId,
-        limit: USER_RECENT_CONTEXT_LIMIT + 1,
-        withReplies: true,
-      }),
-    ]);
+    const [replyTargetResult, conversationResult, userNotesResult] =
+      await Promise.allSettled([
+        msg.replyId
+          ? this.ai.api<Note | undefined>('notes/show', {
+              noteId: msg.replyId,
+            })
+          : Promise.resolve(undefined),
+        msg.replyId
+          ? this.ai.api<Note[] | undefined>('notes/conversation', {
+              noteId: msg.replyId,
+              limit: REPLY_CHAIN_CONTEXT_LIMIT,
+            })
+          : Promise.resolve(undefined),
+        this.ai.api<Note[] | undefined>('users/notes', {
+          userId: msg.userId,
+          limit: USER_RECENT_CONTEXT_LIMIT + 1,
+          withReplies: true,
+        }),
+      ]);
 
+    if (replyTargetResult.status === 'rejected') {
+      this.log(
+        `返信先ノートの取得に失敗しました: ${String(replyTargetResult.reason)}`
+      );
+    }
     if (conversationResult.status === 'rejected') {
       this.log(
         `返信チェーン文脈の取得に失敗しました: ${String(conversationResult.reason)}`
@@ -693,13 +729,16 @@ export default class extends Module {
       userNotesResult.status === 'fulfilled'
         ? asNoteArray(userNotesResult.value)
         : [];
+    const replyTarget =
+      replyTargetResult.status === 'fulfilled'
+        ? replyTargetResult.value
+        : undefined;
 
-    const replyChain = conversationNotes
-      .filter((note) => note.id !== msg.id)
-      .map((note) => contextNoteText(note))
-      .filter((text): text is string => text != null)
-      .slice(-REPLY_CHAIN_CONTEXT_LIMIT)
-      .map((text) => ({ text }));
+    const replyChain = buildReplyChainContext(
+      conversationNotes,
+      replyTarget,
+      msg.id
+    );
 
     const userRecent = userNotes
       .filter((note) => note.id !== msg.id && note.userId === msg.userId)
