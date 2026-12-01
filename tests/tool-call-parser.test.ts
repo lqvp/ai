@@ -208,6 +208,24 @@ describe('additional tool call markup formats', () => {
     expect(result.cleanedContent).toBe('回答です。');
   });
 
+  it('does not remove explanatory text with separate braces and tool_calls mentions', () => {
+    const content =
+      '波括弧 { はオブジェクトを表し、"tool_calls": は呼び出し一覧のキーです';
+    const result = parseToolCallsFromContent(content);
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe(content);
+  });
+
+  it('removes a dangling empty code fence after stripping truncated tool JSON', () => {
+    const result = parseToolCallsFromContent(
+      '```json\n{"tool_calls":[{"function":{"name":"exa_search"'
+    );
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe('');
+  });
+
   it('deduplicates explicit tool call ids', () => {
     const calls = ensureUniqueToolCallIds([
       {

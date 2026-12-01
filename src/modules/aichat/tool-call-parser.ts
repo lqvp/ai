@@ -167,6 +167,54 @@ function parseFullJsonToolCalls(content: string): ParseToolCallsResult | null {
   }
 }
 
+function hasTopLevelToolCallsKey(jsonFragment: string): boolean {
+  let depth = 0;
+  let inString = false;
+  let escapeNext = false;
+  let stringStart = 0;
+
+  for (let i = 0; i < jsonFragment.length; i++) {
+    const ch = jsonFragment[i];
+    if (inString) {
+      if (escapeNext) {
+        escapeNext = false;
+      } else if (ch === '\\') {
+        escapeNext = true;
+      } else if (ch === '"') {
+        inString = false;
+        if (
+          depth === 1 &&
+          jsonFragment.slice(stringStart, i) === 'tool_calls'
+        ) {
+          let beforeKeyIndex = stringStart - 2;
+          while (/\s/.test(jsonFragment[beforeKeyIndex] ?? '')) {
+            beforeKeyIndex--;
+          }
+          const keyCanStartHere = ['{', ','].includes(
+            jsonFragment[beforeKeyIndex] ?? ''
+          );
+          let colonIndex = i + 1;
+          while (/\s/.test(jsonFragment[colonIndex] ?? '')) colonIndex++;
+          if (keyCanStartHere && jsonFragment[colonIndex] === ':') return true;
+        }
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      escapeNext = false;
+      stringStart = i + 1;
+    } else if (ch === '{' || ch === '[') {
+      depth++;
+    } else if (ch === '}' || ch === ']') {
+      depth--;
+      if (depth <= 0) return false;
+    }
+  }
+  return false;
+}
+
 function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
   const matches: Array<{
     start: number;
@@ -182,8 +230,14 @@ function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
     const jsonEnd = findMatchingBrace(content, jsonStart);
     if (jsonEnd === -1) {
       const rawFragment = content.substring(jsonStart);
-      if (/"tool_calls"\s*:/.test(rawFragment)) {
-        matches.push({ start: jsonStart, end: content.length - 1, calls: [] });
+      if (hasTopLevelToolCallsKey(rawFragment)) {
+        let start = jsonStart;
+        const lineStart = content.lastIndexOf('\n', jsonStart - 2) + 1;
+        const precedingLine = content.slice(lineStart, jsonStart);
+        if (/^[ \t]{0,3}```[a-zA-Z0-9_-]*[ \t]*\r?\n$/.test(precedingLine)) {
+          start = lineStart;
+        }
+        matches.push({ start, end: content.length - 1, calls: [] });
         break;
       }
       scanIndex = jsonStart + 1;
@@ -207,7 +261,7 @@ function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
       // これにより arguments 内の入れ子 tool_calls を誤検出しない。
       scanIndex = jsonEnd + 1;
     } catch {
-      if (/"tool_calls"\s*:/.test(rawJson)) {
+      if (hasTopLevelToolCallsKey(rawJson)) {
         matches.push({ start: jsonStart, end: jsonEnd, calls: [] });
         scanIndex = jsonEnd + 1;
       } else {
