@@ -18,7 +18,10 @@ import {
   extractOpenaiContentText,
   stripThinkingTags,
 } from '../structured-llm.js';
-import { parseToolCallsFromContent } from '../tool-call-parser.js';
+import {
+  ensureUniqueToolCallIds,
+  parseToolCallsFromContent,
+} from '../tool-call-parser.js';
 import { buildOpenaiTools, executeToolCall } from '../tools.js';
 import type {
   AiChat,
@@ -75,7 +78,7 @@ async function postChatCompletion(
 }
 
 const RESIDUAL_TOOL_MARKUP_PATTERN =
-  /functions\.[a-zA-Z_][a-zA-Z0-9_]*:\d+|<tool_call>|"tool_calls"\s*:/i;
+  /functions\.[a-zA-Z_][a-zA-Z0-9_]*:\d+|<tool_call>|\{\s*"tool_calls"\s*:/i;
 
 function stripToolMarkupFromText(text: string): string {
   const parsed = parseToolCallsFromContent(text);
@@ -338,6 +341,8 @@ export async function genTextByOpenaiDetailed(
       ctx.log('不完全なtool call markup残存を検出したため本文を破棄します');
       contentText = '';
     }
+
+    effectiveToolCalls = ensureUniqueToolCallIds(effectiveToolCalls);
 
     const assistantEntry: OpenaiAssistantMessage = {
       role: 'assistant',

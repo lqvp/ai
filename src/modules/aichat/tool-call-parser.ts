@@ -16,6 +16,22 @@ export type ToolCallParserLogger = {
   warn: (message: string) => void;
 };
 
+export function ensureUniqueToolCallIds<T extends { id: string }>(
+  calls: T[]
+): T[] {
+  const used = new Set<string>();
+  return calls.map((call, index) => {
+    const baseId = call.id || `call_${index}`;
+    let id = baseId;
+    let suffix = 1;
+    while (used.has(id)) {
+      id = `${baseId}_${suffix++}`;
+    }
+    used.add(id);
+    return id === call.id ? call : { ...call, id };
+  });
+}
+
 const TOOL_CALL_PREFIX = /^functions\.[a-zA-Z_][a-zA-Z0-9_]*:\d+\s*\{/;
 
 interface RawMatch {
@@ -152,34 +168,40 @@ function parseFullJsonToolCalls(content: string): ParseToolCallsResult | null {
 }
 
 function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
-  const regex = /\{\s*"tool_calls"\s*:/g;
   const matches: Array<{
     start: number;
     end: number;
     calls: ParsedToolCall[];
   }> = [];
-  let result: RegExpExecArray | null = regex.exec(content);
-  while (result !== null) {
-    const jsonStart = result.index;
+  let fallbackIndex = 0;
+  let scanIndex = 0;
+
+  while (scanIndex < content.length) {
+    const jsonStart = content.indexOf('{', scanIndex);
+    if (jsonStart === -1) break;
     const jsonEnd = findMatchingBrace(content, jsonStart);
-    if (jsonEnd !== -1) {
-      const rawJson = content.substring(jsonStart, jsonEnd + 1);
-      let calls: ParsedToolCall[] = [];
-      try {
-        const parsed = JSON.parse(rawJson) as { tool_calls?: unknown };
-        if (Array.isArray(parsed.tool_calls)) {
-          calls = parsed.tool_calls
-            .map((entry, index) =>
-              toolCallFromJson(entry, `call_json_${index}`)
-            )
-            .filter((entry): entry is ParsedToolCall => entry != null);
-        }
-      } catch {
-        calls = [];
-      }
-      matches.push({ start: jsonStart, end: jsonEnd, calls });
+    if (jsonEnd === -1) {
+      scanIndex = jsonStart + 1;
+      continue;
     }
-    result = regex.exec(content);
+
+    const rawJson = content.substring(jsonStart, jsonEnd + 1);
+    try {
+      const parsed = JSON.parse(rawJson) as { tool_calls?: unknown };
+      if (Array.isArray(parsed.tool_calls)) {
+        const calls = parsed.tool_calls
+          .map((entry) =>
+            toolCallFromJson(entry, `call_json_${fallbackIndex++}`)
+          )
+          .filter((entry): entry is ParsedToolCall => entry != null);
+        matches.push({ start: jsonStart, end: jsonEnd, calls });
+      }
+      // 有効なJSONオブジェクトの内側は独立した埋め込みとして再走査しない。
+      // これにより arguments 内の入れ子 tool_calls を誤検出しない。
+      scanIndex = jsonEnd + 1;
+    } catch {
+      scanIndex = jsonStart + 1;
+    }
   }
 
   if (matches.length === 0) {
@@ -288,7 +310,7 @@ export function parseToolCallsFromContent(
   const fullJson = parseFullJsonToolCalls(content);
   if (fullJson) {
     return {
-      toolCalls: fullJson.toolCalls,
+      toolCalls: ensureUniqueToolCallIds(fullJson.toolCalls),
       cleanedContent: stripEmptyCodeFences(fullJson.cleanedContent),
     };
   }
@@ -304,7 +326,7 @@ export function parseToolCallsFromContent(
 
   if (matches.length === 0) {
     return {
-      toolCalls,
+      toolCalls: ensureUniqueToolCallIds(toolCalls),
       cleanedContent: contentWithoutXml,
     };
   }
@@ -337,7 +359,7 @@ export function parseToolCallsFromContent(
   }
 
   return {
-    toolCalls: [...functionToolCalls, ...toolCalls],
+    toolCalls: ensureUniqueToolCallIds([...functionToolCalls, ...toolCalls]),
     cleanedContent: cleaned.trim(),
   };
 }

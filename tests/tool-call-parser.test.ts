@@ -1,5 +1,8 @@
 import { describe, expect, it, test } from 'vitest';
-import { parseToolCallsFromContent } from '../src/modules/aichat/tool-call-parser.js';
+import {
+  ensureUniqueToolCallIds,
+  parseToolCallsFromContent,
+} from '../src/modules/aichat/tool-call-parser.js';
 
 describe('parseToolCallsFromContent', () => {
   it('returns empty result for plain content', () => {
@@ -122,6 +125,88 @@ describe('additional tool call markup formats', () => {
 
     expect(result.toolCalls).toEqual([]);
     expect(result.cleanedContent).toBe(content);
+  });
+
+  it('extracts embedded JSON regardless of key order', () => {
+    const embedded = JSON.stringify({
+      content: '補足',
+      tool_calls: [
+        {
+          function: {
+            name: 'exa_search',
+            arguments: '{"query":"x"}',
+          },
+        },
+      ],
+    });
+    const result = parseToolCallsFromContent(`前${embedded}後`);
+
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.toolCalls[0].function.name).toBe('exa_search');
+    expect(result.cleanedContent).toBe('前後');
+  });
+
+  it('does not scan nested tool_calls inside arguments independently', () => {
+    const embedded = JSON.stringify({
+      tool_calls: [
+        {
+          function: {
+            name: 'exa_search',
+            arguments: {
+              query: {
+                tool_calls: [
+                  {
+                    function: {
+                      name: 'misskey_search_notes',
+                      arguments: '{}',
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    });
+    const result = parseToolCallsFromContent(`${embedded}\n後続`);
+
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.toolCalls[0].function.name).toBe('exa_search');
+    expect(result.cleanedContent).toBe('後続');
+  });
+
+  it('uses unique fallback ids across multiple embedded objects', () => {
+    const embedded = JSON.stringify({
+      tool_calls: [
+        {
+          function: {
+            name: 'exa_search',
+            arguments: '{}',
+          },
+        },
+      ],
+    });
+    const result = parseToolCallsFromContent(`${embedded}${embedded}`);
+
+    expect(result.toolCalls).toHaveLength(2);
+    expect(new Set(result.toolCalls.map((call) => call.id)).size).toBe(2);
+  });
+
+  it('deduplicates explicit tool call ids', () => {
+    const calls = ensureUniqueToolCallIds([
+      {
+        id: 'same',
+        type: 'function' as const,
+        function: { name: 'a', arguments: '{}' },
+      },
+      {
+        id: 'same',
+        type: 'function' as const,
+        function: { name: 'b', arguments: '{}' },
+      },
+    ]);
+
+    expect(calls.map((call) => call.id)).toEqual(['same', 'same_1']);
   });
 });
 

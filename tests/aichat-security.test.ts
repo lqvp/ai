@@ -165,6 +165,38 @@ describe('Security invariants', () => {
     });
   });
 
+  it('keeps explanatory text that mentions tool_calls without JSON markup', async () => {
+    nextOpenaiReply = 'OpenAIでは "tool_calls": [] の形式で返ります';
+
+    const res = await genTextByOpenaiDetailed(
+      {
+        question: 'tool_callsについて教えて',
+        prompt: 'sys',
+        api: baseUrl,
+        key: '',
+        fromMention: false,
+      },
+      [],
+      undefined,
+      {
+        log: () => {},
+        isMasterUser: () => false,
+        isYoutubeUrl: () => false,
+        collectUrlInfo: async () => ({
+          youtubeURLs: [],
+          hasYoutubeUrl: false,
+          fallbackUrlInfo: '',
+        }),
+        formatTimelineContext: () => '',
+      }
+    );
+
+    expect(res).toEqual({
+      text: 'OpenAIでは "tool_calls": [] の形式で返ります',
+      metadataSuffix: '',
+    });
+  });
+
   it('does not expose Misskey tools to non-interactive automatic posts', async () => {
     nextOpenaiReply = '自動投稿です';
     let misskeyToolsRequested = false;
