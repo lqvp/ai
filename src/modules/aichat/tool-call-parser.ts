@@ -198,7 +198,37 @@ function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
 }
 
 function stripEmptyCodeFences(content: string): string {
-  return content.replace(/```[a-zA-Z0-9_-]*\s*```/g, '').trim();
+  const lines = content.split('\n');
+  const output: string[] = [];
+  let pendingBlock: string[] = [];
+  let inFence = false;
+  let hasBlockContent = false;
+
+  for (const line of lines) {
+    const isFence = /^```[a-zA-Z0-9_-]*[ \t]*$/.test(line);
+    if (!inFence) {
+      if (isFence) {
+        inFence = true;
+        hasBlockContent = false;
+        pendingBlock = [line];
+      } else {
+        output.push(line);
+      }
+      continue;
+    }
+
+    pendingBlock.push(line);
+    if (isFence) {
+      if (hasBlockContent) output.push(...pendingBlock);
+      pendingBlock = [];
+      inFence = false;
+    } else if (line.trim() !== '') {
+      hasBlockContent = true;
+    }
+  }
+
+  if (pendingBlock.length > 0) output.push(...pendingBlock);
+  return output.join('\n').trim();
 }
 
 function parseXmlToolCalls(content: string): ParseToolCallsResult {

@@ -92,6 +92,14 @@ describe('additional tool call markup formats', () => {
     expect(result.toolCalls).toHaveLength(1);
     expect(result.cleanedContent).toBe('');
   });
+
+  it('does not merge adjacent non-empty code blocks', () => {
+    const content = '```js\nconsole.log(1)\n```\n\n```py\nprint(2)\n```';
+    const result = parseToolCallsFromContent(content);
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe(content);
+  });
 });
 
 test('extracts embedded JSON tool_calls and removes the JSON object', () => {
