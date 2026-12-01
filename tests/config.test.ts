@@ -112,7 +112,16 @@ describe('resolveConfig', () => {
     ).toThrow(/features\.constructor/);
   });
 
-  it('rejects non-ASCII user agents', () => {
+  it('validates user agents with Node-compatible header characters', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        bot: {
+          ...base.bot,
+          userAgent: { http: 'AiBot/3.7 (Montréal)' },
+        },
+      })
+    ).not.toThrow();
     expect(() =>
       resolveConfig({
         ...base,
