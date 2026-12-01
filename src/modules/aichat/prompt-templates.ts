@@ -214,8 +214,6 @@ export class PromptTemplateLoader {
     name: PromptTemplateName,
     variables: Record<string, string>
   ): string {
-    const cached = this.cache.get(name);
-    if (cached) return cached.text;
     return renderTemplate(
       DEFAULT_PROMPT_TEMPLATES[name],
       variables,

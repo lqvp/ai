@@ -56,10 +56,13 @@ describe('PromptTemplateLoader', () => {
     const dir = makeDir();
     const loader = new PromptTemplateLoader({ directory: dir, aiName: 'ツナ' });
     await loader.ensureSeeded();
+    writeFileSync(join(dir, 'reaction-followup.md'), 'カスタム追いリプ指示');
+    expect(await loader.load('reaction-followup')).toBe('カスタム追いリプ指示');
     rmSync(join(dir, 'reaction-followup.md'));
 
     const text = await loader.load('reaction-followup');
 
     expect(text).toContain('リアクションへの追いリプ判定');
+    expect(text).not.toContain('カスタム追いリプ指示');
   });
 });
