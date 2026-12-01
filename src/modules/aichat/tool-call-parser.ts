@@ -33,6 +33,8 @@ export function ensureUniqueToolCallIds<T extends { id: string }>(
 }
 
 const TOOL_CALL_PREFIX = /^functions\.[a-zA-Z_][a-zA-Z0-9_]*:\d+\s*\{/;
+const OPENING_CODE_FENCE_PATTERN = /^[ \t]{0,3}```[^\r\n`]*\r?$/;
+const CLOSING_CODE_FENCE_PATTERN = /^[ \t]{0,3}```[ \t]*\r?$/;
 
 interface RawMatch {
   start: number;
@@ -257,8 +259,8 @@ function isOpeningFenceLineAt(content: string, lineStart: number): boolean {
   const lines = content.slice(0, lineStart).split('\n');
   let inFence = false;
   for (const line of lines) {
-    const isOpeningFence = /^[ \t]{0,3}```[a-zA-Z0-9_-]*[ \t]*\r?$/.test(line);
-    const isClosingFence = /^[ \t]{0,3}```[ \t]*\r?$/.test(line);
+    const isOpeningFence = OPENING_CODE_FENCE_PATTERN.test(line);
+    const isClosingFence = CLOSING_CODE_FENCE_PATTERN.test(line);
     if (!inFence && isOpeningFence) {
       inFence = true;
     } else if (inFence && isClosingFence) {
@@ -288,7 +290,9 @@ function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
         const lineStart = content.lastIndexOf('\n', jsonStart - 2) + 1;
         const precedingLine = content.slice(lineStart, jsonStart);
         if (
-          /^[ \t]{0,3}```[a-zA-Z0-9_-]*[ \t]*\r?\n$/.test(precedingLine) &&
+          OPENING_CODE_FENCE_PATTERN.test(
+            precedingLine.replace(/\r?\n$/, '')
+          ) &&
           isOpeningFenceLineAt(content, lineStart)
         ) {
           start = lineStart;
@@ -349,8 +353,8 @@ function stripEmptyCodeFences(content: string): string {
   let hasBlockContent = false;
 
   for (const line of lines) {
-    const isOpeningFence = /^[ \t]{0,3}```[a-zA-Z0-9_-]*[ \t]*\r?$/.test(line);
-    const isClosingFence = /^[ \t]{0,3}```[ \t]*\r?$/.test(line);
+    const isOpeningFence = OPENING_CODE_FENCE_PATTERN.test(line);
+    const isClosingFence = CLOSING_CODE_FENCE_PATTERN.test(line);
     if (!inFence) {
       if (isOpeningFence) {
         inFence = true;

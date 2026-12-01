@@ -263,6 +263,16 @@ describe('additional tool call markup formats', () => {
     expect(result.cleanedContent).toBe(codeBlock);
   });
 
+  it('handles attributed code blocks before truncated tool JSON', () => {
+    const codeBlock = '```ts title="example.ts"\nconst x = 1;\n```';
+    const result = parseToolCallsFromContent(
+      codeBlock + '\n```json\n{"tool_calls":[{"function":{"name":"exa_search"'
+    );
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe(codeBlock);
+  });
+
   it('deduplicates explicit tool call ids', () => {
     const calls = ensureUniqueToolCallIds([
       {
