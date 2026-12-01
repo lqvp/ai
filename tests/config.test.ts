@@ -103,11 +103,12 @@ describe('resolveConfig', () => {
 
   it('rejects dangerous inherited-key names as unknown config keys', () => {
     const protoKeyed = JSON.parse('{"__proto__":{"poll":false}}');
+    expect(() => resolveConfig({ ...base, features: protoKeyed })).toThrow(
+      /features\.__proto__/
+    );
+    const constructorKeyed = JSON.parse('{"constructor":{}}');
     expect(() =>
-      resolveConfig({ ...base, features: protoKeyed })
-    ).toThrow(/features\.__proto__/);
-    expect(() =>
-      resolveConfig({ ...base, features: { constructor: {} } })
+      resolveConfig({ ...base, features: constructorKeyed })
     ).toThrow(/features\.constructor/);
   });
 
