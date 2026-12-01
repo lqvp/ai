@@ -109,6 +109,20 @@ describe('additional tool call markup formats', () => {
     expect(result.toolCalls).toHaveLength(1);
     expect(result.cleanedContent).toBe('');
   });
+
+  it('preserves markdown examples containing nested-looking fences', () => {
+    const content = [
+      '```markdown',
+      '```ts',
+      'const x = 1;',
+      '```\t',
+      '```',
+    ].join('\n');
+    const result = parseToolCallsFromContent(content);
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe(content);
+  });
 });
 
 test('extracts embedded JSON tool_calls and removes the JSON object', () => {

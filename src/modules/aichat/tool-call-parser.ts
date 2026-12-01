@@ -205,9 +205,10 @@ function stripEmptyCodeFences(content: string): string {
   let hasBlockContent = false;
 
   for (const line of lines) {
-    const isFence = /^[ \t]{0,3}```[a-zA-Z0-9_-]*[ \t]*\r?$/.test(line);
+    const isOpeningFence = /^[ \t]{0,3}```[a-zA-Z0-9_-]*[ \t]*\r?$/.test(line);
+    const isClosingFence = /^[ \t]{0,3}```[ \t]*\r?$/.test(line);
     if (!inFence) {
-      if (isFence) {
+      if (isOpeningFence) {
         inFence = true;
         hasBlockContent = false;
         pendingBlock = [line];
@@ -218,7 +219,7 @@ function stripEmptyCodeFences(content: string): string {
     }
 
     pendingBlock.push(line);
-    if (isFence) {
+    if (isClosingFence) {
       if (hasBlockContent) output.push(...pendingBlock);
       pendingBlock = [];
       inFence = false;
