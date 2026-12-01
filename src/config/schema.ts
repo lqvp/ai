@@ -742,6 +742,14 @@ function validateConnectionSections(
   }
 }
 
+const NODE_TIMER_MAX_MS = 2_147_483_647;
+// autoNote のジッターはデフォルト6時間の1/20。設定値に依存せず固定なので、
+// 最大ジッターを含めて Node.js のタイマー上限に収まる分数だけを許可する。
+const AUTO_NOTE_MAX_JITTER_MS = (6 * 60 * 60 * 1000) / 20;
+const MAX_AUTO_NOTE_INTERVAL_MINUTES = Math.floor(
+  (NODE_TIMER_MAX_MS - AUTO_NOTE_MAX_JITTER_MS) / (60 * 1000)
+);
+
 function validateAichatFeatureSection(
   aichat: Record<string, unknown>,
   issues: string[]
@@ -750,6 +758,14 @@ function validateAichatFeatureSection(
     const autoNote = aichat.autoNote;
     validateProbability(autoNote, 'probability', 'aichat.autoNote', issues);
     validatePositive(autoNote, 'intervalMinutes', 'aichat.autoNote', issues);
+    validateRange(
+      autoNote,
+      'intervalMinutes',
+      'aichat.autoNote',
+      0,
+      MAX_AUTO_NOTE_INTERVAL_MINUTES,
+      issues
+    );
     if (isObject(autoNote.nightHours)) {
       validateHour(
         autoNote.nightHours,

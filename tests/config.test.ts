@@ -77,6 +77,21 @@ describe('resolveConfig', () => {
     ).toThrow(ConfigError);
   });
 
+  it('rejects autoNote intervals that overflow Node timers after jitter', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: { autoNote: { intervalMinutes: 35773 } },
+      })
+    ).not.toThrow();
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: { autoNote: { intervalMinutes: 35774 } },
+      })
+    ).toThrow(/aichat\.autoNote\.intervalMinutes/);
+  });
+
   it('rejects non-table TOML values in object sections', () => {
     expect(() =>
       resolveConfig({
