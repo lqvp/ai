@@ -167,6 +167,47 @@ function parseFullJsonToolCalls(content: string): ParseToolCallsResult | null {
   }
 }
 
+function isJsonLikePrefix(text: string): boolean {
+  let inString = false;
+  let escapeNext = false;
+  let token = '';
+
+  const flushToken = (): boolean => {
+    if (token === '') return true;
+    const valid =
+      /^(true|false|null)$/.test(token) ||
+      /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(token);
+    token = '';
+    return valid;
+  };
+
+  for (const ch of text) {
+    if (inString) {
+      if (escapeNext) {
+        escapeNext = false;
+      } else if (ch === '\\') {
+        escapeNext = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      if (!flushToken()) return false;
+      inString = true;
+      escapeNext = false;
+    } else if (/[\s{}[\],:]/.test(ch)) {
+      if (!flushToken()) return false;
+    } else if (/[a-zA-Z0-9_+\-.]/.test(ch)) {
+      token += ch;
+    } else {
+      return false;
+    }
+  }
+  return flushToken();
+}
+
 function hasTopLevelToolCallsKey(jsonFragment: string): boolean {
   let depth = 0;
   let inString = false;
@@ -186,16 +227,13 @@ function hasTopLevelToolCallsKey(jsonFragment: string): boolean {
           depth === 1 &&
           jsonFragment.slice(stringStart, i) === 'tool_calls'
         ) {
-          let beforeKeyIndex = stringStart - 2;
-          while (/\s/.test(jsonFragment[beforeKeyIndex] ?? '')) {
-            beforeKeyIndex--;
-          }
-          const keyCanStartHere = ['{', ','].includes(
-            jsonFragment[beforeKeyIndex] ?? ''
+          const keyOpeningIndex = stringStart - 1;
+          const jsonLikePrefix = isJsonLikePrefix(
+            jsonFragment.slice(0, keyOpeningIndex)
           );
           let colonIndex = i + 1;
           while (/\s/.test(jsonFragment[colonIndex] ?? '')) colonIndex++;
-          if (keyCanStartHere && jsonFragment[colonIndex] === ':') return true;
+          if (jsonLikePrefix && jsonFragment[colonIndex] === ':') return true;
         }
       }
       continue;
@@ -213,6 +251,21 @@ function hasTopLevelToolCallsKey(jsonFragment: string): boolean {
     }
   }
   return false;
+}
+
+function isOpeningFenceLineAt(content: string, lineStart: number): boolean {
+  const lines = content.slice(0, lineStart).split('\n');
+  let inFence = false;
+  for (const line of lines) {
+    const isOpeningFence = /^[ \t]{0,3}```[a-zA-Z0-9_-]*[ \t]*\r?$/.test(line);
+    const isClosingFence = /^[ \t]{0,3}```[ \t]*\r?$/.test(line);
+    if (!inFence && isOpeningFence) {
+      inFence = true;
+    } else if (inFence && isClosingFence) {
+      inFence = false;
+    }
+  }
+  return !inFence;
 }
 
 function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
@@ -234,7 +287,10 @@ function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
         let start = jsonStart;
         const lineStart = content.lastIndexOf('\n', jsonStart - 2) + 1;
         const precedingLine = content.slice(lineStart, jsonStart);
-        if (/^[ \t]{0,3}```[a-zA-Z0-9_-]*[ \t]*\r?\n$/.test(precedingLine)) {
+        if (
+          /^[ \t]{0,3}```[a-zA-Z0-9_-]*[ \t]*\r?\n$/.test(precedingLine) &&
+          isOpeningFenceLineAt(content, lineStart)
+        ) {
           start = lineStart;
         }
         matches.push({ start, end: content.length - 1, calls: [] });
@@ -263,10 +319,10 @@ function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
     } catch {
       if (hasTopLevelToolCallsKey(rawJson)) {
         matches.push({ start: jsonStart, end: jsonEnd, calls: [] });
-        scanIndex = jsonEnd + 1;
-      } else {
-        scanIndex = jsonStart + 1;
       }
+      // 不正なJSONでも、対応する閉じ括弧までは一体化した断片として扱う。
+      // 内側を再走査すると、壊れたデータ中の tool_calls を誤実行しうる。
+      scanIndex = jsonEnd + 1;
     }
   }
 

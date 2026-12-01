@@ -226,6 +226,43 @@ describe('additional tool call markup formats', () => {
     expect(result.cleanedContent).toBe('');
   });
 
+  it('does not execute nested tool_calls inside malformed JSON', () => {
+    const nested = JSON.stringify({
+      tool_calls: [
+        {
+          function: {
+            name: 'exa_search',
+            arguments: '{}',
+          },
+        },
+      ],
+    });
+    const content = `{"outer":${nested},}`;
+    const result = parseToolCallsFromContent(content);
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe(content);
+  });
+
+  it('removes tool JSON with a missing separator comma', () => {
+    const result = parseToolCallsFromContent(
+      '回答です。\n{"content":"補足" "tool_calls":[{"function":{"name":"exa_search","arguments":"{}"}}]}'
+    );
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe('回答です。');
+  });
+
+  it('preserves a completed code block before truncated tool JSON', () => {
+    const codeBlock = '```js\nconsole.log(1)\n```';
+    const result = parseToolCallsFromContent(
+      `${codeBlock}\n{"tool_calls":[{"function":{"name":"exa_search"`
+    );
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe(codeBlock);
+  });
+
   it('deduplicates explicit tool call ids', () => {
     const calls = ensureUniqueToolCallIds([
       {
