@@ -23,7 +23,7 @@ import {
   HOURS_TO_MS,
   MINUTES_TO_MS,
   TIMEOUT_TIME,
-  TYPE_GEMINI,
+  TYPE_AICHAT,
 } from './constants.js';
 import { EmojiCatalog, type EmojiCatalogItem } from './emoji-catalog.js';
 import { isBlockedAichatUser } from './engagement.js';
@@ -37,7 +37,6 @@ import {
   createReactionFollowUpStateStore,
   ReactionFollowUpHandler,
 } from './reaction-followup.js';
-import { resolveProvider } from './structured-llm.js';
 import { TextGenerator } from './text-generator.js';
 import type { AiChat, Base64File, TimelineContext } from './types.js';
 import {
@@ -144,27 +143,30 @@ export default class extends Module {
       })
     );
 
-    const isEnabled =
-      config.aichat?.enabled ??
-      Boolean(
-        config.gemini?.enabled || config.aiProvider?.provider === 'openai'
-      );
+    const isEnabled = config.aichat?.enabled ?? true;
     if (!isEnabled) {
       this.log('aichat機能が無効になっています');
       return false;
     }
 
-    this.warnLegacyConfigIfPresent();
+    const openaiConfig = config.llm?.openai;
+    const hasOpenaiCompatibleProvider = Boolean(
+      openaiConfig?.apiKey?.trim() || openaiConfig?.baseUrl?.trim()
+    );
+    if (!hasOpenaiCompatibleProvider) {
+      this.log('OpenAI互換APIが設定されていないためaichat機能を無効化します');
+      return false;
+    }
 
-    const memoryDir = path.resolve(config.memoryDir || '.');
+    const memoryDir = path.resolve(config.bot.memoryDir || '.');
     const playbookPath = config.aichat?.playbookPath
       ? path.resolve(config.aichat.playbookPath)
       : path.join(memoryDir, 'PLAYBOOK.md');
 
     this.playbookLoader = new PlaybookLoader({
       filePath: playbookPath,
-      aiName: config.aiName?.[0] || this.ai.account.name || '藍',
-      master: config.master || 'admin',
+      aiName: config.bot.names?.[0] || this.ai.account.name || '藍',
+      master: config.bot.master || 'admin',
       log: (m) => this.log(m),
     });
     void this.playbookLoader.ensureSeeded();
@@ -203,7 +205,7 @@ export default class extends Module {
       collectUrlInfo: (aiChat) => collectUrlInfo(aiChat, (m) => this.log(m)),
       formatTimelineContext,
       getMisskeyTools: () => {
-        const toolsConfig = config.aichat?.misskeyTools;
+        const toolsConfig = config.aichat.tools?.misskey;
         if (toolsConfig?.enabled === false) return null;
         return {
           api: async (endpoint: string, param?: Record<string, unknown>) => {
@@ -277,7 +279,7 @@ export default class extends Module {
       subscribeReply: (key, isChat, noteId, data) =>
         this.subscribeReply(key, isChat, noteId, data),
       selfUserId: this.ai.account.id,
-      postNotPublic: config.postNotPublic,
+      postNotPublic: config.posting.forceNonPublic,
       config: {
         timelines: config.aichat?.wander?.timelines,
         followingOnly: config.aichat?.wander?.followingOnly,
@@ -311,7 +313,7 @@ export default class extends Module {
       post: (param) => this.ai.post(param),
       subscribeReply: (key, isChat, noteId, data) =>
         this.subscribeReply(key, isChat, noteId, data),
-      postNotPublic: config.postNotPublic,
+      postNotPublic: config.posting.forceNonPublic,
       affinityEnabled: config.aichat?.affinity?.enabled !== false,
       stateStore: createReactionFollowUpStateStore(
         path.join(memoryDir, 'aichat-reaction-followup.json'),
@@ -330,18 +332,18 @@ export default class extends Module {
     // ランダム時刻 TL 巡回 / レガシー autoNote の排他制御
     const wanderEnabled =
       config.aichat?.wander?.enabled ??
-      Boolean(config.gemini?.randomTalk?.enabled);
+      Boolean(config.aichat.randomTalk?.enabled);
 
     if (wanderEnabled) {
-      if (config.gemini?.autoNote?.enabled) {
+      if (config.aichat.autoNote?.enabled) {
         this.log(
-          '[aichat.wander] が有効なため、レガシーの [gemini.autoNote] は抑制されます'
+          '[aichat.wander] が有効なため、レガシーの [aichat.autoNote] は抑制されます'
         );
       }
       this.every(WANDER_TICK_MS, () => this.wanderRunner.runTick());
       this.log('ランダム時刻 TL 巡回(wander)を有効化: tick=5m');
-    } else if (config.gemini?.autoNote?.enabled) {
-      const autoNoteConfig = config.gemini.autoNote;
+    } else if (config.aichat.autoNote?.enabled) {
+      const autoNoteConfig = config.aichat.autoNote;
       const interval =
         autoNoteConfig.intervalMinutes !== undefined &&
         !Number.isNaN(autoNoteConfig.intervalMinutes)
@@ -381,22 +383,6 @@ export default class extends Module {
     this.mainStream?.dispose();
     this.mainStream = undefined;
     this.reactionFollowUp?.dispose();
-  }
-
-  private warnLegacyConfigIfPresent(): void {
-    const rawAichat = config.aichat as Record<string, unknown> | undefined;
-    if (!rawAichat) return;
-    const legacyKeys = [
-      'episodeMemory',
-      'moodEngine',
-      'tlDiary',
-      'proactiveFollowup',
-    ].filter((key) => rawAichat[key] !== undefined);
-    if (legacyKeys.length > 0) {
-      this.log(
-        `非推奨の旧設定 (${legacyKeys.join(', ')}) が config.toml に残っています。新設計(PLAYBOOK.md / aichat-affinity.json / aichat.wander)では無視されます。`
-      );
-    }
   }
 
   @bindThis
@@ -465,11 +451,6 @@ export default class extends Module {
   }
 
   @bindThis
-  private getProvider(): 'gemini' | 'openai' {
-    return resolveProvider();
-  }
-
-  @bindThis
   private async genTextDetailed(
     aiChat: AiChat,
     files: Base64File[],
@@ -479,12 +460,7 @@ export default class extends Module {
     for (const [id, ts] of this.toolReactedNoteIds) {
       if (now - ts > 3_600_000) this.toolReactedNoteIds.delete(id);
     }
-    return this.generator.genTextDetailed(
-      this.getProvider(),
-      aiChat,
-      files,
-      msg
-    );
+    return this.generator.genTextDetailed(aiChat, files, msg);
   }
 
   @bindThis
@@ -648,7 +624,7 @@ export default class extends Module {
     turnSeq: number,
     options: { react: boolean }
   ): Promise<string | null> {
-    if (config.aichat?.step2Audit?.enabled === false) return null;
+    if (config.aichat?.audit?.enabled === false) return null;
     try {
       const allowReaction =
         options.react && !msg.isChat && !this.toolReactedNoteIds.has(msg.id);
@@ -791,7 +767,7 @@ export default class extends Module {
       }
 
       // react_only の場合のみ Step 2 を使ってリアクション1つを選び、ai.ts へ委譲する
-      if (config.aichat?.step2Audit?.enabled === false) {
+      if (config.aichat?.audit?.enabled === false) {
         return { reaction: 'like' };
       }
       try {
@@ -873,7 +849,7 @@ export default class extends Module {
           createdAt: nowMs,
           updatedAt: nowMs,
           expiresAt: nowMs + TIMEOUT_TIME,
-          type: TYPE_GEMINI,
+          type: TYPE_AICHAT,
           fromMention: true,
           isFallbackMention: options.isFallbackMention,
           isChat: msg.isChat,
@@ -937,7 +913,7 @@ export default class extends Module {
     // 判定は先頭のアカウントメンションを除いた本文に対して行う。
     // ノート全体を見ると、botのユーザー名がaiNameと一致する場合に
     // `@bot remind 〜` 等の他モジュールのコマンドまで横取りしてしまう。
-    const keywords = [this.name, ...(config.aiName ?? [])];
+    const keywords = [this.name, ...(config.bot.names ?? [])];
     if (!includes(msg.extractedText, keywords)) {
       return false;
     }
@@ -1137,7 +1113,6 @@ export default class extends Module {
   private async autoNote() {
     await postAutoNote({
       log: (message) => this.log(message),
-      getProvider: () => this.getProvider(),
       genText: async (aiChat, files) => {
         const res = await this.genTextDetailed(aiChat, files);
         if (res == null || 'error' in res) return res;
@@ -1151,7 +1126,6 @@ export default class extends Module {
   private async keywordComposition() {
     await maybePostKeywordComposition({
       log: (message) => this.log(message),
-      getProvider: () => this.getProvider(),
       genText: async (aiChat, files) => {
         const res = await this.genTextDetailed(aiChat, files);
         if (res == null || 'error' in res) return res;

@@ -24,6 +24,7 @@ export type OpenaiToolRuntime = {
 export type BuildOpenaiToolsOptions = {
   allowWebTools?: boolean;
   allowMisskeyTools?: boolean;
+  maxRounds?: number;
 };
 
 /**
@@ -31,8 +32,8 @@ export type BuildOpenaiToolsOptions = {
  * 権限が許可されないツール群は定義自体を除外する。
  */
 export function buildOpenaiTools(
-  exaConfig: Config['exa'],
-  jinaConfig: Config['jina'],
+  exaConfig: Config['integrations']['exa'],
+  jinaConfig: Config['integrations']['jina'],
   misskeyTools?: MisskeyToolContext | null,
   options: BuildOpenaiToolsOptions = {}
 ): OpenaiToolRuntime {
@@ -94,8 +95,7 @@ export function buildOpenaiTools(
     tools.push(...buildMisskeyToolSpecs(misskeyTools));
   }
 
-  const maxRoundsRaw =
-    exaConfig?.tool?.maxRounds ?? jinaConfig?.tool?.maxRounds;
+  const maxRoundsRaw = options.maxRounds;
   const parsedMaxRounds =
     typeof maxRoundsRaw === 'number' && !Number.isNaN(maxRoundsRaw)
       ? Math.floor(maxRoundsRaw)
@@ -110,8 +110,8 @@ export function buildOpenaiTools(
 
 export async function executeToolCall(
   call: OpenaiToolCall,
-  exaConfig: Config['exa'],
-  jinaConfig: Config['jina'],
+  exaConfig: Config['integrations']['exa'],
+  jinaConfig: Config['integrations']['jina'],
   misskeyTools?: MisskeyToolContext | null,
   allowedTools?: ReadonlySet<string>
 ): Promise<string> {
@@ -141,7 +141,7 @@ export async function executeToolCall(
 
 async function executeExaSearchCall(
   call: OpenaiToolCall,
-  exaConfig: Config['exa']
+  exaConfig: Config['integrations']['exa']
 ): Promise<string> {
   let args: { query?: unknown };
   try {
@@ -160,7 +160,7 @@ async function executeExaSearchCall(
   }
 
   if (!exaConfig?.apiKey) {
-    return 'Error: exa apiKey is not configured (set [exa].apiKey).';
+    return 'Error: exa apiKey is not configured (set [integrations.exa].apiKey).';
   }
 
   return await exaSearch(args.query, {
@@ -172,7 +172,7 @@ async function executeExaSearchCall(
 async function executeJinaReadCall(
   call: OpenaiToolCall,
   jinaApiKey: string | undefined,
-  jinaConfig: Config['jina']
+  jinaConfig: Config['integrations']['jina']
 ): Promise<string> {
   let args: { url?: unknown };
   try {

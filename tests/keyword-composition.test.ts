@@ -4,14 +4,15 @@ import {
   maybePostKeywordComposition,
   type KeywordCompositionDeps,
 } from '../src/modules/aichat/keyword-composition.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 
 function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       host: 'https://example.com/',
       i: 'token',
-      gemini: { enabled: true, apiKey: 'key' },
+      aiProvider: { openai: { apiKey: 'key' } },
     } as never)
   );
   const posts: { text: string }[] = [];
@@ -21,7 +22,6 @@ function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
   let scheduledAt: number | undefined;
   const deps: KeywordCompositionDeps = {
     log: () => undefined,
-    getProvider: () => 'gemini',
     genText: (aiChat) => {
       generated.push({ prompt: aiChat.prompt });
       return Promise.resolve('藍と寿司を覚えたので両方使ってみます！');

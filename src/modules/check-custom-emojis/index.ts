@@ -57,7 +57,7 @@ export default class extends Module {
 
   @bindThis
   public install() {
-    if (!config.checkEmojisEnabled) return false;
+    if (!config.features.checkEmojis) return false;
     this.lastEmoji = this.ai.getCollection('lastEmoji', {
       indices: ['id'],
     });
@@ -101,11 +101,13 @@ export default class extends Module {
 
     const emojiSize = emojisData.length;
 
-    const server_name = config.serverName ? config.serverName : 'このサーバー';
+    const server_name = config.server.name
+      ? config.server.name
+      : 'このサーバー';
     this.log('Posting...');
 
     // 一気に投稿しないver
-    if (!config.checkEmojisAtOnce) {
+    if (!config.features.checkEmojisAtOnce) {
       // 概要について投稿
       this.log(serifs.checkCustomEmojis.post(server_name, emojiSize));
       await this.ai.post({
@@ -197,7 +199,7 @@ export default class extends Module {
     ) {
       return false;
     } else {
-      if (msg.user.username !== config.master || msg.user.host != null) {
+      if (msg.user.username !== config.bot.master || msg.user.host != null) {
         this.log('Check CustomEmojis requested but not master');
         return true;
       }

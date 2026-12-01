@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Ai from '../src/ai.js';
 import type { PostParam } from '../src/api/APIClient.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import type Message from '../src/message.js';
 import KiatsuModule from '../src/modules/kiatsu/index.js';
 import type {
@@ -56,10 +57,10 @@ function createHarness(
   persistedData: Record<string, unknown> = {}
 ) {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       ...BASE_CONFIG,
       kiatsu: kiatsuConfig,
-    } as Parameters<typeof resolveConfig>[0])
+    })
   );
 
   const doc = { module: 'kiatsu', data: { ...persistedData } };
@@ -125,23 +126,6 @@ describe('KiatsuModule (index.ts)', () => {
     const hooks = mod.getHooks();
     expect(hooks).toEqual({});
     expect(fetchSpy).not.toHaveBeenCalled();
-    mod.dispose();
-  });
-
-  it('旧設定キーが残っていれば起動時に1回だけ警告ログを出す', async () => {
-    vi.spyOn(openMeteo, 'fetchForecast').mockResolvedValue(
-      buildForecastAt(new Date(), 0)
-    );
-    const { mod, logs } = createHarness({
-      locationCode: '13102',
-      postIntervalMs: 43200000,
-    });
-
-    mod.getHooks();
-    await vi.advanceTimersByTimeAsync(0);
-
-    const warnings = logs.filter((l) => l.includes('廃止された設定キー'));
-    expect(warnings).toHaveLength(1);
     mod.dispose();
   });
 

@@ -1,6 +1,5 @@
 import got from 'got';
 import config from '@/config/index.js';
-import { getGeminiApiUrl } from './constants.js';
 import { stripDangerousKeys } from './json-file-store.js';
 import {
   acquireLlmCallBudget,
@@ -18,18 +17,10 @@ export type StructuredLlmCallOptions<T> = {
   maxTokens: number;
   timeoutMs?: number;
   temperature?: number;
-  provider?: 'gemini' | 'openai';
   openaiConfig?: OpenaiProviderConfig & { jsonMode?: 'none' | 'json_object' };
-  geminiConfig?: { apiKey?: string; apiUrl?: string };
   log?: (message: string) => void;
   parse: (obj: Record<string, unknown>) => T | null;
 };
-
-export function resolveProvider(
-  override?: 'gemini' | 'openai'
-): 'gemini' | 'openai' {
-  return override ?? config.aiProvider?.provider ?? 'gemini';
-}
 
 /**
  * reasoning モデルが出力する <think>...</think> / 未閉鎖 <think> / prefill 由来の孤立 </think> を除去する。
@@ -186,15 +177,6 @@ export function extractOpenaiContentText(content: unknown): string {
     .join('');
 }
 
-type GeminiStructuredResponse = {
-  candidates?: Array<{
-    finishReason?: string;
-    content?: {
-      parts?: Array<{ text?: string; thought?: boolean }>;
-    };
-  }>;
-};
-
 type OpenaiStructuredResponse = {
   choices?: Array<{
     message?: {
@@ -204,23 +186,14 @@ type OpenaiStructuredResponse = {
 };
 
 /**
- * Gemini / OpenAI 互換 API にツール無し・JSON 専用の構造化問い合わせを行う。
+ * OpenAI 互換 API にツール無し・JSON 専用の構造化問い合わせを行う。
  * 例外は投げず、失敗・不正 JSON 時は null を返す。
  */
 export async function callStructuredJson<T>(
   options: StructuredLlmCallOptions<T>
 ): Promise<T | null> {
   const log = options.log ?? (() => {});
-  const provider = resolveProvider(options.provider);
   const temperature = options.temperature ?? 0.2;
-  const geminiApiKey =
-    provider === 'gemini'
-      ? (options.geminiConfig?.apiKey ?? config.gemini?.apiKey)
-      : undefined;
-  if (provider === 'gemini' && !geminiApiKey) {
-    log('構造化LLM呼び出し: Gemini APIキーが未設定です');
-    return null;
-  }
 
   let recordOutcome: LlmOutcomeRecorder;
   try {
@@ -233,71 +206,39 @@ export async function callStructuredJson<T>(
   let rawText = '';
 
   try {
-    if (provider === 'openai') {
-      const rawOpenai = options.openaiConfig ?? config.aiProvider?.openai;
-      const settings = resolveOpenaiSettings(rawOpenai);
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (settings.apiKey) {
-        headers.Authorization = `Bearer ${settings.apiKey}`;
-      }
-
-      const body: Record<string, unknown> = {
-        model: settings.model,
-        messages: [
-          { role: 'system', content: options.system },
-          { role: 'user', content: options.user },
-        ],
-        temperature,
-        max_tokens: options.maxTokens,
-      };
-
-      if (rawOpenai?.jsonMode === 'json_object') {
-        body.response_format = { type: 'json_object' };
-      }
-
-      const res = await got
-        .post(settings.apiUrl, {
-          headers,
-          json: body,
-          responseType: 'json',
-          timeout: { request: options.timeoutMs ?? settings.timeoutMs },
-        })
-        .json<OpenaiStructuredResponse>();
-
-      rawText = extractOpenaiContentText(res.choices?.[0]?.message?.content);
-    } else {
-      const apiKey = geminiApiKey!;
-      const apiUrl = options.geminiConfig?.apiUrl ?? getGeminiApiUrl();
-
-      const res = await got
-        .post(apiUrl, {
-          headers: { 'x-goog-api-key': apiKey },
-          json: {
-            systemInstruction: { parts: [{ text: options.system }] },
-            contents: [{ role: 'user', parts: [{ text: options.user }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature,
-              maxOutputTokens: options.maxTokens,
-            },
-          },
-          responseType: 'json',
-          timeout: { request: options.timeoutMs ?? 60_000 },
-        })
-        .json<GeminiStructuredResponse>();
-
-      const candidate = res.candidates?.[0];
-      if (candidate?.finishReason && candidate.finishReason !== 'STOP') {
-        log(`構造化LLM finishReason=${candidate.finishReason}`);
-      }
-      const parts = candidate?.content?.parts ?? [];
-      rawText = parts
-        .filter((p) => p.thought !== true && typeof p.text === 'string')
-        .map((p) => p.text ?? '')
-        .join('');
+    const rawOpenai = options.openaiConfig ?? config.llm?.openai;
+    const settings = resolveOpenaiSettings(rawOpenai);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (settings.apiKey) {
+      headers.Authorization = `Bearer ${settings.apiKey}`;
     }
+
+    const body: Record<string, unknown> = {
+      model: settings.model,
+      messages: [
+        { role: 'system', content: options.system },
+        { role: 'user', content: options.user },
+      ],
+      temperature,
+      max_tokens: options.maxTokens,
+    };
+
+    if (rawOpenai?.jsonMode === 'json_object') {
+      body.response_format = { type: 'json_object' };
+    }
+
+    const res = await got
+      .post(settings.apiUrl, {
+        headers,
+        json: body,
+        responseType: 'json',
+        timeout: { request: options.timeoutMs ?? settings.timeoutMs },
+      })
+      .json<OpenaiStructuredResponse>();
+
+    rawText = extractOpenaiContentText(res.choices?.[0]?.message?.content);
   } catch (err: unknown) {
     await recordOutcome(false, 'general');
     log(

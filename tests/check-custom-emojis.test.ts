@@ -2,7 +2,8 @@ import loki from 'lokijs';
 import { describe, expect, it, vi } from 'vitest';
 import type Ai from '../src/ai.js';
 import type { PostParam } from '../src/api/APIClient.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import type Message from '../src/message.js';
 import CheckCustomEmojis from '../src/modules/check-custom-emojis/index.js';
 import { todayKey } from '../src/services/clock.js';
@@ -28,7 +29,7 @@ function setup({
   serverName?: string;
 }) {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       host: 'https://example.com',
       i: 'test-token',
       master: 'admin',

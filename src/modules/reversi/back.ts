@@ -82,7 +82,7 @@ class Session {
     let name = getUserName(this.user);
     if (name.includes('$') || name.includes('<') || name.includes('*'))
       name = this.user.username;
-    return `?[${name}](${config.host}/@${this.user.username})${titles.some((x) => name.endsWith(x)) ? '' : 'さん'}`;
+    return `?[${name}](${config.server.host}/@${this.user.username})${titles.some((x) => name.endsWith(x)) ? '' : 'さん'}`;
   }
 
   private get strength(): number {
@@ -98,7 +98,7 @@ class Session {
   }
 
   private get url(): string {
-    return `${config.host}/reversi/g/${this.game.id}`;
+    return `${config.server.host}/reversi/g/${this.game.id}`;
   }
 
   constructor() {
@@ -514,7 +514,7 @@ class Session {
         visibility: 'home';
         renoteId?: string;
       } = {
-        i: config.i,
+        i: config.bot.token,
         text: text,
         visibility: 'home',
       };
@@ -525,7 +525,7 @@ class Session {
 
       try {
         const res = await got
-          .post(`${config.host}/api/notes/create`, {
+          .post(`${config.server.host}/api/notes/create`, {
             json: body,
             timeout: { request: 30_000 },
           })

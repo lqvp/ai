@@ -5,7 +5,8 @@ import loki from 'lokijs';
 import type * as Misskey from 'misskey-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 藍, { type HandlerResult } from '../src/ai.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import { ContextRepository } from '../src/database/repositories.js';
 import type Message from '../src/message.js';
 import type { Note, User } from '../src/misskey/types.js';
@@ -35,7 +36,7 @@ function createTempDir(): string {
 
 beforeEach(() => {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       host: 'https://example.com',
       i: 'token',
       master: 'admin',
@@ -81,9 +82,13 @@ function createFakeMessage(
   } as unknown as Message;
 }
 
-function installModuleForContextTest(dir: string, db: loki) {
+function installModuleForContextTest(
+  dir: string,
+  db: loki,
+  configOverrides: Record<string, unknown> = {}
+) {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       host: 'https://example.com',
       i: 'token',
       master: 'admin',
@@ -96,6 +101,7 @@ function installModuleForContextTest(dir: string, db: loki) {
         affinity: { enabled: false },
         reactionFollowUp: { enabled: false },
       },
+      ...configOverrides,
     })
   );
 
@@ -191,7 +197,7 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
       postIds: ['prev-1'],
       createdAt: 1000,
       expiresAt: 1000 + 30 * 60_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       history: [{ role: 'user', content: 'hi' }],
     };
@@ -290,7 +296,7 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
       sessionId: 'sess-original',
       postId: 'p1',
       createdAt: 1,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       history: [{ role: 'user', content: 'hi' }],
     });
@@ -314,7 +320,7 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
 
   it('honors gemini.chat.enabled=false even when aichat module is explicitly enabled', async () => {
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: 'https://example.com',
         i: 'token',
         master: 'admin',
@@ -341,12 +347,61 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
     });
 
     const result = await handler.handle(
-      { postId: 'p1', createdAt: 0, type: 'gemini', fromMention: true },
+      { postId: 'p1', createdAt: 0, type: 'openai', fromMention: true },
       createFakeMessage('aichat こんにちは', { id: 'x' })
     );
 
     expect(result.status).toBe('failed');
     expect(llmCalled).toBe(false);
+  });
+
+  it('activates web tools only when webSearch or ggg requests them', async () => {
+    const run = async (webSearch: boolean, text = 'aichat こんにちは') => {
+      initConfig(
+        resolveTestConfig({
+          host: 'https://example.com',
+          i: 'token',
+          master: 'admin',
+          gemini: {
+            enabled: true,
+            apiKey: 'g-key',
+            chat: { enabled: true, webSearch },
+          },
+          aichat: { allowNonMasterWebTools: true },
+        })
+      );
+      const db = new loki(`web-search-test-${webSearch}`);
+      const history = new ChatHistoryRepository(
+        db.addCollection<AiChatHist>('aichatHist')
+      );
+      let capturedAllowWebTools: boolean | undefined;
+      const handler = new ChatHandler({
+        ai: createFakeAi({ id: 'x' }) as unknown as 藍,
+        moduleName: 'aichat',
+        history,
+        log: () => {},
+        genTextDetailed: async (aiChat) => {
+          capturedAllowWebTools = aiChat.allowWebTools;
+          return { text: '応答', metadataSuffix: '' };
+        },
+        subscribeReply: () => {},
+        later: () => {},
+      });
+
+      const msg = createFakeMessage(text, { id: 'x' });
+      (msg as unknown as { includes: (terms: string[]) => boolean }).includes =
+        (terms) => terms.some((term) => text.includes(term));
+      const result = await handler.handle(
+        { postId: 'p1', createdAt: 0, type: 'openai', fromMention: true },
+        msg
+      );
+      expect(result.status).toBe('replied');
+      return capturedAllowWebTools;
+    };
+
+    expect(await run(false)).toBe(false);
+    expect(await run(true)).toBe(true);
+    expect(await run(false, 'aichat ggg 最新情報を調べて')).toBe(true);
   });
 
   it('handles [[IGNORE]] and [[REACT_ONLY]] sentinels without posting', async () => {
@@ -373,14 +428,14 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
     };
 
     const ignored = await makeHandler('[[IGNORE]]').handle(
-      { postId: 'p1', createdAt: 0, type: 'gemini', fromMention: true },
+      { postId: 'p1', createdAt: 0, type: 'openai', fromMention: true },
       msg
     );
     expect(ignored.status).toBe('ignored');
     expect(replyCalled).toBe(false);
 
     const reactOnly = await makeHandler('[[REACT_ONLY]]').handle(
-      { postId: 'p1', createdAt: 0, type: 'gemini', fromMention: true },
+      { postId: 'p1', createdAt: 0, type: 'openai', fromMention: true },
       msg
     );
     expect(reactOnly.status).toBe('react_only');
@@ -389,6 +444,31 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
 });
 
 describe('aichat contextHook branching and ignore boundaries', () => {
+  it('does not install mention hooks without an OpenAI-compatible provider', () => {
+    const dir = createTempDir();
+    const db = new loki('context-no-provider-test');
+    const { mod, hooks } = installModuleForContextTest(dir, db, {
+      gemini: undefined,
+    });
+
+    expect(hooks.mentionHook).toBeUndefined();
+    expect(hooks.contextHook).toBeUndefined();
+    mod.dispose();
+  });
+
+  it('allows keyless OpenAI-compatible endpoints when baseUrl is explicit', () => {
+    const dir = createTempDir();
+    const db = new loki('context-keyless-provider-test');
+    const { mod, hooks } = installModuleForContextTest(dir, db, {
+      gemini: undefined,
+      aiProvider: { openai: { baseUrl: 'http://localhost:11434' } },
+    });
+
+    expect(hooks.mentionHook).toBeDefined();
+    expect(hooks.contextHook).toBeDefined();
+    mod.dispose();
+  });
+
   it("does not delete another user's session when a low-affinity third party replies", async () => {
     const dir = createTempDir();
     const db = new loki('context-ignore-test');
@@ -404,7 +484,7 @@ describe('aichat contextHook branching and ignore boundaries', () => {
       createdAt: 1,
       updatedAt: 1,
       expiresAt: Date.now() + 60_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: [{ role: 'model', content: '元の会話' }],
@@ -459,7 +539,7 @@ describe('aichat contextHook branching and ignore boundaries', () => {
       createdAt: 1,
       updatedAt: 2,
       expiresAt: Date.now() + 60_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: currentTurn,
@@ -538,7 +618,7 @@ describe('aichat contextHook branching and ignore boundaries', () => {
       createdAt: startMs - 30 * 60_000,
       updatedAt: startMs - 1000,
       expiresAt: startMs + 1000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: [{ role: 'model', content: '元の会話' }],
@@ -737,7 +817,7 @@ describe('ReactionFollowUpHandler', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: [{ role: 'model', content: '元気ですか？' }],
@@ -806,7 +886,7 @@ describe('ReactionFollowUpHandler', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: [{ role: 'model', content: '別の会話' }],
@@ -859,7 +939,7 @@ describe('ReactionFollowUpHandler', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-carol',
       history: [{ role: 'model', content: '低好感度の会話' }],
@@ -892,7 +972,7 @@ describe('ReactionFollowUpHandler', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-bob',
       history: [{ role: 'model', content: '破損時の会話' }],
@@ -947,7 +1027,7 @@ describe('ReactionFollowUpHandler persistence', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: reactor.id,
       history: [{ role: 'model', content: '元気ですか？' }],
@@ -1024,7 +1104,7 @@ describe('ReactionFollowUpHandler concurrency', () => {
       createdAt: nowMs - 60_000,
       updatedAt: nowMs - 60_000,
       expiresAt: nowMs + 1_800_000,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       ownerUserId: 'u-alice',
       history: [{ role: 'model', content: '元気ですか？' }],
@@ -1097,7 +1177,7 @@ describe('aichat engagement commands and streaming contract', () => {
       createdAt: Date.now() - 1000,
       updatedAt: Date.now() - 1000,
       expiresAt: Date.now() + TIMEOUT_TIME,
-      type: 'gemini',
+      type: 'openai',
       fromMention: true,
       isChat: true,
       chatUserId: 'u-alice',

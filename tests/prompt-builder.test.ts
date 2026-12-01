@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildBaseInstruction,
-  buildGeminiContents,
   buildOpenaiMessages,
   formatNow,
   sanitizeFriendName,
@@ -94,53 +93,6 @@ describe('buildBaseInstruction', () => {
 
   it('formats the current time in Asia/Tokyo', () => {
     expect(formatNow(new Date('2026-01-01T00:00:00Z'))).toContain('2026/01/01');
-  });
-});
-
-describe('buildGeminiContents', () => {
-  it('puts history first, then the current question with attachments', () => {
-    const contents = buildGeminiContents(
-      baseChat({
-        history: [
-          { role: 'user', content: '前の質問' },
-          { role: 'model', content: '前の回答' },
-        ],
-      }),
-      [{ type: 'image/png', base64: 'AAAA' }],
-      ['https://www.youtube.com/watch?v=abc']
-    );
-
-    expect(contents).toHaveLength(3);
-    expect(contents[0]).toEqual({
-      role: 'user',
-      parts: [{ text: '前の質問' }],
-    });
-    expect(contents[2].parts[0]).toEqual({ text: 'こんにちは' });
-    expect(contents[2].parts[1]).toEqual({
-      fileData: {
-        mimeType: 'video/mp4',
-        fileUri: 'https://www.youtube.com/watch?v=abc',
-      },
-    });
-    expect(contents[2].parts[2]).toEqual({
-      inlineData: { mimeType: 'image/png', data: 'AAAA' },
-    });
-  });
-
-  it('keeps HEIC files for Gemini and skips formats Gemini cannot read', () => {
-    const contents = buildGeminiContents(
-      baseChat(),
-      [
-        { type: 'image/heic', base64: 'HEIC' },
-        { type: 'image/gif', base64: 'GIF' },
-      ],
-      []
-    );
-
-    expect(contents[0].parts).toEqual([
-      { text: 'こんにちは' },
-      { inlineData: { mimeType: 'image/heic', data: 'HEIC' } },
-    ]);
   });
 });
 

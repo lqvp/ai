@@ -7,19 +7,13 @@ import type { User } from '@/misskey/types.js';
 import serifs from '@/serifs.js';
 import { fetchNoteFiles } from '@/services/media.js';
 import { plain } from '@/utils/mfm.js';
-import {
-  DEFAULTS,
-  GROUNDING_TARGET,
-  getGeminiApiUrl,
-  TIMEOUT_TIME,
-} from './constants.js';
+import { DEFAULTS, GROUNDING_TARGET, TIMEOUT_TIME } from './constants.js';
 import type {
   AiChatHist,
   ChatHistoryRepository,
 } from './history-repository.js';
 import { resolveOpenaiSettings } from './openai-settings.js';
 import { sanitizeFriendName } from './prompt-builder.js';
-import { resolveProvider } from './structured-llm.js';
 import type { AiChat, Base64File, ProviderDetailedResponse } from './types.js';
 import {
   extractUrls,
@@ -82,31 +76,32 @@ export class ChatHandler {
   ): Promise<ChatHandleResult> {
     const { ai, history, log } = this.deps;
 
-    const explicitlyDisabledChat = config.gemini?.chat?.enabled === false;
+    const explicitlyDisabledChat = config.aichat.chat?.enabled === false;
     if (exist.fromMention && explicitlyDisabledChat) {
       log('チャット機能が無効のためメンションをスキップします');
       return { status: 'failed' };
     }
 
     const isMaster = ai.relationship.isMaster(msg.user);
-    const allowWebTools =
+    const webToolsPermitted =
       isMaster || config.aichat?.allowNonMasterWebTools === true;
 
-    const prompt = config.gemini?.chat?.prompt ?? '';
+    const prompt = config.aichat.chat?.prompt ?? '';
 
-    if (allowWebTools && msg.includes([GROUNDING_TARGET])) {
+    if (webToolsPermitted && msg.includes([GROUNDING_TARGET])) {
       exist.grounding = true;
     }
     if (
-      allowWebTools &&
+      webToolsPermitted &&
       exist.fromMention &&
-      config.gemini?.chat?.groundingWithGoogleSearch
+      config.aichat.chat?.webSearch
     ) {
       exist.grounding = true;
     }
-    if (!allowWebTools) {
+    if (!webToolsPermitted) {
       exist.grounding = false;
     }
+    const webToolsEnabled = webToolsPermitted && exist.grounding === true;
 
     // 先に添付ファイルを取得することで、テキスト無しの画像のみ投稿にも対応する
     const base64Files: Base64File[] = msg.isChat
@@ -131,7 +126,7 @@ export class ChatHandler {
     const modelQuestion = question.length > 0 ? question : '(添付画像のみ)';
 
     const youtubeUrls: string[] = [...(exist.youtubeUrls ?? [])];
-    if (allowWebTools) {
+    if (webToolsEnabled) {
       for (const url of extractUrls(question)) {
         if (isYoutubeUrl(url)) {
           const normalizedUrl = normalizeYoutubeUrl(url, log);
@@ -153,25 +148,21 @@ export class ChatHandler {
     }
     const safeFriendName = sanitizeFriendName(rawFriendName);
 
-    const provider = resolveProvider();
-    const openaiSettings =
-      provider === 'openai' ? resolveOpenaiSettings() : null;
-    const apiKey = openaiSettings
-      ? openaiSettings.apiKey || ''
-      : config.gemini?.apiKey || '';
+    const openaiSettings = resolveOpenaiSettings();
+    const apiKey = openaiSettings.apiKey || '';
 
-    const requiresOpenaiKey =
-      openaiSettings != null &&
-      openaiSettings.apiUrl.startsWith('https://api.openai.com');
+    const requiresOpenaiKey = openaiSettings.apiUrl.startsWith(
+      'https://api.openai.com'
+    );
 
-    if ((!openaiSettings && !apiKey) || (requiresOpenaiKey && !apiKey)) {
+    if (requiresOpenaiKey && !apiKey) {
       await msg
         .reply(serifs.aichat.nothing(exist.type))
         .catch((err) => log(`Missing key reply failed: ${String(err)}`));
       return { status: 'failed' };
     }
 
-    const apiUrl = openaiSettings ? openaiSettings.apiUrl : getGeminiApiUrl();
+    const apiUrl = openaiSettings.apiUrl;
 
     const [playbookText, affinityContext] = await Promise.all([
       this.deps.buildPlaybookText?.() ?? Promise.resolve(''),
@@ -191,7 +182,7 @@ export class ChatHandler {
       timelineContext: exist.timelineContext,
       playbookText,
       affinityContext,
-      allowWebTools,
+      allowWebTools: webToolsEnabled,
       allowSentinels: true,
     };
 

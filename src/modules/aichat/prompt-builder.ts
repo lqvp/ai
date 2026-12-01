@@ -1,10 +1,4 @@
-import type {
-  AiChat,
-  Base64File,
-  GeminiContents,
-  GeminiParts,
-  OpenaiMessage,
-} from './types.js';
+import type { AiChat, Base64File, OpenaiMessage } from './types.js';
 
 /**
  * 安全性に関する共通制約（通常応答・構造化判断のすべてで適用）。
@@ -137,54 +131,12 @@ export function buildBaseInstruction(
   return sections.join('\n\n');
 }
 
-const GEMINI_SUPPORTED_IMAGE_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-]);
-
 const OPENAI_SUPPORTED_IMAGE_TYPES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp',
   'image/gif',
 ]);
-
-/**
- * Gemini の `contents` を組み立てる（履歴 + 今回の質問 + 添付）。
- */
-export function buildGeminiContents(
-  aiChat: AiChat,
-  files: Base64File[],
-  youtubeURLs: string[]
-): GeminiContents[] {
-  const parts: GeminiParts = [{ text: aiChat.question }];
-
-  for (const youtubeURL of youtubeURLs) {
-    parts.push({
-      fileData: { mimeType: 'video/mp4', fileUri: youtubeURL },
-    });
-  }
-
-  for (const file of files) {
-    if (!GEMINI_SUPPORTED_IMAGE_TYPES.has(file.type)) continue;
-    parts.push({
-      inlineData: { mimeType: file.type, data: file.base64 },
-    });
-  }
-
-  const contents: GeminiContents[] = [];
-  if (aiChat.history != null) {
-    for (const entry of aiChat.history) {
-      contents.push({ role: entry.role, parts: [{ text: entry.content }] });
-    }
-  }
-  contents.push({ role: 'user', parts });
-
-  return contents;
-}
 
 /**
  * OpenAI 互換 API の `messages` を組み立てる。

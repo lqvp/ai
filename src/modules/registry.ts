@@ -11,7 +11,6 @@ import EmojiReactModule from './emoji-react/index.js';
 import FollowModule from './follow/index.js';
 import FortuneModule from './fortune/index.js';
 import GuessingGameModule from './guessing-game/index.js';
-import ImagenModule from './imagen/index.js';
 import InfoModule from './info/index.js';
 import KazutoriModule from './kazutori/index.js';
 import KeywordModule from './keyword/index.js';
@@ -30,7 +29,6 @@ import TimeSignalModule from './time-signal/index.js';
 import TimerModule from './timer/index.js';
 import UpdateCheckerModule from './update-checker/index.js';
 import ValentineModule from './valentine/index.js';
-import VeoModule from './veo/index.js';
 import WeatherModule from './weather/index.js';
 import WelcomeModule from './welcome/index.js';
 
@@ -72,8 +70,6 @@ export function createModules(): Module[] {
     new KiatsuModule(),
     new WeatherModule(),
     new TimeSignalModule(),
-    new ImagenModule(),
-    new VeoModule(),
     new InfoModule(),
     new UpdateCheckerModule(),
   ];

@@ -61,7 +61,7 @@ example.config.toml には、すべてデフォルトで有効になる次のセ
 [aichat.episodeMemory]   # enabled, maxMemoriesPerUser
 [aichat.moodEngine]      # enabled, reactionPersonalization, updateIntervalHours
 [aichat.tlDiary]         # enabled, intervalHours, retentionHours, maxEntries
-[aichat.misskeyTools]    # enabled, allowReaction
+[aichat.tools.misskey] # enabled, allowReaction
 [aichat.proactiveFollowup] # enabled, intervalHours, maxPerDay, cooldownDays, userThrottleHours
 ```
 

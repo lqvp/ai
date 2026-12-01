@@ -11,52 +11,135 @@ import {
 import { formatPressureSettings } from '../src/modules/info/format.js';
 
 const base = {
-  host: 'https://example.com/',
-  i: 'token',
+  server: {
+    host: 'https://example.com/',
+  },
+  bot: {
+    token: 'token',
+  },
 };
+
+function withServer(server: Record<string, unknown>) {
+  return {
+    ...base,
+    server: {
+      ...base.server,
+      ...server,
+    },
+  };
+}
 
 describe('resolveConfig', () => {
   it('normalizes host and derives urls', () => {
     const config = resolveConfig(base);
-    expect(config.host).toBe('https://example.com');
-    expect(config.apiUrl).toBe('https://example.com/api');
-    expect(config.wsUrl).toBe('wss://example.com');
+    expect(config.server.host).toBe('https://example.com');
+    expect(config.server.apiUrl).toBe('https://example.com/api');
+    expect(config.server.wsUrl).toBe('wss://example.com');
   });
 
   it('derives ws:// for http hosts', () => {
-    const config = resolveConfig({ ...base, host: 'http://localhost:3000' });
-    expect(config.wsUrl).toBe('ws://localhost:3000');
+    const config = resolveConfig(withServer({ host: 'http://localhost:3000' }));
+    expect(config.server.wsUrl).toBe('ws://localhost:3000');
   });
 
-  it('migrates legacy [http]/[websocket] user agents', () => {
+  it('keeps aichat.tools.maxRounds even without web tool integrations', () => {
     const config = resolveConfig({
       ...base,
-      http: { userAgent: 'legacy-http' },
-      websocket: { userAgent: 'legacy-ws' },
+      aichat: { tools: { maxRounds: 9 } },
     });
-    expect(config.userAgent).toEqual({
-      http: 'legacy-http',
-      websocket: 'legacy-ws',
+    expect(config.aichat.tools?.maxRounds).toBe(9);
+  });
+
+  it('keeps llm.budget even when the aichat section is omitted', () => {
+    const config = resolveConfig({
+      ...base,
+      llm: { budget: { maxCallsPerDay: 123 } },
     });
+    expect(config.llm.budget?.maxCallsPerDay).toBe(123);
   });
 
   it('rejects missing host/token', () => {
     expect(() => resolveConfig({})).toThrow(ConfigError);
-    expect(() => resolveConfig({ host: 'https://example.com' })).toThrow(
-      ConfigError
-    );
+    expect(() =>
+      resolveConfig({ server: { host: 'https://example.com' } })
+    ).toThrow(ConfigError);
   });
 
   it('rejects invalid host and probability', () => {
-    expect(() => resolveConfig({ ...base, host: 'example.com' })).toThrow(
+    expect(() => resolveConfig(withServer({ host: 'example.com' }))).toThrow(
       ConfigError
     );
     expect(() =>
       resolveConfig({
         ...base,
-        gemini: { autoNote: { probability: 1.5 } },
+        aichat: { autoNote: { probability: 1.5 } },
       })
     ).toThrow(ConfigError);
+  });
+
+  it('rejects autoNote intervals that overflow Node timers after jitter', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: { autoNote: { intervalMinutes: 35773 } },
+      })
+    ).not.toThrow();
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: { autoNote: { intervalMinutes: 35774 } },
+      })
+    ).toThrow(/aichat\.autoNote\.intervalMinutes/);
+  });
+
+  it('rejects non-table TOML values in object sections', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        features: new Date('2026-01-01') as never,
+      })
+    ).toThrow(/features はテーブル/);
+  });
+
+  it('rejects dangerous inherited-key names as unknown config keys', () => {
+    const protoKeyed = JSON.parse('{"__proto__":{"poll":false}}');
+    expect(() => resolveConfig({ ...base, features: protoKeyed })).toThrow(
+      /features\.__proto__/
+    );
+    const constructorKeyed = JSON.parse('{"constructor":{}}');
+    expect(() =>
+      resolveConfig({ ...base, features: constructorKeyed })
+    ).toThrow(/features\.constructor/);
+  });
+
+  it('validates user agents with Node-compatible header characters', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        bot: {
+          ...base.bot,
+          userAgent: { http: 'AiBot/3.7 (Montréal)' },
+        },
+      })
+    ).not.toThrow();
+    expect(() =>
+      resolveConfig({
+        ...base,
+        bot: {
+          ...base.bot,
+          userAgent: { http: '藍 Bot' },
+        },
+      })
+    ).toThrow(/bot\.userAgent\.http/);
+  });
+
+  it('rejects non-scalar defaultVisibility values', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        posting: { defaultVisibility: ['home'] as never },
+      })
+    ).toThrow(/posting\.defaultVisibility/);
   });
 
   it('rejects non-string update checker repositories', () => {
@@ -68,35 +151,42 @@ describe('resolveConfig', () => {
     ).toThrow(ConfigError);
   });
 
-  it('rejects out-of-range maxResults', () => {
+  it('rejects out-of-range maxResults with the setting path', () => {
     expect(() =>
       resolveConfig({
         ...base,
-        exa: { search: { maxResults: 99 } },
-        jenkins: { something: true },
+        integrations: { exa: { search: { maxResults: 99 } } },
       })
-    ).toThrow(ConfigError);
+    ).toThrow(/integrations\.exa\.search\.maxResults/);
   });
 
-  it('accepts in-range maxResults and ignores unknown sections', () => {
+  it('accepts in-range integration settings and rejects unknown sections', () => {
     const config = resolveConfig({
       ...base,
-      exa: { search: { maxResults: 3 } },
-      jenkins: { something: true },
+      integrations: {
+        exa: { search: { maxResults: 1 } },
+        jina: { read: { tokenBudget: 100 } },
+      },
     });
-    expect(config.exa?.search?.maxResults).toBe(3);
+    expect(config.integrations.exa?.search?.maxResults).toBe(1);
+    expect(config.integrations.jina?.read?.tokenBudget).toBe(100);
+    expect(() =>
+      resolveConfig({ ...base, jenkins: { something: true } } as never)
+    ).toThrow(/不明な設定キー/);
   });
 
   it('strips trailing slashes from wsUrl', () => {
-    const config = resolveConfig({ ...base, host: 'https://example.com///' });
-    expect(config.wsUrl).toBe('wss://example.com');
+    const config = resolveConfig(
+      withServer({ host: 'https://example.com///' })
+    );
+    expect(config.server.wsUrl).toBe('wss://example.com');
   });
 
   it('validates aichat, masterUserId and openai.jsonMode', () => {
     const config = resolveConfig({
       ...base,
-      masterUserId: 'uid-1',
-      aiProvider: { provider: 'openai', openai: { jsonMode: 'none' } },
+      bot: { ...base.bot, masterUserId: 'uid-1' },
+      llm: { openai: { jsonMode: 'none' } },
       aichat: {
         enabled: true,
         affinity: { ignoreThreshold: -40 },
@@ -117,7 +207,7 @@ describe('resolveConfig', () => {
         },
       },
     });
-    expect(config.masterUserId).toBe('uid-1');
+    expect(config.bot.masterUserId).toBe('uid-1');
     expect(config.aichat?.affinity?.ignoreThreshold).toBe(-40);
     expect(config.aichat?.wander?.timelines).toEqual(['home', 'hybrid']);
     expect(config.aichat?.wander?.minRunsPerHour).toBe(2);
@@ -152,7 +242,7 @@ describe('resolveConfig', () => {
     expect(() =>
       resolveConfig({
         ...base,
-        aiProvider: { openai: { jsonMode: 'invalid' as never } },
+        llm: { openai: { jsonMode: 'invalid' as never } },
       })
     ).toThrow(ConfigError);
 
@@ -180,22 +270,9 @@ describe('resolveConfig', () => {
     expect(() =>
       resolveConfig({
         ...base,
-        masterUserId: 123 as never,
+        bot: { ...base.bot, masterUserId: 123 as never },
       })
     ).toThrow(ConfigError);
-  });
-
-  it('tolerates legacy PR #511 aichat keys without throwing', () => {
-    const config = resolveConfig({
-      ...base,
-      aichat: {
-        episodeMemory: { enabled: true },
-        moodEngine: { enabled: true },
-        tlDiary: { enabled: true },
-        proactiveFollowup: { enabled: true },
-      } as never,
-    });
-    expect(config.host).toBe('https://example.com');
   });
 
   it('keeps kiatsu settings as written (defaults live in the module)', () => {
@@ -313,23 +390,6 @@ describe('resolveConfig', () => {
     expect(config.kiatsu?.hysteresisHpa).toBe(0);
     expect(config.kiatsu?.maxPostsPerDay).toBe(24);
   });
-
-  it('ignores legacy kiatsu keys left in a local config.toml', () => {
-    // 移行前の config.toml をそのまま使っても起動できること
-    const config = resolveConfig({
-      ...base,
-      kiatsu: {
-        enabled: true,
-        latitude: 36.3219,
-        longitude: 139.0033,
-        locationCode: '13102',
-        postIntervalMs: 43200000,
-        minPostLevel: 2,
-      } as never,
-    });
-    expect(config.host).toBe('https://example.com');
-    expect(config.kiatsu?.latitude).toBe(36.3219);
-  });
 });
 
 describe('loadConfig', () => {
@@ -347,14 +407,14 @@ describe('loadConfig', () => {
     const file = join(dir, 'config.toml');
     writeFileSync(
       file,
-      'host = "https://example.com"\ni = "token"\nnotingEnabled = true\n',
+      '[server]\nhost = "https://example.com"\n[bot]\ntoken = "token"\n[features]\nnoting = true\n',
       'utf8'
     );
 
     const config = loadConfig(file);
-    expect(config.host).toBe('https://example.com');
-    expect(config.apiUrl).toBe('https://example.com/api');
-    expect(config.notingEnabled).toBe(true);
+    expect(config.server.host).toBe('https://example.com');
+    expect(config.server.apiUrl).toBe('https://example.com/api');
+    expect(config.features.noting).toBe(true);
   });
 
   it('throws ConfigError when the file is missing', () => {
@@ -407,21 +467,6 @@ describe('kiatsu の座標指定', () => {
         kiatsu: { latitude: 36.3219, longitude: 139.0033 },
       } as Parameters<typeof resolveConfig>[0])
     ).not.toThrow();
-  });
-});
-
-describe('廃止キーの後方互換', () => {
-  it('旧 postIntervalMs が文字列や 0 でも起動を止めない', () => {
-    // 旧設定では postIntervalMs = "43200000" や 0 のように書かれていた。
-    // 廃止キーは無視するのが約束なので、型や値を理由に起動を失敗させない。
-    for (const postIntervalMs of ['43200000', '', 0, -1, false]) {
-      const config = resolveConfig({
-        ...base,
-        kiatsu: { postIntervalMs, locationCode: '13102' },
-      } as unknown as Parameters<typeof resolveConfig>[0]);
-
-      expect(config.kiatsu?.latitude).toBeUndefined();
-    }
   });
 });
 

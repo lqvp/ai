@@ -52,15 +52,15 @@ describe('buildOpenaiTools', () => {
     expect(runtime.hasAnyTool).toBe(false);
   });
 
-  it('honors maxRounds from tool config and clamps invalid values', () => {
+  it('honors maxRounds from shared aichat tool options and clamps invalid values', () => {
     expect(
-      buildOpenaiTools(exa(), jina({ tool: { maxRounds: 5 } })).maxRounds
+      buildOpenaiTools(exa(), jina(), undefined, { maxRounds: 5 }).maxRounds
     ).toBe(5);
     expect(
-      buildOpenaiTools(exa({ tool: { maxRounds: 0 } }), jina()).maxRounds
+      buildOpenaiTools(exa(), jina(), undefined, { maxRounds: 0 }).maxRounds
     ).toBe(1);
     expect(
-      buildOpenaiTools(exa({ tool: { maxRounds: Number.NaN } }), jina())
+      buildOpenaiTools(exa(), jina(), undefined, { maxRounds: Number.NaN })
         .maxRounds
     ).toBe(6);
   });

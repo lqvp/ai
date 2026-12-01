@@ -3,190 +3,191 @@
  * I/O は行わない（純粋な変換のみ）。
  */
 
-export type Config = {
-  configVersion?: number;
-  host: string;
-  serverName?: string;
-  i: string;
-  aiName?: string[];
-  master?: string;
-  masterUserId?: string;
-  wsUrl: string;
-  apiUrl: string;
-  userAgent?: {
-    http?: string;
-    websocket?: string;
+export type OpenaiProviderConfig = {
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
+  jsonMode?: 'none' | 'json_object';
+};
+
+export type AutoNoteConfig = {
+  enabled?: boolean;
+  prompt?: string;
+  probability?: number;
+  intervalMinutes?: number;
+  disableNightPosting?: boolean;
+  nightHours?: {
+    start?: number;
+    end?: number;
   };
-  keywordEnabled: boolean;
-  reversiEnabled: boolean;
-  notingEnabled: boolean;
-  chartEnabled: boolean;
-  timeSignalEnabled: boolean;
-  serverMonitoring: boolean;
-  checkEmojisEnabled?: boolean;
-  checkEmojisAtOnce?: boolean;
-  aiProvider?: {
-    provider?: 'gemini' | 'openai';
-    openai?: {
-      apiKey?: string;
-      baseUrl?: string;
-      model?: string;
-      temperature?: number;
-      maxTokens?: number;
-      timeoutMs?: number;
-      jsonMode?: 'none' | 'json_object';
-    };
+};
+
+export type RandomTalkConfig = {
+  /** レガシーrandomTalk相当の自発反応を有効にするか（実処理はwander） */
+  enabled?: boolean;
+};
+
+export type AichatChatConfig = {
+  enabled?: boolean;
+  prompt?: string;
+  webSearch?: boolean;
+};
+
+export type LlmBudgetConfig = {
+  enabled?: boolean;
+  maxCallsPerDay?: number;
+  maxConsecutiveErrors?: number;
+  errorBackoffMinutes?: number;
+};
+
+export type MisskeyToolsConfig = {
+  enabled?: boolean;
+  allowReaction?: boolean;
+};
+
+export type AichatConfig = {
+  /** aichat モジュールの明示的な有効化/無効化 */
+  enabled?: boolean;
+  /** aichat 起動にフォロー関係（Botが相手をフォロー中）を必須にするか */
+  followingOnly?: boolean;
+  /** aichat キーワード無しで通常メンションにも応答するか */
+  respondToAllMentions?: boolean;
+  /** 非マスターユーザーにWeb検索/URL参照ツールを許可するか */
+  allowNonMasterWebTools?: boolean;
+  /** 交流ルール PLAYBOOK.md のパス（省略時は bot.memoryDir/PLAYBOOK.md） */
+  playbookPath?: string;
+  tools?: {
+    /** tool calling 全体の最大ラウンド数 */
+    maxRounds?: number;
+    misskey?: MisskeyToolsConfig;
   };
-  gemini?: {
+  autoNote?: AutoNoteConfig;
+  randomTalk?: RandomTalkConfig;
+  chat?: AichatChatConfig;
+  engagement?: {
+    blockedUsers?: string[];
+    noResponseBackoffMinutes?: number;
+  };
+  audit?: {
     enabled?: boolean;
-    apiKey?: string;
-    model?: string;
-    thinkingBudget?: number;
-    autoNote?: {
-      enabled?: boolean;
-      prompt?: string;
-      probability?: number;
-      intervalMinutes?: number;
-      disableNightPosting?: boolean;
-      nightHours?: {
-        start?: number;
-        end?: number;
-      };
-    };
-    randomTalk?: {
-      enabled?: boolean;
-      probability?: number;
-      intervalMinutes?: number;
-      followingOnly?: boolean;
-      contextRange?: number;
-      contextUsageCount?: number;
-      enableContext?: boolean;
-      /** LLMによるランダムトーク対象ノートの選択（OpenAI互換プロバイダーのみ） */
-      llmSelection?: boolean;
-    };
-    chat?: {
-      enabled?: boolean;
-      prompt?: string;
-      groundingWithGoogleSearch?: boolean;
-    };
   };
-  aichat?: {
-    /** aichat モジュールの明示的な有効化/無効化（省略時はプロバイダー設定に従う） */
+  affinity?: {
     enabled?: boolean;
-    /** aichat 起動にフォロー関係（Botが相手をフォロー中）を必須にするか */
+    ignoreThreshold?: number;
+    decayIdleDays?: number;
+    decayIntervalDays?: number;
+  };
+  emojis?: {
+    cacheTtlHours?: number;
+    nsfwCategories?: string[];
+  };
+  wander?: {
+    enabled?: boolean;
+    timelines?: ('home' | 'local' | 'hybrid' | 'global')[];
     followingOnly?: boolean;
-    /** aichat キーワード無しで通常メンションにも応答するか */
-    respondToAllMentions?: boolean;
-    /** 非マスターユーザーにWeb検索/URL参照ツールを許可するか（デフォルト false） */
-    allowNonMasterWebTools?: boolean;
-    /** 交流ルール PLAYBOOK.md のパス（省略時は memoryDir/PLAYBOOK.md） */
-    playbookPath?: string;
-    /** ユーザー単位の応答制御 */
-    engagement?: {
-      blockedUsers?: string[];
-      noResponseBackoffMinutes?: number;
+    activeHours?: {
+      start?: number;
+      end?: number;
     };
-    /** LLM呼び出し全体の日次予算と連続エラー時バックオフ */
-    llmBudget?: {
-      enabled?: boolean;
-      maxCallsPerDay?: number;
-      maxConsecutiveErrors?: number;
-      errorBackoffMinutes?: number;
-    };
-    /** Misskey操作ツール（ノート検索・ユーザー検索等は全ユーザー、リアクションはマスター専用） */
-    misskeyTools?: {
-      enabled?: boolean;
-      allowReaction?: boolean;
-    };
-    /** Step2監査（各メッセージごとの構造化LLM呼び出しでリアクション選定＋好感度メモ更新。無効化でLLMコスト約半減、ただし自動リアクションと好感度メモ更新は停止） */
-    step2Audit?: {
-      enabled?: boolean;
-    };
-    /** 好感度・1行メモ管理（aichat-affinity.json） */
-    affinity?: {
-      enabled?: boolean;
-      ignoreThreshold?: number;
-      decayIdleDays?: number;
-      decayIntervalDays?: number;
-    };
-    /** インスタンスカスタム絵文字カタログ */
-    emojis?: {
-      cacheTtlHours?: number;
-      nsfwCategories?: string[];
-    };
-    /** ランダム時刻TL巡回・独り言（mugi-misskey ADR 0002 相当） */
-    wander?: {
-      enabled?: boolean;
-      timelines?: ('home' | 'local' | 'hybrid' | 'global')[];
-      followingOnly?: boolean;
-      activeHours?: {
-        start?: number;
-        end?: number;
-      };
-      minGapMinutes?: number;
-      minRunsPerHour?: number;
-      maxRunsPerHour?: number;
-      postCooldownMinutes?: number;
-      maxReactionsPerRun?: number;
-      replyProbability?: number;
-      postProbability?: number;
-      replyMaxAgeMinutes?: number;
-      reactionMaxAgeMinutes?: number;
-      userReplyCooldownMinutes?: number;
-      userReactionCooldownMinutes?: number;
-      appendHashtag?: boolean;
-    };
-    /** リアクション受信時の好感度微増・追いリプ */
-    reactionFollowUp?: {
-      enabled?: boolean;
-      minAffinity?: number;
-      probability?: number;
-      delaySeconds?: number;
-      userCooldownMinutes?: number;
-      noteMaxAgeMinutes?: number;
-    };
+    minGapMinutes?: number;
+    minRunsPerHour?: number;
+    maxRunsPerHour?: number;
+    postCooldownMinutes?: number;
+    maxReactionsPerRun?: number;
+    replyProbability?: number;
+    postProbability?: number;
+    replyMaxAgeMinutes?: number;
+    reactionMaxAgeMinutes?: number;
+    userReplyCooldownMinutes?: number;
+    userReactionCooldownMinutes?: number;
+    appendHashtag?: boolean;
   };
-  jina?: {
+  reactionFollowUp?: {
     enabled?: boolean;
-    apiKey?: string;
-    search?: {
-      enabled?: boolean;
-      maxResults?: number;
-    };
-    read?: {
-      enabled?: boolean;
-      tokenBudget?: number;
-    };
-    tool?: {
-      maxRounds?: number;
-    };
+    minAffinity?: number;
+    probability?: number;
+    delaySeconds?: number;
+    userCooldownMinutes?: number;
+    noteMaxAgeMinutes?: number;
   };
-  exa?: {
+};
+
+export type JinaConfig = {
+  enabled?: boolean;
+  apiKey?: string;
+  read?: {
     enabled?: boolean;
-    apiKey?: string;
-    search?: {
-      enabled?: boolean;
-      maxResults?: number;
-    };
-    tool?: {
-      maxRounds?: number;
+    tokenBudget?: number;
+  };
+};
+
+export type ExaConfig = {
+  enabled?: boolean;
+  apiKey?: string;
+  search?: {
+    enabled?: boolean;
+    maxResults?: number;
+  };
+};
+
+export type Config = {
+  server: {
+    host: string;
+    name?: string;
+    wsUrl: string;
+    apiUrl: string;
+  };
+  bot: {
+    token: string;
+    names?: string[];
+    master?: string;
+    masterUserId?: string;
+    memoryDir?: string;
+    userAgent?: {
+      http?: string;
+      websocket?: string;
     };
   };
-  mecab?: string;
-  mecabDic?: string;
-  memoryDir?: string;
-  followAllowedHosts?: string[];
-  followExcludeInstances?: string[];
-  mazeEnable?: boolean;
-  pollEnable?: boolean;
-  postNotPublic?: boolean;
-  defaultVisibility?: string;
+  features: {
+    keyword?: boolean;
+    reversi?: boolean;
+    noting?: boolean;
+    chart?: boolean;
+    timeSignal?: boolean;
+    serverMonitoring?: boolean;
+    checkEmojis?: boolean;
+    checkEmojisAtOnce?: boolean;
+    maze?: boolean;
+    poll?: boolean;
+  };
+  posting: {
+    forceNonPublic?: boolean;
+    defaultVisibility?: string;
+  };
+  follow: {
+    allowedHosts?: string[];
+    excludeInstances?: string[];
+  };
+  mecab: {
+    path?: string;
+    dictionaryPath?: string;
+  };
+  llm: {
+    openai?: OpenaiProviderConfig;
+    budget?: LlmBudgetConfig;
+  };
+  aichat: AichatConfig;
+  integrations: {
+    jina?: JinaConfig;
+    exa?: ExaConfig;
+  };
   earthquakeWarning?: {
     enabled?: boolean;
     minIntensityThreshold?: number;
     minMagnitudeForWeak?: number;
-    /** @deprecated 旧APIのtypoに合わせた設定名。minMagnitudeForWeak を優先する。 */
-    minMagunitudeForWeak?: number;
     earthquakeInfoEnabled?: boolean;
     websocketReconnectMaxAttempts?: number;
     websocketReconnectDelay?: number;
@@ -221,19 +222,9 @@ export type Config = {
     maxErrorRetries?: number;
     errorCooldownMs?: number;
   };
-  weatherAutoNotePref?: string;
-  weatherAutoNoteHour?: number;
-  imagen?: {
-    enabled?: boolean;
-    apiKey?: string;
-    model?: string;
-  };
-  veo?: {
-    enabled?: boolean;
-    apiKey?: string;
-    model?: string;
-    pollIntervalMs?: number;
-    maxWaitMs?: number;
+  weather?: {
+    place?: string;
+    postHour?: number;
   };
   updateChecker?: {
     enabled?: boolean;
@@ -247,10 +238,25 @@ export type Config = {
   };
 };
 
-export type RawConfig = Partial<Config> & {
-  /** 旧形式（[http] / [websocket] セクション）との互換用 */
-  http?: { userAgent?: string };
-  websocket?: { userAgent?: string };
+/** config.toml の入力。ネストは起動時に検査するため部分的に unknown を許容する。 */
+export type RawConfig = {
+  server?: Partial<Config['server']>;
+  bot?: Partial<Config['bot']>;
+  features?: Partial<Config['features']>;
+  posting?: Partial<Config['posting']>;
+  follow?: Partial<Config['follow']>;
+  mecab?: Partial<Config['mecab']>;
+  llm?: {
+    openai?: OpenaiProviderConfig;
+    budget?: LlmBudgetConfig;
+  };
+  aichat?: AichatConfig;
+  integrations?: Partial<Config['integrations']>;
+  earthquakeWarning?: Config['earthquakeWarning'];
+  kiatsu?: Config['kiatsu'];
+  weather?: Partial<NonNullable<Config['weather']>>;
+  updateChecker?: Partial<NonNullable<Config['updateChecker']>>;
+  info?: Partial<NonNullable<Config['info']>>;
   [key: string]: unknown;
 };
 
@@ -264,643 +270,955 @@ export class ConfigError extends Error {
   }
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}
+type LeafType =
+  | 'string'
+  | 'boolean'
+  | 'number'
+  | 'integer'
+  | 'stringArray'
+  | 'visibility'
+  | 'jsonMode'
+  | 'timelines';
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function positive(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? value
-    : fallback;
-}
+type SchemaNode = {
+  [key: string]: LeafType | SchemaNode;
+};
 
 /**
- * 正規化で書き換えるセクションのためのディープコピー。
- * TOML 由来の値はプレーンなオブジェクト・配列・プリミティブなので再帰コピーで十分。
+ * config の正本。ここにないキーは typo や旧設定の残置として起動時に拒否する。
+ * fork 専用 schema なので、バージョン番号や旧形式のエイリアスは持たない。
  */
-function copyForNormalization(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(copyForNormalization);
+const CONFIG_SCHEMA: SchemaNode = {
+  server: {
+    host: 'string',
+    name: 'string',
+  },
+  bot: {
+    token: 'string',
+    names: 'stringArray',
+    master: 'string',
+    masterUserId: 'string',
+    memoryDir: 'string',
+    userAgent: {
+      http: 'string',
+      websocket: 'string',
+    },
+  },
+  features: {
+    keyword: 'boolean',
+    reversi: 'boolean',
+    noting: 'boolean',
+    chart: 'boolean',
+    timeSignal: 'boolean',
+    serverMonitoring: 'boolean',
+    checkEmojis: 'boolean',
+    checkEmojisAtOnce: 'boolean',
+    maze: 'boolean',
+    poll: 'boolean',
+  },
+  posting: {
+    forceNonPublic: 'boolean',
+    defaultVisibility: 'visibility',
+  },
+  follow: {
+    allowedHosts: 'stringArray',
+    excludeInstances: 'stringArray',
+  },
+  mecab: {
+    path: 'string',
+    dictionaryPath: 'string',
+  },
+  weather: {
+    place: 'string',
+    postHour: 'integer',
+  },
+  llm: {
+    openai: {
+      apiKey: 'string',
+      baseUrl: 'string',
+      model: 'string',
+      temperature: 'number',
+      maxTokens: 'integer',
+      timeoutMs: 'integer',
+      jsonMode: 'jsonMode',
+    },
+    budget: {
+      enabled: 'boolean',
+      maxCallsPerDay: 'integer',
+      maxConsecutiveErrors: 'integer',
+      errorBackoffMinutes: 'number',
+    },
+  },
+  aichat: {
+    enabled: 'boolean',
+    followingOnly: 'boolean',
+    respondToAllMentions: 'boolean',
+    allowNonMasterWebTools: 'boolean',
+    playbookPath: 'string',
+    tools: {
+      maxRounds: 'integer',
+      misskey: {
+        enabled: 'boolean',
+        allowReaction: 'boolean',
+      },
+    },
+    autoNote: {
+      enabled: 'boolean',
+      prompt: 'string',
+      probability: 'number',
+      intervalMinutes: 'number',
+      disableNightPosting: 'boolean',
+      nightHours: {
+        start: 'integer',
+        end: 'integer',
+      },
+    },
+    randomTalk: {
+      enabled: 'boolean',
+    },
+    chat: {
+      enabled: 'boolean',
+      prompt: 'string',
+      webSearch: 'boolean',
+    },
+    engagement: {
+      blockedUsers: 'stringArray',
+      noResponseBackoffMinutes: 'number',
+    },
+    audit: {
+      enabled: 'boolean',
+    },
+    affinity: {
+      enabled: 'boolean',
+      ignoreThreshold: 'number',
+      decayIdleDays: 'number',
+      decayIntervalDays: 'number',
+    },
+    emojis: {
+      cacheTtlHours: 'number',
+      nsfwCategories: 'stringArray',
+    },
+    wander: {
+      enabled: 'boolean',
+      timelines: 'timelines',
+      followingOnly: 'boolean',
+      activeHours: {
+        start: 'integer',
+        end: 'integer',
+      },
+      minGapMinutes: 'number',
+      minRunsPerHour: 'integer',
+      maxRunsPerHour: 'integer',
+      postCooldownMinutes: 'number',
+      maxReactionsPerRun: 'integer',
+      replyProbability: 'number',
+      postProbability: 'number',
+      replyMaxAgeMinutes: 'number',
+      reactionMaxAgeMinutes: 'number',
+      userReplyCooldownMinutes: 'number',
+      userReactionCooldownMinutes: 'number',
+      appendHashtag: 'boolean',
+    },
+    reactionFollowUp: {
+      enabled: 'boolean',
+      minAffinity: 'number',
+      probability: 'number',
+      delaySeconds: 'number',
+      userCooldownMinutes: 'number',
+      noteMaxAgeMinutes: 'number',
+    },
+  },
+  integrations: {
+    jina: {
+      enabled: 'boolean',
+      apiKey: 'string',
+      read: {
+        enabled: 'boolean',
+        tokenBudget: 'integer',
+      },
+    },
+    exa: {
+      enabled: 'boolean',
+      apiKey: 'string',
+      search: {
+        enabled: 'boolean',
+        maxResults: 'integer',
+      },
+    },
+  },
+  earthquakeWarning: {
+    enabled: 'boolean',
+    minIntensityThreshold: 'number',
+    minMagnitudeForWeak: 'number',
+    earthquakeInfoEnabled: 'boolean',
+    websocketReconnectMaxAttempts: 'integer',
+    websocketReconnectDelay: 'number',
+    maxReconnectDelay: 'number',
+    heartbeatTimeoutMs: 'number',
+    heartbeatIntervalMs: 'number',
+    p2pWebSocketUrl: 'string',
+    wolfxWebSocketUrl: 'string',
+    wolfxTsunamiEnabled: 'boolean',
+    wolfxTsunamiWebSocketUrl: 'string',
+    wolfxSpecialEqEnabled: 'boolean',
+    wolfxSpecialEqWebSocketUrl: 'string',
+    wolfxSpecialEqSnapshotUrl: 'string',
+    jmaXmlEnabled: 'boolean',
+    jmaXmlFeedUrl: 'string',
+    jmaXmlPollIntervalMs: 'number',
+    wolfxEarthquakeInfoWebSocketUrl: 'string',
+    wolfxEarthquakeInfoSnapshotUrl: 'string',
+  },
+  kiatsu: {
+    enabled: 'boolean',
+    latitude: 'number',
+    longitude: 'number',
+    locationName: 'string',
+    requestTimeoutMs: 'number',
+    updateIntervalMs: 'number',
+    alertThresholdHpa: 'number',
+    hysteresisHpa: 'number',
+    maxPostsPerDay: 'integer',
+    maxErrorRetries: 'integer',
+    errorCooldownMs: 'number',
+  },
+  updateChecker: {
+    enabled: 'boolean',
+    repository: 'string',
+    intervalMinutes: 'number',
+  },
+  info: {
+    eventLoopMonitoringInterval: 'number',
+    enableGCMonitoring: 'boolean',
+    precision: 'integer',
+  },
+};
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
   }
-  if (value instanceof Date) {
-    return new Date(value.getTime());
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function deepCopy<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => deepCopy(item)) as T;
   }
   if (isObject(value)) {
-    const out: Record<string, unknown> = {};
+    const out: Record<string, unknown> = Object.create(null);
     for (const key of Object.keys(value)) {
-      out[key] = copyForNormalization(value[key]);
+      out[key] = deepCopy(value[key]);
     }
-    return out;
+    return out as T;
   }
   return value;
 }
 
+function leafTypeName(type: LeafType): string {
+  switch (type) {
+    case 'string':
+      return '文字列';
+    case 'boolean':
+      return 'true または false';
+    case 'number':
+      return '数値';
+    case 'integer':
+      return '整数';
+    case 'stringArray':
+      return '文字列配列';
+    case 'visibility':
+      return 'public / home / followers / specified';
+    case 'jsonMode':
+      return '"none" または "json_object"';
+    case 'timelines':
+      return 'home / local / hybrid / global の配列';
+  }
+}
+
+function validateLeaf(
+  value: unknown,
+  type: LeafType,
+  path: string,
+  issues: string[]
+): void {
+  const invalid = (() => {
+    switch (type) {
+      case 'string':
+        return typeof value !== 'string';
+      case 'boolean':
+        return typeof value !== 'boolean';
+      case 'number':
+        return typeof value !== 'number' || !Number.isFinite(value);
+      case 'integer':
+        return typeof value !== 'number' || !Number.isInteger(value);
+      case 'stringArray':
+        return (
+          !Array.isArray(value) ||
+          value.some(
+            (entry) => typeof entry !== 'string' || entry.trim() === ''
+          )
+        );
+      case 'visibility':
+        return (
+          typeof value !== 'string' ||
+          !['public', 'home', 'followers', 'specified'].includes(value)
+        );
+      case 'jsonMode':
+        return value !== 'none' && value !== 'json_object';
+      case 'timelines': {
+        const allowed = new Set(['home', 'local', 'hybrid', 'global']);
+        return (
+          !Array.isArray(value) ||
+          value.some(
+            (entry) => typeof entry !== 'string' || !allowed.has(entry)
+          )
+        );
+      }
+    }
+  })();
+
+  if (invalid) {
+    issues.push(`${path} は${leafTypeName(type)}で指定してください`);
+  }
+}
+
+function validateSchemaNode(
+  value: unknown,
+  schema: SchemaNode | LeafType,
+  path: string,
+  issues: string[]
+): void {
+  if (typeof schema === 'string') {
+    validateLeaf(value, schema, path, issues);
+    return;
+  }
+  if (!isObject(value)) {
+    issues.push(`${path} はテーブル（[${path}]）として指定してください`);
+    return;
+  }
+
+  for (const [key, childValue] of Object.entries(value)) {
+    if (childValue === undefined) continue;
+    const childSchema = schema[key];
+    const childPath = path ? `${path}.${key}` : key;
+    if (!Object.prototype.hasOwnProperty.call(schema, key)) {
+      issues.push(`${childPath} は不明な設定キーです`);
+      continue;
+    }
+    validateSchemaNode(childValue, childSchema, childPath, issues);
+  }
+}
+
+function validateRange(
+  obj: Record<string, unknown>,
+  key: string,
+  path: string,
+  min: number,
+  max: number,
+  issues: string[],
+  integer = false
+): void {
+  const value = obj[key];
+  if (
+    value === undefined ||
+    typeof value !== 'number' ||
+    !Number.isFinite(value)
+  ) {
+    return;
+  }
+  if (value < min || value > max || (integer && !Number.isInteger(value))) {
+    issues.push(
+      `${path}.${key} は ${min}〜${max} の${integer ? '整数' : '数値'}で指定してください`
+    );
+  }
+}
+
+function validatePositive(
+  obj: Record<string, unknown>,
+  key: string,
+  path: string,
+  issues: string[],
+  allowZero = false
+): void {
+  const value = obj[key];
+  if (
+    value === undefined ||
+    typeof value !== 'number' ||
+    !Number.isFinite(value)
+  ) {
+    return;
+  }
+  if (allowZero ? value < 0 : value <= 0) {
+    issues.push(
+      `${path}.${key} は ${allowZero ? '0 以上' : '正の数'}で指定してください`
+    );
+  }
+}
+
+function validateProbability(
+  obj: Record<string, unknown>,
+  key: string,
+  path: string,
+  issues: string[]
+): void {
+  validateRange(obj, key, path, 0, 1, issues);
+}
+
+function validateHour(
+  obj: Record<string, unknown>,
+  key: string,
+  path: string,
+  issues: string[]
+): void {
+  validateRange(obj, key, path, 0, 23, issues, true);
+}
+
 function normalizeHost(rawHost: string, issues: string[]): string {
-  let host = rawHost.trim().replace(/\/+$/, '');
+  const host = rawHost.trim().replace(/\/+$/, '');
 
   if (!/^https?:\/\//i.test(host)) {
-    issues.push('host は http:// または https:// で始まる必要があります');
+    issues.push(
+      'server.host は http:// または https:// で始まる必要があります'
+    );
     return host;
   }
 
   try {
     const url = new URL(host);
     if (!url.hostname) {
-      issues.push('host にホスト名がありません');
+      issues.push('server.host にホスト名がありません');
     }
     return host;
   } catch {
-    issues.push(`host が URL として不正です: ${rawHost}`);
+    issues.push(`server.host が URL として不正です: ${rawHost}`);
     return host;
   }
 }
 
-function validateAndResolve(input: RawConfig): Config {
-  const issues: string[] = [];
-
-  // 正規化結果の書き込み先として入力のコピーを作る（呼び出し元のオブジェクトを壊さない）
-  const raw: RawConfig = { ...input };
-
-  if (typeof raw.host !== 'string' || raw.host.trim() === '') {
-    issues.push('host は必須です');
+function validateConnectionSections(
+  raw: Record<string, unknown>,
+  issues: string[]
+): void {
+  const server = raw.server;
+  const bot = raw.bot;
+  if (!isObject(server)) {
+    issues.push('server はテーブル（[server]）として必須です');
   }
-  if (typeof raw.i !== 'string' || raw.i.trim() === '') {
-    issues.push('i (アクセストークン) は必須です');
+  if (!isObject(bot)) {
+    issues.push('bot はテーブル（[bot]）として必須です');
   }
-  if (raw.masterUserId !== undefined) {
-    if (
-      typeof raw.masterUserId !== 'string' ||
-      raw.masterUserId.trim() === ''
-    ) {
-      issues.push('masterUserId は空でない文字列で指定してください');
+
+  if (isObject(server)) {
+    if (typeof server.host !== 'string' || server.host.trim() === '') {
+      issues.push('server.host は必須です');
     } else {
-      raw.masterUserId = raw.masterUserId.trim();
+      server.host = normalizeHost(server.host, issues);
     }
   }
-
-  const host = normalizeHost(
-    typeof raw.host === 'string' ? raw.host : '',
-    issues
-  );
-
-  // 旧形式の User-Agent 設定を新形式へ移行する
-  let userAgent = raw.userAgent;
-  if (!isObject(userAgent)) {
-    const legacyHttp = raw.http?.userAgent;
-    const legacyWs = raw.websocket?.userAgent;
-    if (legacyHttp || legacyWs) {
-      userAgent = { http: legacyHttp, websocket: legacyWs };
+  if (isObject(bot)) {
+    if (typeof bot.token !== 'string' || bot.token.trim() === '') {
+      issues.push('bot.token (アクセストークン) は必須です');
     }
-  }
-
-  const gemini = isObject(raw.gemini)
-    ? (copyForNormalization(raw.gemini) as Record<string, unknown>)
-    : undefined;
-  if (gemini) {
-    if (gemini.autoNote != null) {
-      const autoNote = copyForNormalization(gemini.autoNote) as Record<
-        string,
-        unknown
-      >;
-      gemini.autoNote = autoNote;
-      if (autoNote.probability !== undefined) {
-        const p = Number(autoNote.probability);
-        if (!Number.isFinite(p) || p < 0 || p > 1) {
-          issues.push('gemini.autoNote.probability は 0〜1 で指定してください');
-        }
-        autoNote.probability = clamp(Number.isFinite(p) ? p : 0, 0, 1);
-      }
-      if (autoNote.intervalMinutes !== undefined) {
-        autoNote.intervalMinutes = positive(autoNote.intervalMinutes, 1);
-      }
-      const nightHours = autoNote.nightHours;
-      if (isObject(nightHours)) {
-        for (const key of ['start', 'end'] as const) {
-          const value = nightHours[key];
-          if (value !== undefined) {
-            const hour = Number(value);
-            if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
-              issues.push(
-                `gemini.autoNote.nightHours.${key} は 0〜23 で指定してください`
-              );
-            }
-          }
-        }
-      }
-    }
-
-    if (gemini.randomTalk != null) {
-      const randomTalk = copyForNormalization(gemini.randomTalk) as Record<
-        string,
-        unknown
-      >;
-      gemini.randomTalk = randomTalk;
-      if (randomTalk.probability !== undefined) {
-        const p = Number(randomTalk.probability);
-        if (!Number.isFinite(p) || p < 0 || p > 1) {
-          issues.push(
-            'gemini.randomTalk.probability は 0〜1 で指定してください'
-          );
-        }
-        randomTalk.probability = clamp(Number.isFinite(p) ? p : 0, 0, 1);
-      }
-      if (randomTalk.intervalMinutes !== undefined) {
-        randomTalk.intervalMinutes = positive(randomTalk.intervalMinutes, 1);
-      }
-    }
-  }
-
-  // aiProvider.openai.jsonMode の検証
-  if (isObject(raw.aiProvider) && isObject(raw.aiProvider.openai)) {
-    const jsonMode = raw.aiProvider.openai.jsonMode;
     if (
-      jsonMode !== undefined &&
-      jsonMode !== 'none' &&
-      jsonMode !== 'json_object'
+      bot.masterUserId !== undefined &&
+      typeof bot.masterUserId === 'string' &&
+      bot.masterUserId.trim() === ''
     ) {
-      issues.push(
-        'aiProvider.openai.jsonMode は "none" または "json_object" を指定してください'
-      );
+      issues.push('bot.masterUserId は空でない文字列で指定してください');
     }
-  }
-
-  // aichat セクションの検証と正規化
-  const aichat = isObject(raw.aichat)
-    ? (copyForNormalization(raw.aichat) as Record<string, unknown>)
-    : undefined;
-  if (aichat) {
-    if (
-      aichat.playbookPath !== undefined &&
-      (typeof aichat.playbookPath !== 'string' ||
-        aichat.playbookPath.includes('\0'))
-    ) {
-      issues.push('aichat.playbookPath が不正です');
+    if (typeof bot.masterUserId === 'string') {
+      bot.masterUserId = bot.masterUserId.trim();
     }
-
-    if (isObject(aichat.engagement)) {
-      const engagement = aichat.engagement;
-      if (
-        engagement.blockedUsers !== undefined &&
-        (!Array.isArray(engagement.blockedUsers) ||
-          engagement.blockedUsers.some(
-            (entry) => typeof entry !== 'string' || entry.trim() === ''
-          ))
-      ) {
-        issues.push(
-          'aichat.engagement.blockedUsers は文字列配列で指定してください'
-        );
-      }
-      if (engagement.noResponseBackoffMinutes !== undefined) {
-        const value = Number(engagement.noResponseBackoffMinutes);
-        if (!Number.isFinite(value) || value <= 0) {
-          issues.push(
-            'aichat.engagement.noResponseBackoffMinutes は正の数で指定してください'
-          );
-        }
-      }
-    }
-
-    if (isObject(aichat.llmBudget)) {
-      const budget = aichat.llmBudget;
-      if (budget.maxCallsPerDay !== undefined) {
-        const value = Number(budget.maxCallsPerDay);
-        if (!Number.isInteger(value) || value < 1 || value > 100000) {
-          issues.push(
-            'aichat.llmBudget.maxCallsPerDay は 1〜100000 の整数で指定してください'
-          );
-        }
-      }
-      if (budget.maxConsecutiveErrors !== undefined) {
-        const value = Number(budget.maxConsecutiveErrors);
-        if (!Number.isInteger(value) || value < 1 || value > 100) {
-          issues.push(
-            'aichat.llmBudget.maxConsecutiveErrors は 1〜100 の整数で指定してください'
-          );
-        }
-      }
-      if (budget.errorBackoffMinutes !== undefined) {
-        const value = Number(budget.errorBackoffMinutes);
-        if (!Number.isFinite(value) || value <= 0) {
-          issues.push(
-            'aichat.llmBudget.errorBackoffMinutes は正の数で指定してください'
-          );
-        }
-      }
-    }
-
-    if (isObject(aichat.affinity)) {
-      const affinity = aichat.affinity;
-      if (affinity.ignoreThreshold !== undefined) {
-        const val = Number(affinity.ignoreThreshold);
-        if (!Number.isFinite(val) || val < -100 || val > 0) {
-          issues.push(
-            'aichat.affinity.ignoreThreshold は -100〜0 で指定してください'
-          );
-        }
-        affinity.ignoreThreshold = clamp(
-          Number.isFinite(val) ? val : -30,
-          -100,
-          0
-        );
-      }
-      if (affinity.decayIdleDays !== undefined) {
-        affinity.decayIdleDays = positive(affinity.decayIdleDays, 7);
-      }
-      if (affinity.decayIntervalDays !== undefined) {
-        affinity.decayIntervalDays = positive(affinity.decayIntervalDays, 3);
-      }
-    }
-
-    if (isObject(aichat.emojis)) {
-      if (aichat.emojis.cacheTtlHours !== undefined) {
-        aichat.emojis.cacheTtlHours = positive(aichat.emojis.cacheTtlHours, 6);
-      }
-    }
-
-    if (isObject(aichat.wander)) {
-      const wander = aichat.wander;
-      if (wander.timelines !== undefined) {
-        const allowed = new Set(['home', 'local', 'hybrid', 'global']);
+    if (isObject(bot.userAgent)) {
+      for (const key of ['http', 'websocket'] as const) {
+        const value = bot.userAgent[key];
         if (
-          !Array.isArray(wander.timelines) ||
-          wander.timelines.some(
-            (tl) => typeof tl !== 'string' || !allowed.has(tl)
-          )
+          typeof value === 'string' &&
+          /[^\x09\x20-\x7e\x80-\xff]/.test(value)
         ) {
           issues.push(
-            'aichat.wander.timelines は home / local / hybrid / global の配列で指定してください'
+            `bot.userAgent.${key} はHTTPヘッダーで送信可能な文字のみで指定してください`
           );
-        }
-      }
-      if (isObject(wander.activeHours)) {
-        for (const key of ['start', 'end'] as const) {
-          const val = wander.activeHours[key];
-          if (val !== undefined) {
-            const hour = Number(val);
-            if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
-              issues.push(
-                `aichat.wander.activeHours.${key} は 0〜23 で指定してください`
-              );
-            }
-          }
-        }
-      }
-      for (const probKey of ['replyProbability', 'postProbability'] as const) {
-        if (wander[probKey] !== undefined) {
-          const p = Number(wander[probKey]);
-          if (!Number.isFinite(p) || p < 0 || p > 1) {
-            issues.push(`aichat.wander.${probKey} は 0〜1 で指定してください`);
-          }
-          wander[probKey] = clamp(Number.isFinite(p) ? p : 0, 0, 1);
-        }
-      }
-      for (const posKey of [
-        'minGapMinutes',
-        'postCooldownMinutes',
-        'replyMaxAgeMinutes',
-        'reactionMaxAgeMinutes',
-        'userReplyCooldownMinutes',
-        'userReactionCooldownMinutes',
-      ] as const) {
-        if (wander[posKey] !== undefined) {
-          const v = Number(wander[posKey]);
-          if (!Number.isFinite(v) || v <= 0) {
-            issues.push(`aichat.wander.${posKey} は正の数で指定してください`);
-          }
-        }
-      }
-      if (wander.maxReactionsPerRun !== undefined) {
-        const v = Number(wander.maxReactionsPerRun);
-        if (!Number.isInteger(v) || v < 0 || v > 10) {
-          issues.push(
-            'aichat.wander.maxReactionsPerRun は 0〜10 の整数で指定してください'
-          );
-        }
-      }
-      let minRunsValid = false;
-      let maxRunsValid = false;
-      for (const key of ['minRunsPerHour', 'maxRunsPerHour'] as const) {
-        const rawVal = wander[key];
-        if (rawVal !== undefined) {
-          const valid =
-            typeof rawVal === 'number' &&
-            Number.isInteger(rawVal) &&
-            rawVal >= 0 &&
-            rawVal <= 12;
-          if (!valid) {
-            issues.push(
-              `aichat.wander.${key} は 0〜12 の整数で指定してください`
-            );
-          } else if (key === 'minRunsPerHour') {
-            minRunsValid = true;
-          } else {
-            maxRunsValid = true;
-          }
-        }
-      }
-      if (
-        minRunsValid &&
-        maxRunsValid &&
-        Number(wander.minRunsPerHour) > Number(wander.maxRunsPerHour)
-      ) {
-        issues.push(
-          'aichat.wander.minRunsPerHour は maxRunsPerHour 以下で指定してください'
-        );
-      }
-    }
-
-    if (isObject(aichat.reactionFollowUp)) {
-      const followUp = aichat.reactionFollowUp;
-      if (followUp.minAffinity !== undefined) {
-        const val = Number(followUp.minAffinity);
-        if (!Number.isFinite(val) || val < -100 || val > 100) {
-          issues.push(
-            'aichat.reactionFollowUp.minAffinity は -100〜100 で指定してください'
-          );
-        }
-        followUp.minAffinity = clamp(
-          Number.isFinite(val) ? val : 30,
-          -100,
-          100
-        );
-      }
-      if (followUp.probability !== undefined) {
-        const p = Number(followUp.probability);
-        if (!Number.isFinite(p) || p < 0 || p > 1) {
-          issues.push(
-            'aichat.reactionFollowUp.probability は 0〜1 で指定してください'
-          );
-        }
-        followUp.probability = clamp(Number.isFinite(p) ? p : 0.25, 0, 1);
-      }
-      if (followUp.delaySeconds !== undefined) {
-        const d = Number(followUp.delaySeconds);
-        if (!Number.isFinite(d) || d < 0) {
-          issues.push(
-            'aichat.reactionFollowUp.delaySeconds は 0 以上で指定してください'
-          );
-        }
-      }
-      for (const posKey of [
-        'userCooldownMinutes',
-        'noteMaxAgeMinutes',
-      ] as const) {
-        if (followUp[posKey] !== undefined) {
-          const v = Number(followUp[posKey]);
-          if (!Number.isFinite(v) || v <= 0) {
-            issues.push(
-              `aichat.reactionFollowUp.${posKey} は正の数で指定してください`
-            );
-          }
-        }
-      }
-    }
-
-    raw.aichat = aichat;
-  }
-
-  // 正規化で入力を破壊的に書き換えないよう、対象セクションはコピーしてから扱う
-  for (const name of ['jina', 'exa'] as const) {
-    const section = copyForNormalization(raw[name]);
-    if (!isObject(section)) continue;
-    const search = section.search;
-    if (isObject(search) && search.maxResults !== undefined) {
-      const value = Number(search.maxResults);
-      if (!Number.isInteger(value) || value < 1 || value > 5) {
-        issues.push(`${name}.search.maxResults は 1〜5 で指定してください`);
-      }
-      search.maxResults = clamp(value, 1, 5);
-    }
-    const tool = section.tool;
-    if (isObject(tool) && tool.maxRounds !== undefined) {
-      tool.maxRounds = Math.max(1, Math.floor(Number(tool.maxRounds) || 1));
-    }
-    raw[name] = section;
-  }
-
-  for (const [name, section] of [
-    ['earthquakeWarning', raw.earthquakeWarning],
-  ] as const) {
-    if (!isObject(section)) continue;
-    for (const [key, value] of Object.entries(section)) {
-      if (value === undefined) continue;
-      if (key.endsWith('Ms') || key.endsWith('Delay')) {
-        if (!Number.isFinite(Number(value)) || Number(value) <= 0) {
-          issues.push(`${name}.${key} は正の数で指定してください`);
         }
       }
     }
   }
+}
 
-  // kiatsu は既定値をモジュール側（src/modules/kiatsu/index.ts）が持つため、
-  // ここでは範囲検査だけを行う（値の書き換えはしない）。
-  if (raw.kiatsu !== undefined && !isObject(raw.kiatsu)) {
-    issues.push('kiatsu はテーブル（[kiatsu]）として指定してください');
-  } else if (isObject(raw.kiatsu)) {
-    const kiatsu = raw.kiatsu;
-    // Node.js のタイマー上限（32-bit 符号付き整数）。これを超えると 1ms に丸められて
-    // 高頻度ループになるか、HTTP クライアントのタイムアウトが無効化される。
-    const maxTimerMs = 2_147_483_647;
-    // TOML で数値は数値型として書かれるため、文字列などは設定ミスとして弾く
-    const isNumber = (value: unknown): value is number =>
-      typeof value === 'number' && Number.isFinite(value);
+const NODE_TIMER_MAX_MS = 2_147_483_647;
+// autoNote のジッターはデフォルト6時間の1/20。設定値に依存せず固定なので、
+// 最大ジッターを含めて Node.js のタイマー上限に収まる分数だけを許可する。
+const AUTO_NOTE_MAX_JITTER_MS = (6 * 60 * 60 * 1000) / 20;
+const MAX_AUTO_NOTE_INTERVAL_MINUTES = Math.floor(
+  (NODE_TIMER_MAX_MS - AUTO_NOTE_MAX_JITTER_MS) / (60 * 1000)
+);
 
-    const isExplicitlyDisabled = kiatsu.enabled === false;
-
-    // open-meteo.ts は models=jma_msm（格子中心: 北緯 22.4〜47.6° [0.05°刻み・505点]、
-    // 東経 120〜150° [0.0625°刻み・481点]）に固定している。Open-Meteo（Swift Float32 実装）は
-    // 格子添字 `(Float32(coord) - Float32(origin)) / Float32(step)` が開区間 `(-1, count)` に
-    // 入るときだけ HTTP 200 を返し、等号境界（例: 119.9375° や Float32 丸めで 150.0625° に
-    // 落ちる 150.062499°）は HTTP 400 にする。同じ Float32 演算で正確に一致させる。
-    // なお enabled = false で明示的に無効化されている場合は WGS84 範囲と型だけを見る。
-    const f32 = Math.fround;
-    for (const [key, wgsMin, wgsMax, origin, step, count, labelRange] of [
-      ['latitude', -90, 90, 22.4, 0.05, 505, '北緯約 22.35〜47.65°'],
-      ['longitude', -180, 180, 120, 0.0625, 481, '東経約 119.9375〜150.0625°'],
-    ] as const) {
-      const value = kiatsu[key];
-      if (value === undefined) continue;
-      if (!isNumber(value) || value < wgsMin || value > wgsMax) {
-        issues.push(
-          `kiatsu.${key} は ${wgsMin}〜${wgsMax} の数値で指定してください`
-        );
-      } else if (!isExplicitlyDisabled) {
-        const gridIndex = f32(f32(f32(value) - f32(origin)) / f32(step));
-        if (!(gridIndex > -1 && gridIndex < count)) {
-          issues.push(
-            `kiatsu.${key} は JMA MSM の提供範囲（${labelRange}）で指定してください`
-          );
-        }
-      }
-    }
-
-    // 片側だけの座標指定は拒否する。片方だけだと既定値と組み合わされ、
-    // 利用者が意図していない地点の予報を投稿してしまう。
-    if ((kiatsu.latitude === undefined) !== (kiatsu.longitude === undefined)) {
-      issues.push(
-        'kiatsu.latitude と kiatsu.longitude は両方そろえて指定してください'
+function validateAichatFeatureSection(
+  aichat: Record<string, unknown>,
+  issues: string[]
+): void {
+  if (isObject(aichat.autoNote)) {
+    const autoNote = aichat.autoNote;
+    validateProbability(autoNote, 'probability', 'aichat.autoNote', issues);
+    validatePositive(autoNote, 'intervalMinutes', 'aichat.autoNote', issues);
+    validateRange(
+      autoNote,
+      'intervalMinutes',
+      'aichat.autoNote',
+      0,
+      MAX_AUTO_NOTE_INTERVAL_MINUTES,
+      issues
+    );
+    if (isObject(autoNote.nightHours)) {
+      validateHour(
+        autoNote.nightHours,
+        'start',
+        'aichat.autoNote.nightHours',
+        issues
+      );
+      validateHour(
+        autoNote.nightHours,
+        'end',
+        'aichat.autoNote.nightHours',
+        issues
       );
     }
+  }
 
+  if (
+    typeof aichat.playbookPath === 'string' &&
+    aichat.playbookPath.includes('\0')
+  ) {
+    issues.push('aichat.playbookPath が不正です');
+  }
+
+  if (isObject(aichat.tools)) {
+    validatePositive(aichat.tools, 'maxRounds', 'aichat.tools', issues);
+  }
+
+  if (isObject(aichat.engagement)) {
+    validatePositive(
+      aichat.engagement,
+      'noResponseBackoffMinutes',
+      'aichat.engagement',
+      issues
+    );
+  }
+
+  if (isObject(aichat.affinity)) {
+    validateRange(
+      aichat.affinity,
+      'ignoreThreshold',
+      'aichat.affinity',
+      -100,
+      0,
+      issues
+    );
+    validatePositive(
+      aichat.affinity,
+      'decayIdleDays',
+      'aichat.affinity',
+      issues
+    );
+    validatePositive(
+      aichat.affinity,
+      'decayIntervalDays',
+      'aichat.affinity',
+      issues
+    );
+  }
+
+  if (isObject(aichat.emojis)) {
+    validatePositive(aichat.emojis, 'cacheTtlHours', 'aichat.emojis', issues);
+  }
+
+  if (isObject(aichat.wander)) {
+    const wander = aichat.wander;
+    if (isObject(wander.activeHours)) {
+      validateHour(
+        wander.activeHours,
+        'start',
+        'aichat.wander.activeHours',
+        issues
+      );
+      validateHour(
+        wander.activeHours,
+        'end',
+        'aichat.wander.activeHours',
+        issues
+      );
+    }
+    validateProbability(wander, 'replyProbability', 'aichat.wander', issues);
+    validateProbability(wander, 'postProbability', 'aichat.wander', issues);
+    for (const key of [
+      'minGapMinutes',
+      'postCooldownMinutes',
+      'replyMaxAgeMinutes',
+      'reactionMaxAgeMinutes',
+      'userReplyCooldownMinutes',
+      'userReactionCooldownMinutes',
+    ]) {
+      validatePositive(wander, key, 'aichat.wander', issues);
+    }
+    validateRange(
+      wander,
+      'maxReactionsPerRun',
+      'aichat.wander',
+      0,
+      10,
+      issues,
+      true
+    );
+    validateRange(
+      wander,
+      'minRunsPerHour',
+      'aichat.wander',
+      0,
+      12,
+      issues,
+      true
+    );
+    validateRange(
+      wander,
+      'maxRunsPerHour',
+      'aichat.wander',
+      0,
+      12,
+      issues,
+      true
+    );
     if (
-      kiatsu.locationName !== undefined &&
-      typeof kiatsu.locationName !== 'string'
+      typeof wander.minRunsPerHour === 'number' &&
+      typeof wander.maxRunsPerHour === 'number' &&
+      Number.isInteger(wander.minRunsPerHour) &&
+      Number.isInteger(wander.maxRunsPerHour) &&
+      wander.minRunsPerHour > wander.maxRunsPerHour
     ) {
-      issues.push('kiatsu.locationName は文字列で指定してください');
+      issues.push(
+        'aichat.wander.minRunsPerHour は maxRunsPerHour 以下で指定してください'
+      );
     }
+  }
 
-    if (kiatsu.alertThresholdHpa !== undefined) {
-      const value = kiatsu.alertThresholdHpa;
-      // 気圧の低下を負値で表す。0 は「常時警報」になり判定が成立しないため弾く
-      // （pressure-trend.ts の evaluateAlert が 0 以上を実行時例外にしている）。
-      if (!isNumber(value) || value >= 0 || value < -10) {
+  if (isObject(aichat.reactionFollowUp)) {
+    const followUp = aichat.reactionFollowUp;
+    validateRange(
+      followUp,
+      'minAffinity',
+      'aichat.reactionFollowUp',
+      -100,
+      100,
+      issues
+    );
+    validateProbability(
+      followUp,
+      'probability',
+      'aichat.reactionFollowUp',
+      issues
+    );
+    validatePositive(
+      followUp,
+      'delaySeconds',
+      'aichat.reactionFollowUp',
+      issues,
+      true
+    );
+    validatePositive(
+      followUp,
+      'userCooldownMinutes',
+      'aichat.reactionFollowUp',
+      issues
+    );
+    validatePositive(
+      followUp,
+      'noteMaxAgeMinutes',
+      'aichat.reactionFollowUp',
+      issues
+    );
+  }
+}
+
+function validateLlm(raw: Record<string, unknown>, issues: string[]): void {
+  if (!isObject(raw.llm)) return;
+  if (isObject(raw.llm.budget)) {
+    validateRange(
+      raw.llm.budget,
+      'maxCallsPerDay',
+      'llm.budget',
+      1,
+      100000,
+      issues,
+      true
+    );
+    validateRange(
+      raw.llm.budget,
+      'maxConsecutiveErrors',
+      'llm.budget',
+      1,
+      100,
+      issues,
+      true
+    );
+    validatePositive(
+      raw.llm.budget,
+      'errorBackoffMinutes',
+      'llm.budget',
+      issues
+    );
+  }
+  if (isObject(raw.llm.openai)) {
+    validatePositive(raw.llm.openai, 'maxTokens', 'llm.openai', issues);
+    validatePositive(raw.llm.openai, 'timeoutMs', 'llm.openai', issues);
+  }
+}
+
+function validateIntegrations(
+  raw: Record<string, unknown>,
+  issues: string[]
+): void {
+  if (!isObject(raw.integrations)) return;
+  for (const name of ['jina', 'exa'] as const) {
+    const integration = raw.integrations[name];
+    if (!isObject(integration) || !isObject(integration.search)) continue;
+    validateRange(
+      integration.search,
+      'maxResults',
+      `integrations.${name}.search`,
+      1,
+      5,
+      issues,
+      true
+    );
+  }
+}
+
+function validateEarthquake(
+  raw: Record<string, unknown>,
+  issues: string[]
+): void {
+  if (!isObject(raw.earthquakeWarning)) return;
+  validatePositive(
+    raw.earthquakeWarning,
+    'websocketReconnectDelay',
+    'earthquakeWarning',
+    issues
+  );
+  validatePositive(
+    raw.earthquakeWarning,
+    'maxReconnectDelay',
+    'earthquakeWarning',
+    issues
+  );
+  validatePositive(
+    raw.earthquakeWarning,
+    'heartbeatTimeoutMs',
+    'earthquakeWarning',
+    issues
+  );
+  validatePositive(
+    raw.earthquakeWarning,
+    'heartbeatIntervalMs',
+    'earthquakeWarning',
+    issues
+  );
+  validatePositive(
+    raw.earthquakeWarning,
+    'jmaXmlPollIntervalMs',
+    'earthquakeWarning',
+    issues
+  );
+}
+
+function validateKiatsu(raw: Record<string, unknown>, issues: string[]): void {
+  if (!isObject(raw.kiatsu)) return;
+  const kiatsu = raw.kiatsu;
+  const isNumber = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value);
+  const isExplicitlyDisabled = kiatsu.enabled === false;
+  const f32 = Math.fround;
+
+  for (const [key, wgsMin, wgsMax, origin, step, count, labelRange] of [
+    ['latitude', -90, 90, 22.4, 0.05, 505, '北緯約 22.35〜47.65°'],
+    ['longitude', -180, 180, 120, 0.0625, 481, '東経約 119.9375〜150.0625°'],
+  ] as const) {
+    const value = kiatsu[key];
+    if (value === undefined || !isNumber(value)) continue;
+    if (value < wgsMin || value > wgsMax) {
+      issues.push(
+        `kiatsu.${key} は ${wgsMin}〜${wgsMax} の数値で指定してください`
+      );
+    } else if (!isExplicitlyDisabled) {
+      const gridIndex = f32(f32(f32(value) - f32(origin)) / f32(step));
+      if (!(gridIndex > -1 && gridIndex < count)) {
         issues.push(
-          'kiatsu.alertThresholdHpa は 0 より小さい負値（-10 以上）で指定してください（例: -2.0）'
+          `kiatsu.${key} は JMA MSM の提供範囲（${labelRange}）で指定してください`
         );
       }
     }
+  }
 
-    if (kiatsu.enabled !== undefined && typeof kiatsu.enabled !== 'boolean') {
-      // "false" のような文字列は enabled === false 比較をすり抜けて
-      // 有効扱いになるため、型の段階で弾く。
-      issues.push('kiatsu.enabled は true または false で指定してください');
+  if ((kiatsu.latitude === undefined) !== (kiatsu.longitude === undefined)) {
+    issues.push(
+      'kiatsu.latitude と kiatsu.longitude は両方そろえて指定してください'
+    );
+  }
+
+  if (
+    kiatsu.alertThresholdHpa !== undefined &&
+    isNumber(kiatsu.alertThresholdHpa)
+  ) {
+    if (kiatsu.alertThresholdHpa >= 0 || kiatsu.alertThresholdHpa < -10) {
+      issues.push(
+        'kiatsu.alertThresholdHpa は 0 より小さい負値（-10 以上）で指定してください（例: -2.0）'
+      );
     }
+  }
 
-    if (kiatsu.hysteresisHpa !== undefined) {
-      const value = kiatsu.hysteresisHpa;
-      if (!isNumber(value) || value < 0 || value > 5) {
-        issues.push('kiatsu.hysteresisHpa は 0〜5 で指定してください');
-      }
+  if (kiatsu.hysteresisHpa !== undefined && isNumber(kiatsu.hysteresisHpa)) {
+    if (kiatsu.hysteresisHpa < 0 || kiatsu.hysteresisHpa > 5) {
+      issues.push('kiatsu.hysteresisHpa は 0〜5 で指定してください');
     }
+  }
 
-    // 解除の境界（しきい値 + 幅）が 0 を超えると、気圧が横ばい〜上昇でも
-    // 警報が解除されず「下がってきています」と上昇量を投稿しうる。
-    // 片方だけ指定された場合も、既定値と組み合わせた実効値で検証する。
-    {
-      const threshold = isNumber(kiatsu.alertThresholdHpa)
-        ? kiatsu.alertThresholdHpa
-        : -2;
-      const hysteresis = isNumber(kiatsu.hysteresisHpa)
-        ? kiatsu.hysteresisHpa
-        : 0.5;
+  const threshold = isNumber(kiatsu.alertThresholdHpa)
+    ? kiatsu.alertThresholdHpa
+    : -2;
+  const hysteresis = isNumber(kiatsu.hysteresisHpa)
+    ? kiatsu.hysteresisHpa
+    : 0.5;
+  if (threshold + hysteresis > 0) {
+    issues.push(
+      'kiatsu.hysteresisHpa は警報しきい値の絶対値以下にしてください（例: しきい値 -2.0 なら 2.0 以下）'
+    );
+  }
 
-      if (threshold + hysteresis > 0) {
-        issues.push(
-          'kiatsu.hysteresisHpa は警報しきい値の絶対値以下にしてください（例: しきい値 -2.0 なら 2.0 以下）'
-        );
-      }
+  const maxTimerMs = 2_147_483_647;
+  const minUpdateIntervalMs = isExplicitlyDisabled ? 1 : 60_000;
+  for (const [key, minMs] of [
+    ['requestTimeoutMs', 1],
+    ['updateIntervalMs', minUpdateIntervalMs],
+    ['errorCooldownMs', 1],
+  ] as const) {
+    const value = kiatsu[key];
+    if (value === undefined || !isNumber(value)) continue;
+    if (value < minMs || value > maxTimerMs) {
+      issues.push(
+        `kiatsu.${key} は ${minMs}〜${maxTimerMs} の正の数値で指定してください（クォートで囲まない）`
+      );
     }
+  }
 
-    // *Ms は正の数値（32-bit タイマー上限以下）として扱う。
-    // 稼働時（enabled !== false）の updateIntervalMs は Open-Meteo 無料枠（10,000 calls/日）を
-    // 枯渇させないよう最小 60,000ms（1分＝最大 1,440 calls/日）を下限とする。
-    // 検証するのは現行スキーマのキーだけ。廃止キー（postIntervalMs など）は
-    // 無視するのが約束なので、型や値を理由に起動を止めてはいけない。
-    const minUpdateIntervalMs = isExplicitlyDisabled ? 1 : 60_000;
-    for (const [key, minMs] of [
-      ['requestTimeoutMs', 1],
-      ['updateIntervalMs', minUpdateIntervalMs],
-      ['errorCooldownMs', 1],
-    ] as const) {
-      const value = kiatsu[key];
-      if (value === undefined) continue;
-      if (!isNumber(value) || value < minMs || value > maxTimerMs) {
-        issues.push(
-          `kiatsu.${key} は ${minMs}〜${maxTimerMs} の正の数値で指定してください（クォートで囲まない）`
-        );
-      }
-    }
+  if (
+    kiatsu.maxPostsPerDay !== undefined &&
+    isNumber(kiatsu.maxPostsPerDay) &&
+    (!Number.isInteger(kiatsu.maxPostsPerDay) || kiatsu.maxPostsPerDay < 1)
+  ) {
+    issues.push('kiatsu.maxPostsPerDay は 1 以上の整数で指定してください');
+  }
 
-    if (kiatsu.maxPostsPerDay !== undefined) {
-      const value = kiatsu.maxPostsPerDay;
-      if (!isNumber(value) || !Number.isInteger(value) || value < 1) {
-        issues.push('kiatsu.maxPostsPerDay は 1 以上の整数で指定してください');
-      }
-    }
+  if (
+    kiatsu.maxErrorRetries !== undefined &&
+    isNumber(kiatsu.maxErrorRetries) &&
+    (!Number.isInteger(kiatsu.maxErrorRetries) ||
+      kiatsu.maxErrorRetries < 0 ||
+      kiatsu.maxErrorRetries > 100)
+  ) {
+    issues.push('kiatsu.maxErrorRetries は 0〜100 の整数で指定してください');
+  }
+}
 
-    if (kiatsu.maxErrorRetries !== undefined) {
-      const value = kiatsu.maxErrorRetries;
-      if (
-        !isNumber(value) ||
-        !Number.isInteger(value) ||
-        value < 0 ||
-        value > 100
-      ) {
-        issues.push(
-          'kiatsu.maxErrorRetries は 0〜100 の整数で指定してください'
-        );
-      }
-    }
+function validateMisc(raw: Record<string, unknown>, issues: string[]): void {
+  if (isObject(raw.weather)) {
+    validateHour(raw.weather, 'postHour', 'weather', issues);
   }
 
   if (isObject(raw.updateChecker)) {
-    const updateChecker = copyForNormalization(
-      raw.updateChecker
-    ) as NonNullable<RawConfig['updateChecker']>;
-    if (updateChecker.intervalMinutes !== undefined) {
-      updateChecker.intervalMinutes = positive(
-        updateChecker.intervalMinutes,
-        60
-      );
-    }
+    validatePositive(
+      raw.updateChecker,
+      'intervalMinutes',
+      'updateChecker',
+      issues
+    );
     if (
-      updateChecker.repository !== undefined &&
-      (typeof updateChecker.repository !== 'string' ||
-        !/^[\w.-]+\/[\w.-]+$/.test(updateChecker.repository))
+      typeof raw.updateChecker.repository === 'string' &&
+      !/^[\w.-]+\/[\w.-]+$/.test(raw.updateChecker.repository)
     ) {
       issues.push(
         'updateChecker.repository は owner/repo 形式の文字列で指定してください'
       );
     }
-    raw.updateChecker = updateChecker;
   }
 
-  if (
-    isObject(raw.info) &&
-    raw.info.eventLoopMonitoringInterval !== undefined
-  ) {
-    const info = copyForNormalization(raw.info) as NonNullable<
-      RawConfig['info']
-    >;
-    info.eventLoopMonitoringInterval = positive(
-      info.eventLoopMonitoringInterval,
-      1000
-    );
-    raw.info = info;
+  if (isObject(raw.info)) {
+    validatePositive(raw.info, 'eventLoopMonitoringInterval', 'info', issues);
+    validateRange(raw.info, 'precision', 'info', 0, 10, issues, true);
   }
+}
+
+function deriveWsUrl(host: string): string {
+  try {
+    const url = new URL(host);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    return url.toString().replace(/\/+$/, '');
+  } catch {
+    return host.replace(/^http/i, 'ws');
+  }
+}
+
+/**
+ * TOML から読んだ fork 専用 config を解決する。I/O も process.exit も行わない。
+ * 旧形式との互換や configVersion は持たず、不明なキーは起動時エラーにする。
+ */
+export function resolveConfig(input: RawConfig): Config {
+  const raw = deepCopy(input) as Record<string, unknown>;
+  const issues: string[] = [];
+
+  validateSchemaNode(raw, CONFIG_SCHEMA, '', issues);
+  validateConnectionSections(raw, issues);
+  if (isObject(raw.aichat)) {
+    validateAichatFeatureSection(raw.aichat, issues);
+  }
+  validateLlm(raw, issues);
+  validateIntegrations(raw, issues);
+  validateEarthquake(raw, issues);
+  validateKiatsu(raw, issues);
+  validateMisc(raw, issues);
 
   if (issues.length > 0) {
     throw new ConfigError(issues);
   }
 
-  let wsUrl = '';
-  if (host) {
-    try {
-      const url = new URL(host);
-      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-      wsUrl = url.toString().replace(/\/+$/, '');
-    } catch {
-      wsUrl = host.replace(/^http/i, 'ws');
-    }
-  }
+  const serverInput = raw.server as Record<string, unknown>;
+  const botInput = raw.bot as Record<string, unknown>;
+  const host = serverInput.host as string;
+  const token = botInput.token as string;
 
   return {
-    ...(raw as Config),
-    host,
-    userAgent: userAgent as Config['userAgent'],
-    gemini: gemini as Config['gemini'],
-    wsUrl,
-    apiUrl: host ? `${host}/api` : '',
+    server: {
+      ...(serverInput as Partial<Config['server']>),
+      host,
+      wsUrl: deriveWsUrl(host),
+      apiUrl: `${host}/api`,
+    } as Config['server'],
+    bot: {
+      ...(botInput as Partial<Config['bot']>),
+      token,
+    } as Config['bot'],
+    features: { ...(raw.features as object | undefined) } as Config['features'],
+    posting: { ...(raw.posting as object | undefined) } as Config['posting'],
+    follow: { ...(raw.follow as object | undefined) } as Config['follow'],
+    mecab: { ...(raw.mecab as object | undefined) } as Config['mecab'],
+    llm: { ...(raw.llm as object | undefined) } as Config['llm'],
+    aichat: { ...(raw.aichat as object | undefined) } as Config['aichat'],
+    integrations: {
+      ...(raw.integrations as object | undefined),
+    } as Config['integrations'],
+    earthquakeWarning: raw.earthquakeWarning as Config['earthquakeWarning'],
+    kiatsu: raw.kiatsu as Config['kiatsu'],
+    weather: raw.weather as Config['weather'],
+    updateChecker: raw.updateChecker as Config['updateChecker'],
+    info: raw.info as Config['info'],
   };
-}
-
-/**
- * TOML 文字列から設定を解決する。I/O も process.exit も行わない。
- */
-export function resolveConfig(raw: RawConfig): Config {
-  return validateAndResolve(raw);
 }

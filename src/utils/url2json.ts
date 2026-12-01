@@ -4,7 +4,7 @@ import log from '@/utils/log.js';
 
 export default async function (url: string): Promise<unknown> {
   try {
-    const urlPreviewUrl = config.host + '/url';
+    const urlPreviewUrl = config.server.host + '/url';
     return await got(urlPreviewUrl, {
       searchParams: {
         url: url,

@@ -1,12 +1,13 @@
 import loki from 'lokijs';
 import { describe, expect, it } from 'vitest';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import KeywordModule from '../src/modules/keyword/index.js';
 
 describe('keyword module collection', () => {
   it('creates the learned-keywords collection with an index on keyword', () => {
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: 'https://example.com/',
         i: 'token',
         keywordEnabled: true,
@@ -35,7 +36,7 @@ describe('keyword module collection', () => {
 
   it('adds the keyword index to a pre-existing collection (legacy env)', () => {
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: 'https://example.com/',
         i: 'token',
         keywordEnabled: true,

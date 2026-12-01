@@ -9,7 +9,7 @@ export default class extends Module {
 
   @bindThis
   public install() {
-    if (config.notingEnabled === false) return false;
+    if (config.features.noting === false) return false;
 
     this.every(1000 * 60 * 10, () => {
       if (Math.random() < 0.04) {

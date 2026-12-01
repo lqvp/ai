@@ -25,7 +25,7 @@ export default class extends Module {
 
   @bindThis
   public install() {
-    if (!config.serverMonitoring) return false;
+    if (!config.features.serverMonitoring) return false;
 
     this.connection = this.ai.connection.useSharedConnection('serverStats');
     this.connection.on('stats', this.onStats);

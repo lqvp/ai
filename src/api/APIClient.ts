@@ -44,7 +44,7 @@ export default class APIClient {
    */
   private getDefaultUserAgent(): string {
     return (
-      config.userAgent?.http || 'Misskey-Ai-Bot(https://github.com/lqvp/ai)'
+      config.bot.userAgent?.http || 'Misskey-Ai-Bot(https://github.com/lqvp/ai)'
     );
   }
 
@@ -58,7 +58,7 @@ export default class APIClient {
   ) {
     try {
       const form = new FormData();
-      form.set('i', config.i);
+      form.set('i', config.bot.token);
       form.set(
         'file',
         new File([new Uint8Array(file)], meta.filename, {
@@ -69,7 +69,7 @@ export default class APIClient {
       // got 15 では URL を options オブジェクトに入れられない。
       // また、再試行すると同じファイルが二重に作られるため retry は無効化する。
       const res = await got
-        .post(`${config.apiUrl}/drive/files/create`, {
+        .post(`${config.server.apiUrl}/drive/files/create`, {
           body: form,
           headers: {
             'User-Agent': this.getDefaultUserAgent(),
@@ -96,13 +96,13 @@ export default class APIClient {
     // リプライの場合は元の投稿の公開範囲を継承するため、visibilityを上書きしない
     if (
       !body.replyId &&
-      config.postNotPublic &&
+      config.posting.forceNonPublic &&
       (!body.visibility || body.visibility == 'public')
     ) {
       body.visibility = 'home';
     }
-    if (!body.visibility && config.defaultVisibility) {
-      body.visibility = config.defaultVisibility;
+    if (!body.visibility && config.posting.defaultVisibility) {
+      body.visibility = config.posting.defaultVisibility;
     }
 
     const res = await this.api<{ createdNote: Note }>('notes/create', body);
@@ -127,8 +127,8 @@ export default class APIClient {
   public api<T>(endpoint: string, param?: ApiParam): Promise<T> {
     this.log(`API: ${endpoint}`);
     return got
-      .post(`${config.apiUrl}/${endpoint}`, {
-        json: { i: config.i, ...param },
+      .post(`${config.server.apiUrl}/${endpoint}`, {
+        json: { i: config.bot.token, ...param },
         headers: {
           'User-Agent': this.getDefaultUserAgent(),
         },

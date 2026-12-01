@@ -11,54 +11,63 @@ describe('example.config.toml', () => {
   it('passes resolveConfig schema validation as-is', () => {
     expect(() => resolveConfig(example)).not.toThrow();
   });
-  it('keeps top-level keys at the top level', () => {
-    // [userAgent] などのテーブル見出しより後ろにトップレベルキーを書くと
-    // そのテーブルに取り込まれてしまう（TOML の仕様）。
-    expect(example.notingEnabled).toBe(true);
-    expect(example.keywordEnabled).toBe(true);
-    expect(example.chartEnabled).toBe(true);
-    expect(example.memoryDir).toBe('data');
-    expect(example.weatherAutoNoteHour).toBe(7);
+
+  it('uses canonical grouped sections without a version key', () => {
+    expect(example.configVersion).toBeUndefined();
+    expect(example.server.host).toMatch(/^https?:\/\//);
+    expect(typeof example.bot.token).toBe('string');
+    expect(example.features.noting).toBe(true);
+    expect(example.features.keyword).toBe(true);
+    expect(example.features.chart).toBe(true);
+    expect(example.bot.memoryDir).toBe('data');
+    expect(example.weather.postHour).toBe(7);
   });
 
-  it('places the userAgent table at the end', () => {
-    expect(example.userAgent).toEqual({
+  it('keeps userAgent under bot', () => {
+    expect(example.bot.userAgent).toEqual({
       http: expect.any(String),
       websocket: expect.any(String),
     });
-  });
-
-  it('does not contain legacy [http]/[websocket] tables', () => {
+    expect(example.userAgent).toBeUndefined();
     expect(example.http).toBeUndefined();
     expect(example.websocket).toBeUndefined();
   });
 
-  it('has a valid host and token placeholder', () => {
-    expect(example.host).toMatch(/^https?:\/\//);
-    expect(typeof example.i).toBe('string');
+  it('uses aichat-owned feature and tool sections', () => {
+    expect(example.aichat.autoNote.enabled).toBe(false);
+    expect(example.aichat.randomTalk.enabled).toBe(false);
+    expect(example.aichat.chat.enabled).toBe(true);
+    expect(example.aichat.wander.enabled).toBe(true);
+    expect(example.aichat.tools.maxRounds).toBe(6);
+    expect(example.aichat.tools.misskey.enabled).toBe(true);
+    expect(example.aichat.episodeMemory).toBeUndefined();
   });
 
-  it('configures mugi-misskey style aichat.wander and disables legacy autoNote/randomTalk', () => {
-    expect(example.gemini?.autoNote?.enabled).toBe(false);
-    expect(example.gemini?.randomTalk?.enabled).toBe(false);
-    expect(example.aichat?.wander?.enabled).toBe(true);
-    expect(example.aichat?.episodeMemory).toBeUndefined();
-    expect(example.gemini?.chat?.prompt).not.toContain(
-      'ユーザのことをご主人様と認識しています'
-    );
+  it('uses llm-owned provider and budget sections', () => {
+    expect(example.llm.openai.model).toBe('gpt-4');
+    expect(example.llm.gemini).toBeUndefined();
+    expect(example.llm.provider).toBeUndefined();
+    expect(example.llm.budget.maxCallsPerDay).toBe(1000);
+  });
+
+  it('uses integrations for external services', () => {
+    expect(example.integrations.jina.read.enabled).toBe(true);
+    expect(example.integrations.jina.search).toBeUndefined();
+    expect(example.integrations.exa.search.maxResults).toBe(5);
+    expect(example.jina).toBeUndefined();
+    expect(example.exa).toBeUndefined();
   });
 
   it('configures kiatsu with Open-Meteo coordinates instead of a location code', () => {
-    expect(example.kiatsu?.enabled).toBe(true);
-    expect(example.kiatsu?.latitude).toBe(36.3219);
-    expect(example.kiatsu?.longitude).toBe(139.0033);
-    expect(example.kiatsu?.locationName).toBe('高崎市');
-    expect(example.kiatsu?.alertThresholdHpa).toBe(-2);
-    expect(example.kiatsu?.hysteresisHpa).toBe(0.5);
-    expect(example.kiatsu?.maxPostsPerDay).toBe(1);
-    // 廃止したキーが残っていないこと
-    expect(example.kiatsu?.locationCode).toBeUndefined();
-    expect(example.kiatsu?.postIntervalMs).toBeUndefined();
-    expect(example.kiatsu?.minPostLevel).toBeUndefined();
+    expect(example.kiatsu.enabled).toBe(true);
+    expect(example.kiatsu.latitude).toBe(36.3219);
+    expect(example.kiatsu.longitude).toBe(139.0033);
+    expect(example.kiatsu.locationName).toBe('高崎市');
+    expect(example.kiatsu.alertThresholdHpa).toBe(-2);
+    expect(example.kiatsu.hysteresisHpa).toBe(0.5);
+    expect(example.kiatsu.maxPostsPerDay).toBe(1);
+    expect(example.kiatsu.locationCode).toBeUndefined();
+    expect(example.kiatsu.postIntervalMs).toBeUndefined();
+    expect(example.kiatsu.minPostLevel).toBeUndefined();
   });
 });

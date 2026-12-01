@@ -68,7 +68,6 @@ export const CONFIG_LABELS = {
     defaultVisibility: 'デフォルト公開範囲',
   },
   ai: {
-    enabled: 'Gemini',
     model: 'モデル',
     thinkingBudget: '思考予算',
     autoNoteEnabled: '自動ノート',
@@ -76,10 +75,8 @@ export const CONFIG_LABELS = {
     autoNoteInterval: '投稿間隔',
     autoNoteDisableNight: '夜間投稿無効',
     randomTalkEnabled: 'ランダムトーク',
-    randomTalkProbability: '反応確率',
-    randomTalkFollowingOnly: 'フォロー限定',
     chatEnabled: 'チャット',
-    chatGrounding: 'Google検索連携',
+    webSearch: 'Web検索連携',
   },
   earthquake: {
     enable: '地震速報',
@@ -96,10 +93,6 @@ export const CONFIG_LABELS = {
   others: {
     weatherAutoNoteHour: '天気自動投稿時刻',
     weatherAutoNotePref: '天気地域設定',
-    imagenEnabled: 'Imagen',
-    imagenModel: 'Imagenモデル',
-    veoEnabled: 'Veo',
-    veoModel: 'Veoモデル',
   },
 } as const;
 
@@ -126,25 +119,25 @@ export function formatBasicFeatures(): string {
   const lines: string[] = [
     CONFIG_LABELS.sections.basicFeatures,
     `- ${CONFIG_LABELS.basic.keywordEnabled}: ${formatBooleanSetting(
-      config.keywordEnabled
+      config.features.keyword
     )}`,
     `- ${CONFIG_LABELS.basic.reversiEnabled}: ${formatBooleanSetting(
-      config.reversiEnabled
+      config.features.reversi
     )}`,
     `- ${CONFIG_LABELS.basic.notingEnabled}: ${formatBooleanSetting(
-      config.notingEnabled
+      config.features.noting
     )}`,
     `- ${CONFIG_LABELS.basic.chartEnabled}: ${formatBooleanSetting(
-      config.chartEnabled
+      config.features.chart
     )}`,
     `- ${CONFIG_LABELS.basic.timeSignalEnabled}: ${formatBooleanSetting(
-      config.timeSignalEnabled
+      config.features.timeSignal
     )}`,
     `- ${CONFIG_LABELS.basic.serverMonitoring}: ${formatBooleanSetting(
-      config.serverMonitoring
+      config.features.serverMonitoring
     )}`,
     `- ${CONFIG_LABELS.basic.checkEmojisEnabled}: ${formatBooleanSetting(
-      config.checkEmojisEnabled
+      config.features.checkEmojis
     )}`,
   ];
   return lines.join('\n') + '\n';
@@ -154,10 +147,10 @@ export function formatGameFeatures(): string {
   const lines: string[] = [
     CONFIG_LABELS.sections.gameFeatures,
     `- ${CONFIG_LABELS.game.mazeEnable}: ${formatBooleanSetting(
-      config.mazeEnable
+      config.features.maze
     )}`,
     `- ${CONFIG_LABELS.game.pollEnable}: ${formatBooleanSetting(
-      config.pollEnable
+      config.features.poll
     )}`,
   ];
   return lines.join('\n') + '\n';
@@ -167,84 +160,66 @@ export function formatPostSettings(): string {
   const lines: string[] = [
     CONFIG_LABELS.sections.postSettings,
     `- ${CONFIG_LABELS.post.postNotPublic}: ${formatBooleanSetting(
-      config.postNotPublic
+      config.posting.forceNonPublic
     )}`,
     `- ${CONFIG_LABELS.post.defaultVisibility}: ${safeConfigValue(
-      config.defaultVisibility
+      config.posting.defaultVisibility
     )}`,
   ];
   return lines.join('\n') + '\n';
 }
 
 export function formatAIFeatures(): string {
-  if (!config.gemini) return '';
+  if (
+    !config.aichat.autoNote &&
+    !config.aichat.randomTalk &&
+    !config.aichat.chat
+  ) {
+    return '';
+  }
 
   const lines: string[] = [CONFIG_LABELS.sections.aiFeatures];
 
-  lines.push(
-    `- ${CONFIG_LABELS.ai.enabled}: ${formatBooleanSetting(
-      config.gemini.enabled
-    )}`
-  );
-  lines.push(
-    `- ${CONFIG_LABELS.ai.model}: ${safeConfigValue(config.gemini.model)}`
-  );
-  lines.push(
-    `- ${CONFIG_LABELS.ai.thinkingBudget}: ${safeConfigValue(
-      config.gemini.thinkingBudget
-    )}`
-  );
-
-  if (config.gemini.autoNote) {
+  if (config.aichat.autoNote) {
     lines.push(
       `- ${CONFIG_LABELS.ai.autoNoteEnabled}: ${formatBooleanSetting(
-        config.gemini.autoNote.enabled
+        config.aichat.autoNote.enabled
       )}`
     );
     lines.push(
       `- ${CONFIG_LABELS.ai.autoNoteProbability}: ${safeConfigValue(
-        config.gemini.autoNote.probability
+        config.aichat.autoNote.probability
       )}`
     );
     lines.push(
       `- ${CONFIG_LABELS.ai.autoNoteInterval}: ${safeConfigValue(
-        config.gemini.autoNote.intervalMinutes
+        config.aichat.autoNote.intervalMinutes
       )}分`
     );
     lines.push(
       `- ${CONFIG_LABELS.ai.autoNoteDisableNight}: ${formatBooleanSetting(
-        config.gemini.autoNote.disableNightPosting
+        config.aichat.autoNote.disableNightPosting
       )}`
     );
   }
 
-  if (config.gemini.randomTalk) {
+  if (config.aichat.randomTalk) {
     lines.push(
       `- ${CONFIG_LABELS.ai.randomTalkEnabled}: ${formatBooleanSetting(
-        config.gemini.randomTalk.enabled
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.ai.randomTalkProbability}: ${safeConfigValue(
-        config.gemini.randomTalk.probability
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.ai.randomTalkFollowingOnly}: ${formatBooleanSetting(
-        config.gemini.randomTalk.followingOnly
+        config.aichat.randomTalk.enabled
       )}`
     );
   }
 
-  if (config.gemini.chat) {
+  if (config.aichat.chat) {
     lines.push(
       `- ${CONFIG_LABELS.ai.chatEnabled}: ${formatBooleanSetting(
-        config.gemini.chat.enabled
+        config.aichat.chat.enabled
       )}`
     );
     lines.push(
-      `- ${CONFIG_LABELS.ai.chatGrounding}: ${formatBooleanSetting(
-        config.gemini.chat.groundingWithGoogleSearch
+      `- ${CONFIG_LABELS.ai.webSearch}: ${formatBooleanSetting(
+        config.aichat.chat.webSearch
       )}`
     );
   }
@@ -271,8 +246,7 @@ export function formatEarthquakeSettings(): string {
     );
     lines.push(
       `- ${CONFIG_LABELS.earthquake.minMagnitude}: ${safeConfigValue(
-        config.earthquakeWarning.minMagnitudeForWeak ??
-          config.earthquakeWarning.minMagunitudeForWeak
+        config.earthquakeWarning.minMagnitudeForWeak
       )}`
     );
     lines.push(
@@ -325,40 +299,15 @@ export function formatOtherSettings(): string {
   const lines: string[] = [CONFIG_LABELS.sections.others];
 
   const weatherHour =
-    config.weatherAutoNoteHour !== null &&
-    config.weatherAutoNoteHour !== undefined
-      ? `${config.weatherAutoNoteHour}時`
+    config.weather?.postHour !== null && config.weather?.postHour !== undefined
+      ? `${config.weather?.postHour}時`
       : FORMAT_DEFAULTS.notSet;
   lines.push(`- ${CONFIG_LABELS.others.weatherAutoNoteHour}: ${weatherHour}`);
   lines.push(
     `- ${CONFIG_LABELS.others.weatherAutoNotePref}: ${safeConfigValue(
-      config.weatherAutoNotePref
+      config.weather?.place
     )}`
   );
-
-  if (config.imagen) {
-    lines.push(
-      `- ${CONFIG_LABELS.others.imagenEnabled}: ${formatBooleanSetting(
-        config.imagen.enabled
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.others.imagenModel}: ${safeConfigValue(
-        config.imagen.model
-      )}`
-    );
-  }
-
-  if (config.veo) {
-    lines.push(
-      `- ${CONFIG_LABELS.others.veoEnabled}: ${formatBooleanSetting(
-        config.veo.enabled
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.others.veoModel}: ${safeConfigValue(config.veo.model)}`
-    );
-  }
 
   return lines.join('\n') + '\n';
 }

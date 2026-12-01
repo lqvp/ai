@@ -5,7 +5,7 @@ type RelationResult = { isFollowing?: boolean };
 
 /**
  * フォロー関係とマスターユーザー判定をまとめる。
- * 以前は aichat / imagen / veo / follow / info に同じ実装が散在していた。
+ * 以前は aichat / follow / info に同じ実装が散在していた。
  */
 export class RelationshipService {
   private readonly api: Pick<APIClient, 'api'>;

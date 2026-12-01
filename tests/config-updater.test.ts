@@ -8,10 +8,10 @@ import {
 describe('config-updater', () => {
   it('finds nested missing keys', () => {
     const missing = findMissingKeys(
-      { gemini: { enabled: true } },
-      { gemini: { enabled: false, model: 'x' }, host: '' }
+      { llm: { enabled: true } },
+      { llm: { enabled: false, model: 'x' }, host: '' }
     );
-    expect(missing).toEqual(['gemini.model', 'host']);
+    expect(missing).toEqual(['llm.model', 'host']);
   });
 
   it('does not report present keys', () => {

@@ -36,7 +36,7 @@ export default class extends Module {
 
   @bindThis
   public install() {
-    if (!config.reversiEnabled) return false;
+    if (!config.features.reversi) return false;
 
     this.reversiConnection = this.ai.connection.useSharedConnection('reversi');
 
@@ -50,7 +50,7 @@ export default class extends Module {
       this.onReversiGameStart(msg.game)
     );
 
-    if (config.reversiEnabled) {
+    if (config.features.reversi) {
       const mainStream = this.ai.connection.useSharedConnection('main');
       mainStream.on('pageEvent', (msg: { event: string; user: User }) => {
         if (msg.event === 'inviteReversi') {
@@ -67,7 +67,7 @@ export default class extends Module {
   @bindThis
   private async mentionHook(msg: Message) {
     if (msg.includes(['リバーシ', 'オセロ', 'reversi', 'othello'])) {
-      if (config.reversiEnabled) {
+      if (config.features.reversi) {
         msg.reply(serifs.reversi.ok);
 
         if (msg.includes(['接待'])) {
@@ -101,7 +101,7 @@ export default class extends Module {
   private async onReversiInviteMe(inviter: User) {
     this.log(`Someone invited me: @${inviter.username}`);
 
-    if (config.reversiEnabled) {
+    if (config.features.reversi) {
       // 承認
       const game = await this.ai.api<ReversiGame>('reversi/match', {
         userId: inviter.id,

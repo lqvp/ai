@@ -3,7 +3,7 @@ import type Friend from '@/friend.js';
 
 /**
  * リアクション作成を1箇所に集約する。
- * 以前は ai.ts / emoji-react / imagen / ping / veo / welcome に同じ呼び出しがあった。
+ * 以前は ai.ts / emoji-react / ping / welcome に同じ呼び出しがあった。
  */
 export class ReactionService {
   private readonly api: Pick<APIClient, 'api'>;
