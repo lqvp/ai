@@ -730,6 +730,14 @@ function validateConnectionSections(
     if (typeof bot.masterUserId === 'string') {
       bot.masterUserId = bot.masterUserId.trim();
     }
+    if (isObject(bot.userAgent)) {
+      for (const key of ['http', 'websocket'] as const) {
+        const value = bot.userAgent[key];
+        if (typeof value === 'string' && /[^\x20-\x7e]/.test(value)) {
+          issues.push(`bot.userAgent.${key} はASCII文字のみで指定してください`);
+        }
+      }
+    }
   }
 }
 

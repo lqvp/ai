@@ -77,6 +77,18 @@ describe('resolveConfig', () => {
     ).toThrow(ConfigError);
   });
 
+  it('rejects non-ASCII user agents', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        bot: {
+          ...base.bot,
+          userAgent: { http: '藍 Bot' },
+        },
+      })
+    ).toThrow(/bot\.userAgent\.http/);
+  });
+
   it('rejects non-scalar defaultVisibility values', () => {
     expect(() =>
       resolveConfig({

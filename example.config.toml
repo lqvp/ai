@@ -16,8 +16,8 @@ master = "admin" # ローカルの管理者のusername
 memoryDir = "data" # メモリファイルの保存先
 
 [bot.userAgent]
-http = "藍 (Ai) Bot/3.5.0-lqvp (+https://github.com/your-repo/ai-bot)"
-websocket = "藍 (Ai) Bot/3.5.0-lqvp (+https://github.com/your-repo/ai-bot)"
+http = "AiBot/3.7.0-lqvp (+https://github.com/lqvp/ai)"
+websocket = "AiBot/3.7.0-lqvp (+https://github.com/lqvp/ai)"
 
 # 基本機能の有効/無効
 # 注意: [aichat.wander] で独り言を有効にする場合は、重複投稿を避けるため noting = false 推奨
