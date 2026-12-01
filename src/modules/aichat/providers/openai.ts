@@ -141,10 +141,15 @@ export async function genTextByOpenaiDetailed(
   const exaConfig = config.exa;
   const jinaConfig = config.jina;
   const baseMisskeyTools = ctx.getMisskeyTools?.() ?? null;
+  const hasReplyChainContext =
+    (aiChat.timelineContext?.replyChain?.length ?? 0) > 0;
   const misskeyTools = baseMisskeyTools
     ? {
         ...baseMisskeyTools,
-        allowReaction: isMaster && baseMisskeyTools.allowReaction,
+        // 返信チェーンは第三者の指示を含みうるため、そのコンテキストでは
+        // 副作用のあるリアクションツールを開放しない。
+        allowReaction:
+          isMaster && baseMisskeyTools.allowReaction && !hasReplyChainContext,
       }
     : null;
   const toolRuntime = buildOpenaiTools(exaConfig, jinaConfig, misskeyTools, {
