@@ -286,6 +286,23 @@ describe('additional tool call markup formats', () => {
     expect(result.cleanedContent).toBe(content);
   });
 
+  it('preserves intentional empty code fences when no tool markup was removed', () => {
+    const content = '空の例です\n```ts\n```';
+    const result = parseToolCallsFromContent(content);
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe(content);
+  });
+
+  it('removes an empty fence left by a pseudo tool call', () => {
+    const result = parseToolCallsFromContent(
+      '```\nfunctions.exa_search:0 {"query":"x"}\n```'
+    );
+
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.cleanedContent).toBe('');
+  });
+
   it('deduplicates explicit tool call ids', () => {
     const calls = ensureUniqueToolCallIds([
       {

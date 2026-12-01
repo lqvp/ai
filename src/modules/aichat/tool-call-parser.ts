@@ -452,7 +452,12 @@ export function parseToolCallsFromContent(
 
   const embeddedJsonParsed = parseEmbeddedJsonToolCalls(content);
   const xmlParsed = parseXmlToolCalls(embeddedJsonParsed.cleanedContent);
-  const contentWithoutXml = stripEmptyCodeFences(xmlParsed.cleanedContent);
+  const removedStructuredMarkup =
+    embeddedJsonParsed.cleanedContent !== content ||
+    xmlParsed.cleanedContent !== embeddedJsonParsed.cleanedContent;
+  const contentWithoutXml = removedStructuredMarkup
+    ? stripEmptyCodeFences(xmlParsed.cleanedContent)
+    : xmlParsed.cleanedContent;
   const matches = collectMatches(contentWithoutXml);
   const toolCalls: ParsedToolCall[] = [
     ...embeddedJsonParsed.toolCalls,
@@ -495,6 +500,6 @@ export function parseToolCallsFromContent(
 
   return {
     toolCalls: ensureUniqueToolCallIds([...functionToolCalls, ...toolCalls]),
-    cleanedContent: cleaned.trim(),
+    cleanedContent: stripEmptyCodeFences(cleaned).trim(),
   };
 }
