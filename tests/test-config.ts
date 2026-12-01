@@ -35,9 +35,7 @@ export function resolveTestConfig(raw: Obj = {}) {
   const aichatInput = obj(raw.aichat);
   const aichatTools = obj(aichatInput.tools);
   const exa = obj(raw.exa);
-  const jina = obj(raw.jina);
   const exaTool = obj(exa.tool);
-  const jinaTool = obj(jina.tool);
 
   const aichat = withoutKeys(aichatInput, [
     'llmBudget',
@@ -94,14 +92,12 @@ export function resolveTestConfig(raw: Obj = {}) {
       randomTalk: objOrUndefined(gemini.randomTalk),
       chat: objOrUndefined(gemini.chat),
       tools: {
-        maxRounds:
-          aichatTools.maxRounds ?? exaTool.maxRounds ?? jinaTool.maxRounds,
+        maxRounds: aichatTools.maxRounds ?? exaTool.maxRounds,
         misskey: objOrUndefined(aichatInput.misskeyTools),
       },
     },
     integrations: {
       exa: withoutKeysOrUndefined(raw.exa, ['tool']),
-      jina: withoutKeysOrUndefined(raw.jina, ['tool']),
     },
     earthquakeWarning: objOrUndefined(raw.earthquakeWarning),
     kiatsu: objOrUndefined(raw.kiatsu),

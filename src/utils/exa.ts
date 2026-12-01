@@ -1,15 +1,24 @@
 import got from 'got';
 import log from '@/utils/log.js';
+import { isPrivateUrl } from '@/utils/private-url.js';
 
 const EXA_TIMEOUT_MS = 30_000;
 const EXA_SEARCH_ENDPOINT = 'https://api.exa.ai/search';
+const EXA_CONTENTS_ENDPOINT = 'https://api.exa.ai/contents';
 const EXA_DEFAULT_MAX_RESULTS = 5;
+const EXA_DEFAULT_READ_MAX_CHARACTERS = 4000;
+const EXA_MAX_READ_CHARACTERS = 5_000_000;
 const EXA_MAX_RESULTS_LIMIT = 5;
 const EXA_MIN_RESULTS_LIMIT = 1;
 
 export type ExaSearchOptions = {
   apiKey?: string;
   maxResults?: number;
+};
+
+export type ExaContentsOptions = {
+  apiKey?: string;
+  maxCharacters?: number;
 };
 
 type ExaSearchResultItem = {
@@ -22,6 +31,16 @@ type ExaSearchResultItem = {
 
 type ExaSearchResponse = {
   results?: ExaSearchResultItem[];
+};
+
+type ExaContentsResultItem = {
+  url?: string;
+  title?: string;
+  text?: string;
+};
+
+type ExaContentsResponse = {
+  results?: ExaContentsResultItem[];
 };
 
 function clampMaxResults(value: number | undefined): number {
@@ -56,6 +75,80 @@ function formatExaError(err: unknown, source: string): string {
 
 function truncate(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max)}...` : value;
+}
+
+function clampReadMaxCharacters(value: number | undefined): number {
+  if (value === undefined || Number.isNaN(value)) {
+    return EXA_DEFAULT_READ_MAX_CHARACTERS;
+  }
+  const rounded = Math.floor(value);
+  if (rounded < 1) return 1;
+  if (rounded > EXA_MAX_READ_CHARACTERS) return EXA_MAX_READ_CHARACTERS;
+  return rounded;
+}
+
+/**
+ * Exa Contents API で URL の本文を抽出する。
+ * cache miss 時は Exa 側の live crawl fallback に任せる。
+ */
+export async function exaContents(
+  url: string,
+  options: ExaContentsOptions = {}
+): Promise<string> {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return 'Error: invalid URL.';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'Error: only http/https URLs are supported.';
+  }
+  if (isPrivateUrl(url)) {
+    return 'Error: private or local URLs are not allowed.';
+  }
+  if (!options.apiKey) {
+    return 'Error: exa contents requires an apiKey (configure [integrations.exa].apiKey).';
+  }
+
+  const maxCharacters = clampReadMaxCharacters(options.maxCharacters);
+
+  try {
+    const data = await got
+      .post(EXA_CONTENTS_ENDPOINT, {
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': options.apiKey,
+        },
+        json: {
+          urls: [url],
+          text: { maxCharacters },
+        },
+        timeout: { request: EXA_TIMEOUT_MS },
+        responseType: 'json',
+      })
+      .json<ExaContentsResponse>();
+
+    const item = data.results?.[0];
+    const body = typeof item?.text === 'string' ? item.text.trim() : '';
+    if (!item || body === '') {
+      return 'exa contents returned no content.';
+    }
+
+    const title = item.title || '(no title)';
+    const resultUrl = item.url || url;
+    return `${title}
+URL: ${resultUrl}
+${body}`;
+  } catch (err: unknown) {
+    log('Error in exaContents');
+    if (err instanceof Error) {
+      log(`${err.name}
+${err.message}
+${err.stack}`);
+    }
+    return formatExaError(err, 'exaContents');
+  }
 }
 
 export async function exaSearch(

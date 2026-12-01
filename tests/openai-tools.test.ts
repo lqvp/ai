@@ -7,8 +7,6 @@ import {
 
 const exa = (overrides: Record<string, unknown> = {}) =>
   ({ enabled: true, apiKey: 'exa-key', ...overrides }) as any;
-const jina = (overrides: Record<string, unknown> = {}) =>
-  ({ enabled: true, ...overrides }) as any;
 
 const misskeyCtx = (
   overrides: Partial<MisskeyToolContext> = {}
@@ -22,54 +20,51 @@ const misskeyCtx = (
 });
 
 describe('buildOpenaiTools', () => {
-  it('builds both tools when exa and jina are enabled', () => {
-    const runtime = buildOpenaiTools(exa(), jina());
+  it('builds search and read tools when exa is enabled', () => {
+    const runtime = buildOpenaiTools(exa());
     expect(runtime.tools.map((t) => t.function.name)).toEqual([
       'exa_search',
-      'jina_read',
+      'exa_read',
     ]);
     expect(runtime.hasAnyTool).toBe(true);
     expect(runtime.maxRounds).toBe(6);
   });
 
-  it('omits exa_search when the exa apiKey is missing', () => {
-    const runtime = buildOpenaiTools(exa({ apiKey: undefined }), jina());
-    expect(runtime.tools.map((t) => t.function.name)).toEqual(['jina_read']);
-    expect(runtime.hasAnyTool).toBe(true);
+  it('omits exa tools when the exa apiKey is missing', () => {
+    const runtime = buildOpenaiTools(exa({ apiKey: undefined }));
+    expect(runtime.tools).toEqual([]);
+    expect(runtime.hasAnyTool).toBe(false);
   });
 
-  it('omits jina_read when jina read is disabled', () => {
-    const runtime = buildOpenaiTools(exa(), jina({ read: { enabled: false } }));
+  it('omits exa_read when exa read is disabled', () => {
+    const runtime = buildOpenaiTools(exa({ read: { enabled: false } }));
     expect(runtime.tools.map((t) => t.function.name)).toEqual(['exa_search']);
   });
 
-  it('returns no tools when both are disabled', () => {
-    const runtime = buildOpenaiTools(
-      { enabled: false, apiKey: 'exa-key' },
-      { enabled: false }
-    );
+  it('returns no tools when exa is disabled', () => {
+    const runtime = buildOpenaiTools({ enabled: false, apiKey: 'exa-key' });
     expect(runtime.tools).toEqual([]);
     expect(runtime.hasAnyTool).toBe(false);
   });
 
   it('honors maxRounds from shared aichat tool options and clamps invalid values', () => {
+    expect(buildOpenaiTools(exa(), undefined, { maxRounds: 5 }).maxRounds).toBe(
+      5
+    );
+    expect(buildOpenaiTools(exa(), undefined, { maxRounds: 0 }).maxRounds).toBe(
+      1
+    );
     expect(
-      buildOpenaiTools(exa(), jina(), undefined, { maxRounds: 5 }).maxRounds
-    ).toBe(5);
-    expect(
-      buildOpenaiTools(exa(), jina(), undefined, { maxRounds: 0 }).maxRounds
-    ).toBe(1);
-    expect(
-      buildOpenaiTools(exa(), jina(), undefined, { maxRounds: Number.NaN })
-        .maxRounds
+      buildOpenaiTools(exa(), undefined, { maxRounds: Number.NaN }).maxRounds
     ).toBe(6);
   });
 });
 
 describe('buildOpenaiTools with misskey tools', () => {
-  it('appends misskey tools to exa/jina tools', () => {
-    const runtime = buildOpenaiTools(exa(), jina(), misskeyCtx());
+  it('appends misskey tools to exa tools', () => {
+    const runtime = buildOpenaiTools(exa(), misskeyCtx());
     const names = runtime.tools.map((t) => t.function.name);
+    expect(names).toContain('exa_search');
     expect(names).toContain('misskey_search_notes');
     expect(names).toContain('misskey_create_reaction');
     expect(runtime.hasAnyTool).toBe(true);
@@ -78,7 +73,6 @@ describe('buildOpenaiTools with misskey tools', () => {
   it('omits the reaction tool when disallowed', () => {
     const runtime = buildOpenaiTools(
       exa(),
-      jina(),
       misskeyCtx({ allowReaction: false })
     );
     const names = runtime.tools.map((t) => t.function.name);
@@ -86,14 +80,14 @@ describe('buildOpenaiTools with misskey tools', () => {
     expect(names).not.toContain('misskey_create_reaction');
   });
 
-  it('uses misskey tools alone when exa/jina are disabled', () => {
-    const runtime = buildOpenaiTools(undefined, undefined, misskeyCtx());
+  it('uses misskey tools alone when exa is disabled', () => {
+    const runtime = buildOpenaiTools(undefined, misskeyCtx());
     expect(runtime.hasAnyTool).toBe(true);
     expect(runtime.tools.length).toBeGreaterThan(0);
   });
 
   it('returns no tools when misskey context is absent', () => {
-    const runtime = buildOpenaiTools(undefined, undefined, null);
+    const runtime = buildOpenaiTools(undefined, null);
     expect(runtime.tools).toEqual([]);
     expect(runtime.hasAnyTool).toBe(false);
   });
@@ -109,12 +103,7 @@ describe('executeToolCall routing', () => {
         arguments: '{"query":"hello"}',
       },
     };
-    const result = await executeToolCall(
-      call,
-      undefined,
-      undefined,
-      misskeyCtx()
-    );
+    const result = await executeToolCall(call, undefined, misskeyCtx());
     const parsed = JSON.parse(result);
     expect(parsed.endpoint).toBe('notes/search');
   });
@@ -131,7 +120,6 @@ describe('executeToolCall routing', () => {
     const result = await executeToolCall(
       call,
       undefined,
-      undefined,
       misskeyCtx({ allowReaction: false })
     );
     expect(result).toBe('Error: reaction tool is disabled by configuration.');
@@ -143,12 +131,7 @@ describe('executeToolCall routing', () => {
       type: 'function' as const,
       function: { name: 'nonexistent_tool', arguments: '{}' },
     };
-    const result = await executeToolCall(
-      call,
-      undefined,
-      undefined,
-      misskeyCtx()
-    );
+    const result = await executeToolCall(call, undefined, misskeyCtx());
     expect(result).toBe('Error: unknown tool "nonexistent_tool".');
   });
 });

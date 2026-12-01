@@ -1,7 +1,6 @@
 import type { Config } from '@/config/index.js';
-import { exaSearch } from '@/utils/exa.js';
-import { jinaRead } from '@/utils/jina.js';
-import { EXA_TOOL_SEARCH, JINA_TOOL_READ } from './constants.js';
+import { exaContents, exaSearch } from '@/utils/exa.js';
+import { EXA_TOOL_READ, EXA_TOOL_SEARCH } from './constants.js';
 import {
   buildMisskeyToolSpecs,
   executeMisskeyToolCall,
@@ -28,12 +27,11 @@ export type BuildOpenaiToolsOptions = {
 };
 
 /**
- * Exa / Jina / Misskey の設定から OpenAI 互換 API 用のツール定義を組み立てる。
+ * Exa / Misskey の設定から OpenAI 互換 API 用のツール定義を組み立てる。
  * 権限が許可されないツール群は定義自体を除外する。
  */
 export function buildOpenaiTools(
   exaConfig: Config['integrations']['exa'],
-  jinaConfig: Config['integrations']['jina'],
   misskeyTools?: MisskeyToolContext | null,
   options: BuildOpenaiToolsOptions = {}
 ): OpenaiToolRuntime {
@@ -43,10 +41,9 @@ export function buildOpenaiTools(
   const exaEnabled = allowWebTools && exaConfig?.enabled === true;
   const exaApiKey = exaConfig?.apiKey;
   const exaSearchEnabled = exaConfig?.search?.enabled !== false;
-  const jinaEnabled = allowWebTools && jinaConfig?.enabled === true;
-  const readEnabled = jinaConfig?.read?.enabled !== false;
+  const exaReadEnabled = exaConfig?.read?.enabled !== false;
   const includeExaSearchTool = exaEnabled && exaSearchEnabled && !!exaApiKey;
-  const includeReadTool = jinaEnabled && readEnabled;
+  const includeExaReadTool = exaEnabled && exaReadEnabled && !!exaApiKey;
 
   const tools: OpenaiFunctionTool[] = [];
   if (includeExaSearchTool) {
@@ -69,13 +66,13 @@ export function buildOpenaiTools(
       },
     });
   }
-  if (includeReadTool) {
+  if (includeExaReadTool) {
     tools.push({
       type: 'function',
       function: {
-        name: JINA_TOOL_READ,
+        name: EXA_TOOL_READ,
         description:
-          '指定したURLの本文をJina AI Readerで抽出します。記事やドキュメント本文を読みたいときに使ってください。',
+          '指定したURLの本文をExa Contentsで抽出します。記事やドキュメント本文を読みたいときに使ってください。',
         parameters: {
           type: 'object',
           properties: {
@@ -111,7 +108,6 @@ export function buildOpenaiTools(
 export async function executeToolCall(
   call: OpenaiToolCall,
   exaConfig: Config['integrations']['exa'],
-  jinaConfig: Config['integrations']['jina'],
   misskeyTools?: MisskeyToolContext | null,
   allowedTools?: ReadonlySet<string>
 ): Promise<string> {
@@ -121,8 +117,8 @@ export async function executeToolCall(
   if (call.function.name === EXA_TOOL_SEARCH) {
     return executeExaSearchCall(call, exaConfig);
   }
-  if (call.function.name === JINA_TOOL_READ) {
-    return executeJinaReadCall(call, jinaConfig?.apiKey, jinaConfig);
+  if (call.function.name === EXA_TOOL_READ) {
+    return executeExaReadCall(call, exaConfig);
   }
   // 無効化されたリアクションツールへの呼び出しもルーティングできるよう
   // 定義からではなく静的な名前一覧で判定する
@@ -169,29 +165,32 @@ async function executeExaSearchCall(
   });
 }
 
-async function executeJinaReadCall(
+async function executeExaReadCall(
   call: OpenaiToolCall,
-  jinaApiKey: string | undefined,
-  jinaConfig: Config['integrations']['jina']
+  exaConfig: Config['integrations']['exa']
 ): Promise<string> {
   let args: { url?: unknown };
   try {
     const parsed = JSON.parse(call.function.arguments || '{}');
     if (!parsed || typeof parsed !== 'object') {
-      return 'Error: jina_read requires a JSON object argument.';
+      return 'Error: exa_read requires a JSON object argument.';
     }
     args = parsed as { url?: unknown };
   } catch (err: unknown) {
     const detail = err instanceof Error ? err.message : String(err);
-    return `Error: jina_read arguments JSON parse failed: ${detail}`;
+    return `Error: exa_read arguments JSON parse failed: ${detail}`;
   }
 
   if (typeof args.url !== 'string' || args.url.trim() === '') {
-    return 'Error: jina_read requires a non-empty "url" string.';
+    return 'Error: exa_read requires a non-empty "url" string.';
   }
 
-  return await jinaRead(args.url, {
-    apiKey: jinaApiKey,
-    tokenBudget: jinaConfig?.read?.tokenBudget,
+  if (!exaConfig?.apiKey) {
+    return 'Error: exa apiKey is not configured (set [integrations.exa].apiKey).';
+  }
+
+  return await exaContents(args.url, {
+    apiKey: exaConfig.apiKey,
+    maxCharacters: exaConfig.read?.maxCharacters,
   });
 }

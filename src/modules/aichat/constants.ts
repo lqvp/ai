@@ -3,7 +3,7 @@ export const TYPE_AICHAT = 'openai';
 export const GROUNDING_TARGET = 'ggg';
 
 export const EXA_TOOL_SEARCH = 'exa_search';
-export const JINA_TOOL_READ = 'jina_read';
+export const EXA_TOOL_READ = 'exa_read';
 
 /** タイミング関連定数 */
 export const TIMEOUT_TIME = 1000 * 60 * 30; // 30分（0.5時間）

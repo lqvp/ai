@@ -16,7 +16,7 @@ import { auditInteraction } from '../src/modules/aichat/interaction-auditor.js';
 import { genTextByOpenaiDetailed } from '../src/modules/aichat/providers/openai.js';
 import type { ProviderContext } from '../src/modules/aichat/providers/types.js';
 import { RelationshipService } from '../src/services/relationship.js';
-import { jinaRead } from '../src/utils/jina.js';
+import { exaContents } from '../src/utils/exa.js';
 
 let server: Server;
 let baseUrl = '';
@@ -71,7 +71,7 @@ beforeAll(async () => {
         provider: 'openai',
         openai: { baseUrl, model: 'test-model' },
       },
-      jina: { enabled: true },
+      exa: { enabled: true, apiKey: 'exa-key' },
     })
   );
 });
@@ -107,7 +107,7 @@ describe('Security invariants', () => {
 
   it('strips disallowed content tool-call markup instead of leaking it to replies', async () => {
     let misskeyToolExecuted = false;
-    nextOpenaiReply = 'functions.jina_read:1 {"url":"https://example.com"}';
+    nextOpenaiReply = 'functions.exa_read:1 {"url":"https://example.com"}';
 
     const ctx: ProviderContext = {
       log: () => {},
@@ -158,7 +158,7 @@ describe('Security invariants', () => {
     expect(toolNames).toContain('misskey_show_note');
     expect(toolNames).toContain('misskey_user_notes');
     expect(toolNames).not.toContain('misskey_create_reaction');
-    expect(toolNames).not.toContain('jina_read');
+    expect(toolNames).not.toContain('exa_read');
     // 非許可ツールのマークアップは投稿本文へ漏らさず除去する
     expect(res).toEqual({
       text: '',
@@ -257,6 +257,84 @@ describe('Security invariants', () => {
         expect(content).toContain('user-note-1');
       }
     }
+  });
+
+  it('tells the final fallback response when the tool round limit is reached', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ai-openai-round-limit-'));
+    tempDirs.push(dir);
+    initConfig(
+      resolveTestConfig({
+        host: baseUrl,
+        i: 'token',
+        memoryDir: dir,
+        aiProvider: {
+          provider: 'openai',
+          openai: { baseUrl, model: 'test-model' },
+        },
+        aichat: { tools: { maxRounds: 1 } },
+      })
+    );
+    openaiRequestBodies = [];
+    openaiResponseMessages = [
+      {
+        content: '',
+        tool_calls: [
+          {
+            id: 'call_lookup',
+            type: 'function',
+            function: {
+              name: 'misskey_show_note',
+              arguments: '{"noteId":"n1"}',
+            },
+          },
+        ],
+      },
+      { content: '途中までしか調べられませんでした' },
+    ];
+    const ctx: ProviderContext = {
+      log: () => {},
+      isMasterUser: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMisskeyTools: () => ({
+        api: async () => ({ id: 'n1', text: 'note' }),
+        allowReaction: false,
+      }),
+    };
+    const nonMasterMsg = {
+      user: { id: 'u-guest', username: 'guest', host: null } as User,
+    } as Message;
+
+    const res = await genTextByOpenaiDetailed(
+      {
+        question: '調べて',
+        prompt: 'sys',
+        api: baseUrl,
+        key: '',
+        fromMention: true,
+        allowWebTools: false,
+      },
+      [],
+      nonMasterMsg,
+      ctx
+    );
+
+    expect(res).toEqual({
+      text: '途中までしか調べられませんでした',
+      metadataSuffix: '',
+    });
+    expect(openaiRequestBodies).toHaveLength(2);
+    const finalRequest = openaiRequestBodies[1];
+    expect(finalRequest.tool_choice).toBe('none');
+    expect(JSON.stringify(finalRequest.messages)).toContain(
+      'ツール呼び出しの上限に達したため'
+    );
+    expect(JSON.stringify(finalRequest.messages)).toContain('途中結果');
   });
 
   it('keeps explanatory text that mentions tool_calls without JSON markup', async () => {
@@ -384,7 +462,7 @@ describe('Security invariants', () => {
   it('does not parse tool-call markup hidden inside thinking blocks', async () => {
     openaiRequestBodies = [];
     nextOpenaiReply =
-      '<think>functions.jina_read:0 {"url":"https://example.com"}</think>普通の返答です';
+      '<think>functions.exa_read:0 {"url":"https://example.com"}</think>普通の返答です';
 
     const ctx: ProviderContext = {
       log: () => {},
@@ -476,14 +554,14 @@ describe('Security invariants', () => {
     expect(openaiRequestBodies).toHaveLength(1);
   });
 
-  it('blocks private/loopback/metadata URLs in jinaRead', async () => {
-    expect(await jinaRead('http://127.0.0.1:8080/secret')).toContain(
+  it('blocks private/loopback/metadata URLs in exaContents', async () => {
+    expect(await exaContents('http://127.0.0.1:8080/secret')).toContain(
       'private or local URLs are not allowed'
     );
     expect(
-      await jinaRead('http://169.254.169.254/latest/meta-data/')
+      await exaContents('http://169.254.169.254/latest/meta-data/')
     ).toContain('private or local URLs are not allowed');
-    expect(await jinaRead('http://localhost:3000/')).toContain(
+    expect(await exaContents('http://localhost:3000/')).toContain(
       'private or local URLs are not allowed'
     );
   });

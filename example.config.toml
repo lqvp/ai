@@ -213,26 +213,20 @@ maxPostsPerDay = 1             # 1日の投稿上限
 maxErrorRetries = 5            # 連続エラーで停止するまでの回数（0〜100）
 errorCooldownMs = 3600000      # エラー後の待機時間 (ミリ秒)
 
-# Jina AI 設定（OpenAI互換プロバイダー使用時のみ有効）
-# jina.ai のReader APIを jina_read ツール呼び出し経由で利用できるようにします。
-[integrations.jina]
-enabled = false # Jinaツール機能の有効/無効
-apiKey = "token" # Jina APIキー（省略時は無償レートのReader APIを使用）
-
-[integrations.jina.read]
-enabled = true      # jina_read ツールを送信するか
-tokenBudget = 0     # 読み取り時のトークン予算 (0 または未指定で省略)
-
-# Exa AI 検索設定（OpenAI互換プロバイダー使用時のみ有効）
-# api.exa.ai の検索APIをツール呼び出し経由で利用できるようにします。
-# apiKey がある場合のみ検索ツールが有効化されます。
+# Exa AI 検索・URL本文抽出設定（OpenAI互換プロバイダー使用時のみ有効）
+# api.exa.ai の検索APIとContents APIをツール呼び出し経由で利用できるようにします。
+# apiKey がある場合のみ検索・本文抽出ツールが有効化されます。
 [integrations.exa]
 enabled = false # Exaツール機能の有効/無効
-apiKey = "token" # Exa APIキー（検索を使うために必須）
+apiKey = "token" # Exa APIキー（検索・本文抽出を使うために必須）
 
 [integrations.exa.search]
 enabled = true  # exa_search ツールを送信するか
 maxResults = 5  # 検索結果の最大件数 (1-5)
+
+[integrations.exa.read]
+enabled = true       # exa_read ツールを送信するか
+maxCharacters = 4000 # URL本文の最大文字数 (1-5000000)
 
 # アップデートチェッカー設定
 [updateChecker]
