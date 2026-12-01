@@ -734,8 +734,13 @@ function validateConnectionSections(
     if (isObject(bot.userAgent)) {
       for (const key of ['http', 'websocket'] as const) {
         const value = bot.userAgent[key];
-        if (typeof value === 'string' && /[^\x09\x20-\x7e\x80-\xff]/.test(value)) {
-          issues.push(`bot.userAgent.${key} はHTTPヘッダーで送信可能な文字のみで指定してください`);
+        if (
+          typeof value === 'string' &&
+          /[^\x09\x20-\x7e\x80-\xff]/.test(value)
+        ) {
+          issues.push(
+            `bot.userAgent.${key} はHTTPヘッダーで送信可能な文字のみで指定してください`
+          );
         }
       }
     }
