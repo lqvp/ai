@@ -141,8 +141,8 @@ export async function genTextByOpenaiDetailed(
 
   // Misskey の読み取り系ツールは全員に開放し、副作用のあるリアクションだけ
   // マスター専用にする。Web ツールは従来通り allowWebTools 許可時のみ有効化。
-  const exaConfig = config.exa;
-  const jinaConfig = config.jina;
+  const exaConfig = config.integrations.exa;
+  const jinaConfig = config.integrations.jina;
   const baseMisskeyTools =
     msg != null ? (ctx.getMisskeyTools?.() ?? null) : null;
   const hasReplyChainContext =
@@ -159,6 +159,7 @@ export async function genTextByOpenaiDetailed(
   const toolRuntime = buildOpenaiTools(exaConfig, jinaConfig, misskeyTools, {
     allowWebTools,
     allowMisskeyTools: misskeyTools != null,
+    maxRounds: config.aichat.tools?.maxRounds,
   });
   const allowedTools = new Set(
     toolRuntime.tools.map((tool) => tool.function.name)

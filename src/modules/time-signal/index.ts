@@ -15,7 +15,7 @@ export default class extends Module {
 
   @bindThis
   public install(): false | {} {
-    if (config.timeSignalEnabled === false) return false;
+    if (config.features.timeSignal === false) return false;
 
     this.scheduleNextPost();
 

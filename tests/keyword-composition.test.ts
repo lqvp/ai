@@ -4,11 +4,12 @@ import {
   maybePostKeywordComposition,
   type KeywordCompositionDeps,
 } from '../src/modules/aichat/keyword-composition.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 
 function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       host: 'https://example.com/',
       i: 'token',
       gemini: { enabled: true, apiKey: 'key' },

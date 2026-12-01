@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Ai from '../src/ai.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import UpdateCheckerModule from '../src/modules/update-checker/index.js';
 
 vi.mock('got', () => ({ default: vi.fn() }));
@@ -15,7 +16,7 @@ function createModule(
   repository = 'lqvp/ai'
 ) {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       host: 'https://example.com',
       i: 'test-token',
       master: 'master',
@@ -24,7 +25,7 @@ function createModule(
         repository,
         intervalMinutes,
       },
-    } as Parameters<typeof resolveConfig>[0])
+    })
   );
 
   const doc = {

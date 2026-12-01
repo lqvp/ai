@@ -117,11 +117,11 @@ export async function genTextByGeminiDetailed(
     contents,
     systemInstruction,
     ...(tools.length > 0 ? { tools } : {}),
-    ...(config.gemini?.thinkingBudget !== undefined
+    ...(config.llm.gemini?.thinkingBudget !== undefined
       ? {
           generationConfig: {
             thinkingConfig: {
-              thinkingBudget: config.gemini.thinkingBudget,
+              thinkingBudget: config.llm.gemini.thinkingBudget,
             },
           },
         }

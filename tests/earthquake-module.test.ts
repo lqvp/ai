@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Ai from '../src/ai.js';
 import type { PostParam } from '../src/api/APIClient.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import EarthquakeModule from '../src/modules/earthquake_warning/index.js';
 import type {
   P2PQuakeEarthquakeData,
@@ -29,14 +30,14 @@ type Harness = {
 
 function createHarness(persistedData: Record<string, unknown> = {}) {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       ...BASE_CONFIG,
       earthquakeWarning: {
         enabled: true,
         minIntensityThreshold: 3,
         minMagnitudeForWeak: 4.0,
       },
-    } as Parameters<typeof resolveConfig>[0])
+    })
   );
 
   const doc = {

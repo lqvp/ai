@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import loki from 'lokijs';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type 藍 from '../src/ai.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import { ContextRepository } from '../src/database/repositories.js';
 import type Message from '../src/message.js';
 import type { User } from '../src/misskey/types.js';
@@ -60,7 +61,7 @@ beforeAll(async () => {
 
   memoryDir = mkdtempSync(join(tmpdir(), 'ai-aichat-security-'));
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       host: baseUrl,
       i: 'token',
       memoryDir,
@@ -430,7 +431,7 @@ describe('Security invariants', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ai-openai-budget-'));
     tempDirs.push(dir);
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: baseUrl,
         i: 'token',
         memoryDir: dir,
@@ -491,7 +492,7 @@ describe('Security invariants', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ai-aichat-quote-sec-'));
     tempDirs.push(dir);
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: baseUrl,
         i: 'token',
         master: 'admin',

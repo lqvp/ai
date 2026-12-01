@@ -126,25 +126,25 @@ export function formatBasicFeatures(): string {
   const lines: string[] = [
     CONFIG_LABELS.sections.basicFeatures,
     `- ${CONFIG_LABELS.basic.keywordEnabled}: ${formatBooleanSetting(
-      config.keywordEnabled
+      config.features.keyword
     )}`,
     `- ${CONFIG_LABELS.basic.reversiEnabled}: ${formatBooleanSetting(
-      config.reversiEnabled
+      config.features.reversi
     )}`,
     `- ${CONFIG_LABELS.basic.notingEnabled}: ${formatBooleanSetting(
-      config.notingEnabled
+      config.features.noting
     )}`,
     `- ${CONFIG_LABELS.basic.chartEnabled}: ${formatBooleanSetting(
-      config.chartEnabled
+      config.features.chart
     )}`,
     `- ${CONFIG_LABELS.basic.timeSignalEnabled}: ${formatBooleanSetting(
-      config.timeSignalEnabled
+      config.features.timeSignal
     )}`,
     `- ${CONFIG_LABELS.basic.serverMonitoring}: ${formatBooleanSetting(
-      config.serverMonitoring
+      config.features.serverMonitoring
     )}`,
     `- ${CONFIG_LABELS.basic.checkEmojisEnabled}: ${formatBooleanSetting(
-      config.checkEmojisEnabled
+      config.features.checkEmojis
     )}`,
   ];
   return lines.join('\n') + '\n';
@@ -154,10 +154,10 @@ export function formatGameFeatures(): string {
   const lines: string[] = [
     CONFIG_LABELS.sections.gameFeatures,
     `- ${CONFIG_LABELS.game.mazeEnable}: ${formatBooleanSetting(
-      config.mazeEnable
+      config.features.maze
     )}`,
     `- ${CONFIG_LABELS.game.pollEnable}: ${formatBooleanSetting(
-      config.pollEnable
+      config.features.poll
     )}`,
   ];
   return lines.join('\n') + '\n';
@@ -167,84 +167,84 @@ export function formatPostSettings(): string {
   const lines: string[] = [
     CONFIG_LABELS.sections.postSettings,
     `- ${CONFIG_LABELS.post.postNotPublic}: ${formatBooleanSetting(
-      config.postNotPublic
+      config.posting.forceNonPublic
     )}`,
     `- ${CONFIG_LABELS.post.defaultVisibility}: ${safeConfigValue(
-      config.defaultVisibility
+      config.posting.defaultVisibility
     )}`,
   ];
   return lines.join('\n') + '\n';
 }
 
 export function formatAIFeatures(): string {
-  if (!config.gemini) return '';
+  if (!config.llm.gemini) return '';
 
   const lines: string[] = [CONFIG_LABELS.sections.aiFeatures];
 
   lines.push(
     `- ${CONFIG_LABELS.ai.enabled}: ${formatBooleanSetting(
-      config.gemini.enabled
+      config.llm.gemini.enabled
     )}`
   );
   lines.push(
-    `- ${CONFIG_LABELS.ai.model}: ${safeConfigValue(config.gemini.model)}`
+    `- ${CONFIG_LABELS.ai.model}: ${safeConfigValue(config.llm.gemini.model)}`
   );
   lines.push(
     `- ${CONFIG_LABELS.ai.thinkingBudget}: ${safeConfigValue(
-      config.gemini.thinkingBudget
+      config.llm.gemini.thinkingBudget
     )}`
   );
 
-  if (config.gemini.autoNote) {
+  if (config.aichat.autoNote) {
     lines.push(
       `- ${CONFIG_LABELS.ai.autoNoteEnabled}: ${formatBooleanSetting(
-        config.gemini.autoNote.enabled
+        config.aichat.autoNote.enabled
       )}`
     );
     lines.push(
       `- ${CONFIG_LABELS.ai.autoNoteProbability}: ${safeConfigValue(
-        config.gemini.autoNote.probability
+        config.aichat.autoNote.probability
       )}`
     );
     lines.push(
       `- ${CONFIG_LABELS.ai.autoNoteInterval}: ${safeConfigValue(
-        config.gemini.autoNote.intervalMinutes
+        config.aichat.autoNote.intervalMinutes
       )}分`
     );
     lines.push(
       `- ${CONFIG_LABELS.ai.autoNoteDisableNight}: ${formatBooleanSetting(
-        config.gemini.autoNote.disableNightPosting
+        config.aichat.autoNote.disableNightPosting
       )}`
     );
   }
 
-  if (config.gemini.randomTalk) {
+  if (config.aichat.randomTalk) {
     lines.push(
       `- ${CONFIG_LABELS.ai.randomTalkEnabled}: ${formatBooleanSetting(
-        config.gemini.randomTalk.enabled
+        config.aichat.randomTalk.enabled
       )}`
     );
     lines.push(
       `- ${CONFIG_LABELS.ai.randomTalkProbability}: ${safeConfigValue(
-        config.gemini.randomTalk.probability
+        config.aichat.randomTalk.probability
       )}`
     );
     lines.push(
       `- ${CONFIG_LABELS.ai.randomTalkFollowingOnly}: ${formatBooleanSetting(
-        config.gemini.randomTalk.followingOnly
+        config.aichat.randomTalk.followingOnly
       )}`
     );
   }
 
-  if (config.gemini.chat) {
+  if (config.aichat.chat) {
     lines.push(
       `- ${CONFIG_LABELS.ai.chatEnabled}: ${formatBooleanSetting(
-        config.gemini.chat.enabled
+        config.aichat.chat.enabled
       )}`
     );
     lines.push(
       `- ${CONFIG_LABELS.ai.chatGrounding}: ${formatBooleanSetting(
-        config.gemini.chat.groundingWithGoogleSearch
+        config.aichat.chat.groundingWithGoogleSearch
       )}`
     );
   }
@@ -325,38 +325,38 @@ export function formatOtherSettings(): string {
   const lines: string[] = [CONFIG_LABELS.sections.others];
 
   const weatherHour =
-    config.weatherAutoNoteHour !== null &&
-    config.weatherAutoNoteHour !== undefined
-      ? `${config.weatherAutoNoteHour}時`
+    config.weather?.autoNoteHour !== null &&
+    config.weather?.autoNoteHour !== undefined
+      ? `${config.weather?.autoNoteHour}時`
       : FORMAT_DEFAULTS.notSet;
   lines.push(`- ${CONFIG_LABELS.others.weatherAutoNoteHour}: ${weatherHour}`);
   lines.push(
     `- ${CONFIG_LABELS.others.weatherAutoNotePref}: ${safeConfigValue(
-      config.weatherAutoNotePref
+      config.weather?.autoNotePref
     )}`
   );
 
-  if (config.imagen) {
+  if (config.integrations.imagen) {
     lines.push(
       `- ${CONFIG_LABELS.others.imagenEnabled}: ${formatBooleanSetting(
-        config.imagen.enabled
+        config.integrations.imagen.enabled
       )}`
     );
     lines.push(
       `- ${CONFIG_LABELS.others.imagenModel}: ${safeConfigValue(
-        config.imagen.model
+        config.integrations.imagen.model
       )}`
     );
   }
 
-  if (config.veo) {
+  if (config.integrations.veo) {
     lines.push(
       `- ${CONFIG_LABELS.others.veoEnabled}: ${formatBooleanSetting(
-        config.veo.enabled
+        config.integrations.veo.enabled
       )}`
     );
     lines.push(
-      `- ${CONFIG_LABELS.others.veoModel}: ${safeConfigValue(config.veo.model)}`
+      `- ${CONFIG_LABELS.others.veoModel}: ${safeConfigValue(config.integrations.veo.model)}`
     );
   }
 

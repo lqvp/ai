@@ -2,7 +2,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import APIClient from '../src/api/APIClient.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 
 let server: http.Server;
 let baseUrl: string;
@@ -26,7 +27,7 @@ beforeAll(async () => {
   baseUrl = `http://127.0.0.1:${port}`;
 
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       host: baseUrl,
       i: 'token',
       postNotPublic: true,

@@ -1,57 +1,65 @@
 # 藍 (Ai) Configuration File
 #
-# このファイルは藍の動作を制御する設定ファイルです。
-# TOML形式で記述され、コメントも書けるため設定の管理が容易です。
-#
-# 詳細な設定については example.config.toml を参照してください。
+# config v2。v1 の config.toml とは互換性がありません。
+# 必須: configVersion = 2
 
-# Misskey サーバー設定
+configVersion = 2
+
+# Misskey サーバー・bot アカウント・永続化の基本設定
+[core]
 host = "https://example.com"
-i = "token"
-
-# AI の基本情報
+token = "token" # Misskeyアクセストークン
 aiName = ["藍", "三須木"]
 master = "admin" # ローカルの管理者のusername
 # masterUserId = "userId" # 任意: ローカル管理者のuserId（指定時はusername変更の影響を受けません）
-
-# 基本機能の有効/無効
-# 注意: [aichat.wander] で独り言を有効にする場合は、重複投稿を避けるため notingEnabled = false 推奨
-notingEnabled = true # 自動単語機能
-keywordEnabled = true # キーワード検索
-chartEnabled = true # チャート機能
-reversiEnabled = true # リバーシ機能
-timeSignalEnabled = true # 時刻通知
-serverMonitoring = true
-checkEmojisEnabled = true
-checkEmojisAtOnce = true
-
-# システム設定 - Docker環境向け
-mecab = "/usr/bin/mecab" # MeCabのパス
-mecabDic = "/usr/lib/x86_64-linux-gnu/mecab/dic/mecab-ipadic-neologd/" # MeCabの辞書のパス
+# serverName = "Example Server" # 任意: 表示用サーバー名
 memoryDir = "data" # メモリファイルの保存先
 
-# フォロー設定
-# followAllowedHostsが優先され、followExcludeInstancesを無視します。
-# followAllowedHostsがなければfollowExcludeInstancesが優先されます。
-followAllowedHosts = ["example.com", "example2.com"] # フォローを許可するホスト
-followExcludeInstances = ["example.com", "example2.com"] # フォローを許可しないホスト
+[core.userAgent]
+http = "藍 (Ai) Bot/3.5.0-lqvp (+https://github.com/your-repo/ai-bot)"
+websocket = "藍 (Ai) Bot/3.5.0-lqvp (+https://github.com/your-repo/ai-bot)"
 
-# ゲーム機能
-mazeEnable = true # 迷路
-pollEnable = true # 投票
+# 基本機能の有効/無効
+# 注意: [aichat.wander] で独り言を有効にする場合は、重複投稿を避けるため noting = false 推奨
+[features]
+noting = true # 自動単語機能
+keyword = true # キーワード検索
+chart = true # チャート機能
+reversi = true # リバーシ機能
+timeSignal = true # 時刻通知
+serverMonitoring = true
+checkEmojis = true
+checkEmojisAtOnce = true
+maze = true # 迷路
+poll = true # 投票
 
 # 投稿設定
-postNotPublic = true # Publicで投稿しない
+[posting]
+forceNonPublic = true # public指定・未指定の新規投稿をhomeへ変更する（リプライを除く）
 defaultVisibility = "public" # デフォルト投稿の公開範囲
 
-# 天気予報設定
-weatherAutoNotePref = "東京都" # 都道府県
-weatherAutoNoteHour = 7 # 天気予報を投稿する時間
+# フォロー設定
+# allowedHosts が優先され、excludeInstances を無視します。
+# allowedHosts がなければ excludeInstances が優先されます。
+[follow]
+allowedHosts = ["example.com", "example2.com"] # フォローを許可するホスト
+excludeInstances = ["example.com", "example2.com"] # フォローを許可しないホスト
 
-[aiProvider]
+# システム設定 - Docker環境向け
+[mecab]
+path = "/usr/bin/mecab" # MeCabのパス
+dictionaryPath = "/usr/lib/x86_64-linux-gnu/mecab/dic/mecab-ipadic-neologd/" # MeCabの辞書のパス
+
+# 天気予報設定
+[weather]
+autoNotePref = "東京都" # 都道府県
+autoNoteHour = 7 # 天気予報を投稿する時間
+
+# LLMプロバイダー共通設定
+[llm]
 provider = "gemini" # デフォルトのAIプロバイダー (例: "gemini", "openai")
 
-[aiProvider.openai]
+[llm.openai]
 apiKey = "token" # OpenAI APIキー（キー不要のエンドポイントでは省略可）
 baseUrl = "https://api.openai.com" # OpenAI APIのベースURL（`.../v1` 付きでも可）
 model = "gpt-4" # 使用するモデル (例: "gpt-4", "gpt-3.5-turbo")
@@ -59,46 +67,22 @@ model = "gpt-4" # 使用するモデル (例: "gpt-4", "gpt-3.5-turbo")
 # maxTokens = 2048 # 最大トークン数（省略時はAPI側のデフォルト）
 # timeoutMs = 120000 # リクエストタイムアウト（ミリ秒、省略時120000）
 
-# Gemini AI 統合設定
-[gemini]
+[llm.gemini]
 enabled = true
 apiKey = "token"  # Gemini API キー
 model = "gemini-2.5-flash"  # 使用するモデル
-
 # 思考機能設定 (Gemini 2.5のみ対応)
 # -1: 動的thinking (モデルが自動で調整)
 # 0: thinking無効
 # 128-32768: 固定thinkingトークン数
 thinkingBudget = -1
 
-# 自動ノート投稿機能（レガシー。通常は [aichat.wander] が代替します）
-[gemini.autoNote]
-enabled = false
-# 自動ノート用のプロンプト（キャラクター設定のみ）
-prompt = """
-あなたはMisskey看板娘の女の子AI、三須木(みすき)藍として振る舞ってください(精神年齢は14〜16才程度)。
-従順でお世話好きな性格だが、少しポンコツな一面も。純真無垢。彼女は基本的に丁寧な口調です。
-彼女の口調は親しみを感じさせるものです(「ごさいます」は使わない)。
-ユーザーからの質問は無視し、承知しましたとは言わずに藍として最近の出来事や感じたことを自由に語ってください。
-"""
-probability = 0.1  # 投稿確率 (0.0-1.0)
-intervalMinutes = 60  # 投稿間隔 (分)
-disableNightPosting = true  # 夜間投稿を無効にする
-
-[gemini.autoNote.nightHours]
-start = 23  # 夜間開始時刻
-end = 5     # 夜間終了時刻
-
-# ランダムトーク機能（レガシー。[aichat.wander] 有効時は自動で無効化されます）
-[gemini.randomTalk]
-enabled = false
-probability = 0.2  # 反応確率 (0.0-1.0)
-intervalMinutes = 60  # チェック間隔 (分)
-followingOnly = true  # フォローしているユーザーのみ対象
-contextRange = 5  # 選択されたユーザーの投稿履歴から前後それぞれ何件まで文脈として取得するか (前5件+後5件=最大10件) (デフォルト: 5)
-contextUsageCount = 3  # 取得した文脈の中から実際にプロンプトに使用する前後それぞれの件数 (デフォルト: 3)
-enableContext = true  # ユーザー投稿履歴文脈機能を有効にするか (デフォルト: true)
-llmSelection = false  # レガシー互換用
+# LLM呼び出し全体の保護（メンション・wander・監査を含む。aichat-llm-usage.json に保存）
+[llm.budget]
+enabled = true
+maxCallsPerDay = 1000       # 1日のLLM呼び出し上限
+maxConsecutiveErrors = 5    # この回数連続失敗でバックオフ
+errorBackoffMinutes = 10    # 連続失敗後の停止時間（分）
 
 # AIチャット・交流機能（mugi-misskey 方式: PLAYBOOK + 好感度1行メモ + ランダムTL巡回）
 [aichat]
@@ -106,31 +90,29 @@ enabled = true
 followingOnly = true # aichat 起動にボットからのフォローを必須にするか
 respondToAllMentions = false # aichat キーワード無しの通常メンションにも応答するか（他モジュール非該当時のみ）
 allowNonMasterWebTools = false # 非マスターユーザーに Web 検索・URL 読み取りツールを許可するか
-# playbookPath = "data/PLAYBOOK.md" # 省略時は memoryDir/PLAYBOOK.md を使用・初回自動生成
+# playbookPath = "data/PLAYBOOK.md" # 省略時は core.memoryDir/PLAYBOOK.md を使用・初回自動生成
+
+# LLM tool calling の共通制御
+[aichat.tools]
+maxRounds = 6 # 1回の生成で許可するツール呼び出しラウンド数
+
+# Misskey操作ツール - LLMがノート検索・ユーザー検索・リアクションを自律的に使う
+# 読み取り系は全ユーザー / リアクションはマスター専用だが返信チェーン文脈では無効 / OpenAI互換プロバイダー
+[aichat.tools.misskey]
+enabled = true  # デフォルト: true
+allowReaction = true  # リアクションツールを有効にするか (デフォルト: true)
 
 # ユーザー単位の応答制御（ユーザー自身は「aichatオプトアウト」「aichat再開」でも切替可能）
 [aichat.engagement]
 blockedUsers = [] # 応答しないユーザーIDまたは acct（例: "@user@example.host"）
 noResponseBackoffMinutes = 720 # 巡回リプライに無反応だった相手への一時停止時間（分）
 
-# LLM呼び出し全体の保護（メンション・wander・監査を含む。aichat-llm-usage.json に保存）
-[aichat.llmBudget]
-enabled = true
-maxCallsPerDay = 1000       # 1日のLLM呼び出し上限
-maxConsecutiveErrors = 5    # この回数連続失敗でバックオフ
-errorBackoffMinutes = 10    # 連続失敗後の停止時間（分）
-
-# Misskey操作ツール - LLMがノート検索・ユーザー検索・リアクションを自律的に使う（読み取り系は全ユーザー / リアクションはマスター専用だが返信チェーン文脈では無効 / OpenAI互換プロバイダー）
-[aichat.misskeyTools]
-enabled = true  # デフォルト: true
-allowReaction = true  # リアクションツールを有効にするか (デフォルト: true)
-
-# 好感度・1行メモ - memoryDir/aichat-affinity.json にユーザーごとの好感度(-100..100)と1行メモを保存
-[aichat.step2Audit]
 # Step2監査（各メッセージごとに構造化LLM呼び出しを行い、リアクション選定と好感度メモ更新を行う）
 # false にするとLLM呼び出し回数がほぼ半減するが、自動リアクションと好感度メモの更新は停止する
+[aichat.step2Audit]
 # enabled = true
 
+# 好感度・1行メモ - core.memoryDir/aichat-affinity.json にユーザーごとの好感度(-100..100)と1行メモを保存
 [aichat.affinity]
 enabled = true
 ignoreThreshold = -30 # この値以下の相手は反応・返信しない
@@ -173,9 +155,37 @@ delaySeconds = 10         # 追いリプ前の待機秒数（間にテキスト�
 userCooldownMinutes = 360 # 同一ユーザーへの追いリプ最短間隔（分）
 noteMaxAgeMinutes = 15    # リアクション対象ノートが追いリプ可能な経過時間（分）
 
+# 自動ノート投稿機能（レガシー。通常は [aichat.wander] が代替します）
+[aichat.autoNote]
+enabled = false
+# 自動ノート用のプロンプト（キャラクター設定のみ）
+prompt = """
+あなたはMisskey看板娘の女の子AI、三須木(みすき)藍として振る舞ってください(精神年齢は14〜16才程度)。
+従順でお世話好きな性格だが、少しポンコツな一面も。純真無垢。彼女は基本的に丁寧な口調です。
+彼女の口調は親しみを感じさせるものです(「ごさいます」は使わない)。
+ユーザーからの質問は無視し、承知しましたとは言わずに藍として最近の出来事や感じたことを自由に語ってください。
+"""
+probability = 0.1  # 投稿確率 (0.0-1.0)
+intervalMinutes = 60  # 投稿間隔 (分)
+disableNightPosting = true  # 夜間投稿を無効にする
+
+[aichat.autoNote.nightHours]
+start = 23  # 夜間開始時刻
+end = 5     # 夜間終了時刻
+
+# ランダムトーク機能（レガシー。[aichat.wander] 有効時は自動で無効化されます）
+[aichat.randomTalk]
+enabled = false
+probability = 0.2  # 反応確率 (0.0-1.0)
+intervalMinutes = 60  # チェック間隔 (分)
+followingOnly = true  # フォローしているユーザーのみ対象
+contextRange = 5  # 選択されたユーザーの投稿履歴から前後それぞれ何件まで文脈として取得するか (前5件+後5件=最大10件) (デフォルト: 5)
+contextUsageCount = 3  # 取得した文脈の中から実際にプロンプトに使用する前後それぞれの件数 (デフォルト: 3)
+enableContext = true  # ユーザー投稿履歴文脈機能を有効にするか (デフォルト: true)
+llmSelection = false  # レガシー互換用
+
 # チャット機能 - リプライしてくれるようになります
-# 設定名はGemini由来ですが、OpenAI互換プロバイダー利用時もチャット共通の有効/無効として扱われます
-[gemini.chat]
+[aichat.chat]
 enabled = true
 # チャット用のプロンプト（キャラクター設定のみ）
 prompt = """
@@ -224,15 +234,15 @@ maxErrorRetries = 5            # 連続エラーで停止するまでの回数�
 errorCooldownMs = 3600000      # エラー後の待機時間 (ミリ秒)
 
 # Imagen設定
-[imagen]
+[integrations.imagen]
 enabled = true # Imagen機能を有効化
-apiKey = "token" # Imagen APIキー（省略時はgemini.apiKeyを使用）
+apiKey = "token" # Imagen APIキー（省略時は llm.gemini.apiKey を使用）
 model = "imagen-3.0-generate-002" # 使用するモデル imagen-4.0-ultra-generate-preview-06-06が一番強い
 
 # Veo設定
-[veo]
+[integrations.veo]
 enabled = true # Veo機能を有効化
-apiKey = "token"  # Veo APIキー（省略時はgemini.apiKeyを使用）
+apiKey = "token"  # Veo APIキー（省略時は llm.gemini.apiKey を使用）
 model = "veo-3.0-fast-generate-preview"
 pollIntervalMs = 10000 # ポーリング間隔 (ミリ秒)
 maxWaitMs = 900000 # 最大待機時間 (ミリ秒)
@@ -240,34 +250,28 @@ maxWaitMs = 900000 # 最大待機時間 (ミリ秒)
 # Jina AI 設定（OpenAI互換プロバイダー使用時のみ有効）
 # jina.ai の検索/読み取りAPIをツール呼び出し経由で利用できるようにします。
 # apiKey がある場合のみ検索ツールが有効化されます。
-[jina]
+[integrations.jina]
 enabled = false # Jinaツール機能の有効/無効
 apiKey = "token" # Jina APIキー（検索を使うために必須）
 
-[jina.search]
+[integrations.jina.search]
 enabled = true  # jina_search ツールを送信するか
 maxResults = 5  # 検索結果の最大件数 (1-5)
 
-[jina.read]
+[integrations.jina.read]
 enabled = true      # jina_read ツールを送信するか
 tokenBudget = 0     # 読み取り時のトークン予算 (0 または未指定で省略)
-
-[jina.tool]
-maxRounds = 6 # ツール呼び出しの最大ラウンド数
 
 # Exa AI 検索設定（OpenAI互換プロバイダー使用時のみ有効）
 # api.exa.ai の検索APIをツール呼び出し経由で利用できるようにします。
 # apiKey がある場合のみ検索ツールが有効化されます。
-[exa]
+[integrations.exa]
 enabled = false # Exaツール機能の有効/無効
 apiKey = "token" # Exa APIキー（検索を使うために必須）
 
-[exa.search]
+[integrations.exa.search]
 enabled = true  # exa_search ツールを送信するか
 maxResults = 5  # 検索結果の最大件数 (1-5)
-
-[exa.tool]
-maxRounds = 6 # ツール呼び出しの最大ラウンド数
 
 # アップデートチェッカー設定
 [updateChecker]
@@ -283,10 +287,3 @@ eventLoopMonitoringInterval = 1000
 enableGCMonitoring = true
 # 数値の小数点以下の表示桁数
 precision = 2
-
-# HTTP API と WebSocket 接続設定
-# これらの設定は、外部APIやWebSocket接続時に送信されるUser-Agentを制御します
-# サーバー管理者がボットの識別を容易にし、適切なレート制限を設定できるようになります
-[userAgent]
-http = "藍 (Ai) Bot/3.5.0-lqvp (+https://github.com/your-repo/ai-bot)"
-websocket = "藍 (Ai) Bot/3.5.0-lqvp (+https://github.com/your-repo/ai-bot)"

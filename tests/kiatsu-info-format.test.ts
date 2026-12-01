@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { initConfig } from '../src/config/index.js';
-import { resolveConfig } from '../src/config/schema.js';
+import { resolveTestConfig } from './test-config.js';
 import { formatPressureSettings } from '../src/modules/info/format.js';
 
 const BASE = {
@@ -9,21 +9,13 @@ const BASE = {
 } as const;
 
 function render(kiatsu: Record<string, unknown>): string {
-  initConfig(
-    resolveConfig({ ...BASE, kiatsu } as unknown as Parameters<
-      typeof resolveConfig
-    >[0])
-  );
+  initConfig(resolveTestConfig({ ...BASE, kiatsu }));
   return formatPressureSettings();
 }
 
 describe('/info の気圧設定表示', () => {
   afterEach(() => {
-    initConfig(
-      resolveConfig({ ...BASE, kiatsu: {} } as unknown as Parameters<
-        typeof resolveConfig
-      >[0])
-    );
+    initConfig(resolveTestConfig({ ...BASE, kiatsu: {} }));
   });
 
   it('地点名を出す', () => {
@@ -55,7 +47,7 @@ describe('/info の気圧設定表示', () => {
   });
 
   it('kiatsu セクション未定義なら空文字、空白地名は未設定として整形する', () => {
-    initConfig(resolveConfig({ ...BASE }));
+    initConfig(resolveTestConfig({ ...BASE }));
     expect(formatPressureSettings()).toBe('');
 
     const text = render({

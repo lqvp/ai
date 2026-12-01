@@ -13,7 +13,7 @@ export default class extends Module {
 
   @bindThis
   public install() {
-    if (!config.mazeEnable) {
+    if (!config.features.maze) {
       return false;
     }
     this.every(1000 * 60 * 3, this.post, { immediate: true });

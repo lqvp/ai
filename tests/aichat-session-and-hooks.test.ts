@@ -5,7 +5,8 @@ import loki from 'lokijs';
 import type * as Misskey from 'misskey-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 藍, { type HandlerResult } from '../src/ai.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import { ContextRepository } from '../src/database/repositories.js';
 import type Message from '../src/message.js';
 import type { Note, User } from '../src/misskey/types.js';
@@ -35,7 +36,7 @@ function createTempDir(): string {
 
 beforeEach(() => {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       host: 'https://example.com',
       i: 'token',
       master: 'admin',
@@ -83,7 +84,7 @@ function createFakeMessage(
 
 function installModuleForContextTest(dir: string, db: loki) {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       host: 'https://example.com',
       i: 'token',
       master: 'admin',
@@ -314,7 +315,7 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
 
   it('honors gemini.chat.enabled=false even when aichat module is explicitly enabled', async () => {
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: 'https://example.com',
         i: 'token',
         master: 'admin',

@@ -262,8 +262,8 @@ export default class extends Module {
 
   @bindThis
   private async mentionHook(msg: Message) {
-    const allowedHosts = config.followAllowedHosts || [];
-    const followExcludeInstances = config.followExcludeInstances || [];
+    const allowedHosts = config.follow.allowedHosts || [];
+    const followExcludeInstances = config.follow.excludeInstances || [];
 
     // Master用コマンド処理
     if (this.isMasterUser(msg)) {

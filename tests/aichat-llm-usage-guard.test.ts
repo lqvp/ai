@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import { isBlockedAichatUser } from '../src/modules/aichat/engagement.js';
 import { LlmUsageGuard } from '../src/modules/aichat/llm-usage-guard.js';
 
@@ -23,7 +24,7 @@ afterEach(() => {
 describe('engagement blocklist', () => {
   it('matches blocked users by id or normalized acct', () => {
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: 'https://example.com',
         i: 'token',
         aichat: {
@@ -54,7 +55,7 @@ describe('LlmUsageGuard', () => {
   it('persists the daily call budget across restart', async () => {
     const dir = createTempDir();
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: 'https://example.com',
         i: 'token',
         aichat: { llmBudget: { maxCallsPerDay: 1 } },
@@ -76,7 +77,7 @@ describe('LlmUsageGuard', () => {
   it('backs off after consecutive LLM failures and resets on success', async () => {
     const dir = createTempDir();
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: 'https://example.com',
         i: 'token',
         aichat: {
@@ -111,7 +112,7 @@ describe('LlmUsageGuard', () => {
   it('backs off structured JSON failures without blocking normal chat calls', async () => {
     const dir = createTempDir();
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: 'https://example.com',
         i: 'token',
         aichat: {
@@ -148,7 +149,7 @@ describe('LlmUsageGuard', () => {
   it('resets the shared consecutive error count when a structured call succeeds', async () => {
     const dir = createTempDir();
     initConfig(
-      resolveConfig({
+      resolveTestConfig({
         host: 'https://example.com',
         i: 'token',
         aichat: {

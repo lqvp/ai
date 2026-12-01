@@ -4,7 +4,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import {
   callStructuredJson,
   extractJsonObject,
@@ -46,7 +47,7 @@ beforeAll(async () => {
   const { port } = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${port}`;
   memoryDir = mkdtempSync(join(tmpdir(), 'ai-structured-llm-'));
-  initConfig(resolveConfig({ host: baseUrl, i: 'token', memoryDir }));
+  initConfig(resolveTestConfig({ host: baseUrl, i: 'token', memoryDir }));
 });
 
 afterAll(async () => {

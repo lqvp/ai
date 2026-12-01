@@ -25,14 +25,14 @@ export type AutoNoteDeps = {
 export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
   const { log } = deps;
 
-  if (!config.gemini?.enabled || !config.gemini?.autoNote?.enabled) {
+  if (!config.llm.gemini?.enabled || !config.aichat.autoNote?.enabled) {
     return;
   }
 
-  if (config.gemini.autoNote.disableNightPosting) {
+  if (config.aichat.autoNote.disableNightPosting) {
     const hour = nowHour();
-    const nightStart = config.gemini.autoNote.nightHours?.start ?? 23;
-    const nightEnd = config.gemini.autoNote.nightHours?.end ?? 5;
+    const nightStart = config.aichat.autoNote.nightHours?.start ?? 23;
+    const nightEnd = config.aichat.autoNote.nightHours?.end ?? 5;
 
     if (hour >= nightStart || hour < nightEnd) {
       log(`深夜のため自動ノート投稿をスキップします（${hour}時）`);
@@ -40,7 +40,7 @@ export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
     }
   }
 
-  const probability = config.gemini.autoNote.probability;
+  const probability = config.aichat.autoNote.probability;
   if (probability !== undefined && !Number.isNaN(probability)) {
     if (Math.random() >= probability) {
       log(
@@ -56,7 +56,7 @@ export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
   const openaiSettings = provider === 'openai' ? resolveOpenaiSettings() : null;
   const apiKey = openaiSettings
     ? openaiSettings.apiKey || ''
-    : config.gemini?.apiKey || '';
+    : config.llm.gemini?.apiKey || '';
   const apiUrl = openaiSettings ? openaiSettings.apiUrl : getGeminiApiUrl();
 
   const requiresOpenaiKey =
@@ -66,7 +66,7 @@ export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
   if (
     (!openaiSettings && !apiKey) ||
     (requiresOpenaiKey && !apiKey) ||
-    !config.gemini.autoNote.prompt
+    !config.aichat.autoNote.prompt
   ) {
     log('APIキーまたは自動ノート用プロンプトが設定されていません。');
     return;
@@ -74,7 +74,7 @@ export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
 
   const aiChat: AiChat = {
     question: '',
-    prompt: config.gemini.autoNote.prompt,
+    prompt: config.aichat.autoNote.prompt,
     api: apiUrl,
     key: apiKey || '',
     fromMention: false,

@@ -14,12 +14,12 @@ export default class extends Module {
   public readonly name = 'veo';
 
   private get apiKey(): string | undefined {
-    return config.veo?.apiKey || config.gemini?.apiKey;
+    return config.integrations.veo?.apiKey || config.llm.gemini?.apiKey;
   }
 
   @bindThis
   public install() {
-    if (!config.veo?.enabled || !this.apiKey) {
+    if (!config.integrations.veo?.enabled || !this.apiKey) {
       this.log('Veo機能が無効、またはAPIキーが設定されていません');
       return false;
     }
@@ -38,9 +38,9 @@ export default class extends Module {
     return {
       apiKey: this.apiKey,
       log: (message: string) => this.log(message),
-      model: config.veo?.model,
-      pollIntervalMs: config.veo?.pollIntervalMs,
-      maxWaitMs: config.veo?.maxWaitMs,
+      model: config.integrations.veo?.model,
+      pollIntervalMs: config.integrations.veo?.pollIntervalMs,
+      maxWaitMs: config.integrations.veo?.maxWaitMs,
     };
   }
 
@@ -50,7 +50,7 @@ export default class extends Module {
       return false;
     }
 
-    if (!config.veo?.enabled || !this.apiKey) {
+    if (!config.integrations.veo?.enabled || !this.apiKey) {
       msg.reply(serifs.aichat.nothing('veo'));
       return false;
     }

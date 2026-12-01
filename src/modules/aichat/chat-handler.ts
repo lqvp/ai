@@ -82,7 +82,7 @@ export class ChatHandler {
   ): Promise<ChatHandleResult> {
     const { ai, history, log } = this.deps;
 
-    const explicitlyDisabledChat = config.gemini?.chat?.enabled === false;
+    const explicitlyDisabledChat = config.aichat.chat?.enabled === false;
     if (exist.fromMention && explicitlyDisabledChat) {
       log('チャット機能が無効のためメンションをスキップします');
       return { status: 'failed' };
@@ -92,7 +92,7 @@ export class ChatHandler {
     const allowWebTools =
       isMaster || config.aichat?.allowNonMasterWebTools === true;
 
-    const prompt = config.gemini?.chat?.prompt ?? '';
+    const prompt = config.aichat.chat?.prompt ?? '';
 
     if (allowWebTools && msg.includes([GROUNDING_TARGET])) {
       exist.grounding = true;
@@ -100,7 +100,7 @@ export class ChatHandler {
     if (
       allowWebTools &&
       exist.fromMention &&
-      config.gemini?.chat?.groundingWithGoogleSearch
+      config.aichat.chat?.groundingWithGoogleSearch
     ) {
       exist.grounding = true;
     }
@@ -158,7 +158,7 @@ export class ChatHandler {
       provider === 'openai' ? resolveOpenaiSettings() : null;
     const apiKey = openaiSettings
       ? openaiSettings.apiKey || ''
-      : config.gemini?.apiKey || '';
+      : config.llm.gemini?.apiKey || '';
 
     const requiresOpenaiKey =
       openaiSettings != null &&

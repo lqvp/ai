@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Ai from '../src/ai.js';
 import type { PostParam } from '../src/api/APIClient.js';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import type Message from '../src/message.js';
 import KiatsuModule from '../src/modules/kiatsu/index.js';
 import type {
@@ -56,10 +57,10 @@ function createHarness(
   persistedData: Record<string, unknown> = {}
 ) {
   initConfig(
-    resolveConfig({
+    resolveTestConfig({
       ...BASE_CONFIG,
       kiatsu: kiatsuConfig,
-    } as Parameters<typeof resolveConfig>[0])
+    })
   );
 
   const doc = { module: 'kiatsu', data: { ...persistedData } };

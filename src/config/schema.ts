@@ -3,184 +3,218 @@
  * I/O は行わない（純粋な変換のみ）。
  */
 
-export type Config = {
-  configVersion?: number;
-  host: string;
-  serverName?: string;
-  i: string;
-  aiName?: string[];
-  master?: string;
-  masterUserId?: string;
-  wsUrl: string;
-  apiUrl: string;
-  userAgent?: {
-    http?: string;
-    websocket?: string;
+export type OpenaiProviderConfig = {
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
+  jsonMode?: 'none' | 'json_object';
+};
+
+export type GeminiProviderConfig = {
+  enabled?: boolean;
+  apiKey?: string;
+  model?: string;
+  thinkingBudget?: number;
+};
+
+export type AutoNoteConfig = {
+  enabled?: boolean;
+  prompt?: string;
+  probability?: number;
+  intervalMinutes?: number;
+  disableNightPosting?: boolean;
+  nightHours?: {
+    start?: number;
+    end?: number;
   };
-  keywordEnabled: boolean;
-  reversiEnabled: boolean;
-  notingEnabled: boolean;
-  chartEnabled: boolean;
-  timeSignalEnabled: boolean;
-  serverMonitoring: boolean;
-  checkEmojisEnabled?: boolean;
-  checkEmojisAtOnce?: boolean;
-  aiProvider?: {
-    provider?: 'gemini' | 'openai';
-    openai?: {
-      apiKey?: string;
-      baseUrl?: string;
-      model?: string;
-      temperature?: number;
-      maxTokens?: number;
-      timeoutMs?: number;
-      jsonMode?: 'none' | 'json_object';
-    };
+};
+
+export type RandomTalkConfig = {
+  enabled?: boolean;
+  probability?: number;
+  intervalMinutes?: number;
+  followingOnly?: boolean;
+  contextRange?: number;
+  contextUsageCount?: number;
+  enableContext?: boolean;
+  /** LLMによるランダムトーク対象ノートの選択（OpenAI互換プロバイダーのみ） */
+  llmSelection?: boolean;
+};
+
+export type AichatChatConfig = {
+  enabled?: boolean;
+  prompt?: string;
+  groundingWithGoogleSearch?: boolean;
+};
+
+export type LlmBudgetConfig = {
+  enabled?: boolean;
+  maxCallsPerDay?: number;
+  maxConsecutiveErrors?: number;
+  errorBackoffMinutes?: number;
+};
+
+export type MisskeyToolsConfig = {
+  enabled?: boolean;
+  allowReaction?: boolean;
+};
+
+export type AichatConfig = {
+  /** aichat モジュールの明示的な有効化/無効化 */
+  enabled?: boolean;
+  /** aichat 起動にフォロー関係（Botが相手をフォロー中）を必須にするか */
+  followingOnly?: boolean;
+  /** aichat キーワード無しで通常メンションにも応答するか */
+  respondToAllMentions?: boolean;
+  /** 非マスターユーザーにWeb検索/URL参照ツールを許可するか */
+  allowNonMasterWebTools?: boolean;
+  /** 交流ルール PLAYBOOK.md のパス（省略時は core.memoryDir/PLAYBOOK.md） */
+  playbookPath?: string;
+  tools?: {
+    /** tool calling 全体の最大ラウンド数 */
+    maxRounds?: number;
+    misskey?: MisskeyToolsConfig;
   };
-  gemini?: {
+  autoNote?: AutoNoteConfig;
+  randomTalk?: RandomTalkConfig;
+  chat?: AichatChatConfig;
+  engagement?: {
+    blockedUsers?: string[];
+    noResponseBackoffMinutes?: number;
+  };
+  step2Audit?: {
     enabled?: boolean;
-    apiKey?: string;
-    model?: string;
-    thinkingBudget?: number;
-    autoNote?: {
-      enabled?: boolean;
-      prompt?: string;
-      probability?: number;
-      intervalMinutes?: number;
-      disableNightPosting?: boolean;
-      nightHours?: {
-        start?: number;
-        end?: number;
-      };
-    };
-    randomTalk?: {
-      enabled?: boolean;
-      probability?: number;
-      intervalMinutes?: number;
-      followingOnly?: boolean;
-      contextRange?: number;
-      contextUsageCount?: number;
-      enableContext?: boolean;
-      /** LLMによるランダムトーク対象ノートの選択（OpenAI互換プロバイダーのみ） */
-      llmSelection?: boolean;
-    };
-    chat?: {
-      enabled?: boolean;
-      prompt?: string;
-      groundingWithGoogleSearch?: boolean;
-    };
   };
-  aichat?: {
-    /** aichat モジュールの明示的な有効化/無効化（省略時はプロバイダー設定に従う） */
+  affinity?: {
     enabled?: boolean;
-    /** aichat 起動にフォロー関係（Botが相手をフォロー中）を必須にするか */
+    ignoreThreshold?: number;
+    decayIdleDays?: number;
+    decayIntervalDays?: number;
+  };
+  emojis?: {
+    cacheTtlHours?: number;
+    nsfwCategories?: string[];
+  };
+  wander?: {
+    enabled?: boolean;
+    timelines?: ('home' | 'local' | 'hybrid' | 'global')[];
     followingOnly?: boolean;
-    /** aichat キーワード無しで通常メンションにも応答するか */
-    respondToAllMentions?: boolean;
-    /** 非マスターユーザーにWeb検索/URL参照ツールを許可するか（デフォルト false） */
-    allowNonMasterWebTools?: boolean;
-    /** 交流ルール PLAYBOOK.md のパス（省略時は memoryDir/PLAYBOOK.md） */
-    playbookPath?: string;
-    /** ユーザー単位の応答制御 */
-    engagement?: {
-      blockedUsers?: string[];
-      noResponseBackoffMinutes?: number;
+    activeHours?: {
+      start?: number;
+      end?: number;
     };
-    /** LLM呼び出し全体の日次予算と連続エラー時バックオフ */
-    llmBudget?: {
-      enabled?: boolean;
-      maxCallsPerDay?: number;
-      maxConsecutiveErrors?: number;
-      errorBackoffMinutes?: number;
-    };
-    /** Misskey操作ツール（ノート検索・ユーザー検索等は全ユーザー、リアクションはマスター専用） */
-    misskeyTools?: {
-      enabled?: boolean;
-      allowReaction?: boolean;
-    };
-    /** Step2監査（各メッセージごとの構造化LLM呼び出しでリアクション選定＋好感度メモ更新。無効化でLLMコスト約半減、ただし自動リアクションと好感度メモ更新は停止） */
-    step2Audit?: {
-      enabled?: boolean;
-    };
-    /** 好感度・1行メモ管理（aichat-affinity.json） */
-    affinity?: {
-      enabled?: boolean;
-      ignoreThreshold?: number;
-      decayIdleDays?: number;
-      decayIntervalDays?: number;
-    };
-    /** インスタンスカスタム絵文字カタログ */
-    emojis?: {
-      cacheTtlHours?: number;
-      nsfwCategories?: string[];
-    };
-    /** ランダム時刻TL巡回・独り言（mugi-misskey ADR 0002 相当） */
-    wander?: {
-      enabled?: boolean;
-      timelines?: ('home' | 'local' | 'hybrid' | 'global')[];
-      followingOnly?: boolean;
-      activeHours?: {
-        start?: number;
-        end?: number;
-      };
-      minGapMinutes?: number;
-      minRunsPerHour?: number;
-      maxRunsPerHour?: number;
-      postCooldownMinutes?: number;
-      maxReactionsPerRun?: number;
-      replyProbability?: number;
-      postProbability?: number;
-      replyMaxAgeMinutes?: number;
-      reactionMaxAgeMinutes?: number;
-      userReplyCooldownMinutes?: number;
-      userReactionCooldownMinutes?: number;
-      appendHashtag?: boolean;
-    };
-    /** リアクション受信時の好感度微増・追いリプ */
-    reactionFollowUp?: {
-      enabled?: boolean;
-      minAffinity?: number;
-      probability?: number;
-      delaySeconds?: number;
-      userCooldownMinutes?: number;
-      noteMaxAgeMinutes?: number;
-    };
+    minGapMinutes?: number;
+    minRunsPerHour?: number;
+    maxRunsPerHour?: number;
+    postCooldownMinutes?: number;
+    maxReactionsPerRun?: number;
+    replyProbability?: number;
+    postProbability?: number;
+    replyMaxAgeMinutes?: number;
+    reactionMaxAgeMinutes?: number;
+    userReplyCooldownMinutes?: number;
+    userReactionCooldownMinutes?: number;
+    appendHashtag?: boolean;
   };
-  jina?: {
+  reactionFollowUp?: {
     enabled?: boolean;
-    apiKey?: string;
-    search?: {
-      enabled?: boolean;
-      maxResults?: number;
-    };
-    read?: {
-      enabled?: boolean;
-      tokenBudget?: number;
-    };
-    tool?: {
-      maxRounds?: number;
-    };
+    minAffinity?: number;
+    probability?: number;
+    delaySeconds?: number;
+    userCooldownMinutes?: number;
+    noteMaxAgeMinutes?: number;
   };
-  exa?: {
+};
+
+export type JinaConfig = {
+  enabled?: boolean;
+  apiKey?: string;
+  search?: {
     enabled?: boolean;
-    apiKey?: string;
-    search?: {
-      enabled?: boolean;
-      maxResults?: number;
+    maxResults?: number;
+  };
+  read?: {
+    enabled?: boolean;
+    tokenBudget?: number;
+  };
+};
+
+export type ExaConfig = {
+  enabled?: boolean;
+  apiKey?: string;
+  search?: {
+    enabled?: boolean;
+    maxResults?: number;
+  };
+};
+
+export type Config = {
+  configVersion: 2;
+  core: {
+    host: string;
+    token: string;
+    serverName?: string;
+    aiName?: string[];
+    master?: string;
+    masterUserId?: string;
+    memoryDir?: string;
+    userAgent?: {
+      http?: string;
+      websocket?: string;
     };
-    tool?: {
-      maxRounds?: number;
+    wsUrl: string;
+    apiUrl: string;
+  };
+  features: {
+    keyword?: boolean;
+    reversi?: boolean;
+    noting?: boolean;
+    chart?: boolean;
+    timeSignal?: boolean;
+    serverMonitoring?: boolean;
+    checkEmojis?: boolean;
+    checkEmojisAtOnce?: boolean;
+    maze?: boolean;
+    poll?: boolean;
+  };
+  posting: {
+    forceNonPublic?: boolean;
+    defaultVisibility?: string;
+  };
+  follow: {
+    allowedHosts?: string[];
+    excludeInstances?: string[];
+  };
+  mecab: {
+    path?: string;
+    dictionaryPath?: string;
+  };
+  llm: {
+    provider?: 'gemini' | 'openai';
+    openai?: OpenaiProviderConfig;
+    gemini?: GeminiProviderConfig;
+    budget?: LlmBudgetConfig;
+  };
+  aichat: AichatConfig;
+  integrations: {
+    jina?: JinaConfig;
+    exa?: ExaConfig;
+    imagen?: {
+      enabled?: boolean;
+      apiKey?: string;
+      model?: string;
+    };
+    veo?: {
+      enabled?: boolean;
+      apiKey?: string;
+      model?: string;
+      pollIntervalMs?: number;
+      maxWaitMs?: number;
     };
   };
-  mecab?: string;
-  mecabDic?: string;
-  memoryDir?: string;
-  followAllowedHosts?: string[];
-  followExcludeInstances?: string[];
-  mazeEnable?: boolean;
-  pollEnable?: boolean;
-  postNotPublic?: boolean;
-  defaultVisibility?: string;
   earthquakeWarning?: {
     enabled?: boolean;
     minIntensityThreshold?: number;
@@ -221,19 +255,9 @@ export type Config = {
     maxErrorRetries?: number;
     errorCooldownMs?: number;
   };
-  weatherAutoNotePref?: string;
-  weatherAutoNoteHour?: number;
-  imagen?: {
-    enabled?: boolean;
-    apiKey?: string;
-    model?: string;
-  };
-  veo?: {
-    enabled?: boolean;
-    apiKey?: string;
-    model?: string;
-    pollIntervalMs?: number;
-    maxWaitMs?: number;
+  weather?: {
+    autoNotePref?: string;
+    autoNoteHour?: number;
   };
   updateChecker?: {
     enabled?: boolean;
@@ -247,10 +271,90 @@ export type Config = {
   };
 };
 
-export type RawConfig = Partial<Config> & {
-  /** 旧形式（[http] / [websocket] セクション）との互換用 */
-  http?: { userAgent?: string };
-  websocket?: { userAgent?: string };
+/** config.toml の v2 入力。ネストは起動時に検査するため部分的に unknown を許容する。 */
+export type RawConfig = {
+  configVersion?: number;
+  core?: Partial<Config['core']>;
+  features?: Partial<Config['features']>;
+  posting?: Partial<Config['posting']>;
+  follow?: Partial<Config['follow']>;
+  mecab?: Partial<Config['mecab']>;
+  llm?: {
+    provider?: 'gemini' | 'openai';
+    openai?: OpenaiProviderConfig;
+    gemini?: GeminiProviderConfig;
+    budget?: LlmBudgetConfig;
+  };
+  aichat?: AichatConfig;
+  integrations?: Partial<Config['integrations']>;
+  earthquakeWarning?: Config['earthquakeWarning'];
+  kiatsu?: Config['kiatsu'];
+  weather?: Partial<NonNullable<Config['weather']>>;
+  updateChecker?: Partial<NonNullable<Config['updateChecker']>>;
+  info?: Partial<NonNullable<Config['info']>>;
+  [key: string]: unknown;
+};
+
+type LegacyConfig = {
+  host: string;
+  serverName?: string;
+  i: string;
+  aiName?: string[];
+  master?: string;
+  masterUserId?: string;
+  wsUrl: string;
+  apiUrl: string;
+  userAgent?: {
+    http?: string;
+    websocket?: string;
+  };
+  keywordEnabled?: boolean;
+  reversiEnabled?: boolean;
+  notingEnabled?: boolean;
+  chartEnabled?: boolean;
+  timeSignalEnabled?: boolean;
+  serverMonitoring?: boolean;
+  checkEmojisEnabled?: boolean;
+  checkEmojisAtOnce?: boolean;
+  aiProvider?: {
+    provider?: 'gemini' | 'openai';
+    openai?: OpenaiProviderConfig;
+  };
+  gemini?: GeminiProviderConfig & {
+    autoNote?: AutoNoteConfig;
+    randomTalk?: RandomTalkConfig;
+    chat?: AichatChatConfig;
+  };
+  aichat?: Omit<AichatConfig, 'tools' | 'autoNote' | 'randomTalk' | 'chat'> & {
+    llmBudget?: LlmBudgetConfig;
+    misskeyTools?: MisskeyToolsConfig;
+  };
+  jina?: JinaConfig & {
+    tool?: { maxRounds?: number };
+  };
+  exa?: ExaConfig & {
+    tool?: { maxRounds?: number };
+  };
+  mecab?: string;
+  mecabDic?: string;
+  memoryDir?: string;
+  followAllowedHosts?: string[];
+  followExcludeInstances?: string[];
+  mazeEnable?: boolean;
+  pollEnable?: boolean;
+  postNotPublic?: boolean;
+  defaultVisibility?: string;
+  earthquakeWarning?: Config['earthquakeWarning'];
+  kiatsu?: Config['kiatsu'];
+  weatherAutoNotePref?: string;
+  weatherAutoNoteHour?: number;
+  imagen?: NonNullable<Config['integrations']['imagen']>;
+  veo?: NonNullable<Config['integrations']['veo']>;
+  updateChecker?: Config['updateChecker'];
+  info?: Config['info'];
+};
+
+type LegacyRawConfig = Partial<LegacyConfig> & {
   [key: string]: unknown;
 };
 
@@ -303,40 +407,40 @@ function normalizeHost(rawHost: string, issues: string[]): string {
   let host = rawHost.trim().replace(/\/+$/, '');
 
   if (!/^https?:\/\//i.test(host)) {
-    issues.push('host は http:// または https:// で始まる必要があります');
+    issues.push('core.host は http:// または https:// で始まる必要があります');
     return host;
   }
 
   try {
     const url = new URL(host);
     if (!url.hostname) {
-      issues.push('host にホスト名がありません');
+      issues.push('core.host にホスト名がありません');
     }
     return host;
   } catch {
-    issues.push(`host が URL として不正です: ${rawHost}`);
+    issues.push(`core.host が URL として不正です: ${rawHost}`);
     return host;
   }
 }
 
-function validateAndResolve(input: RawConfig): Config {
+function validateAndResolveLegacy(input: LegacyRawConfig): LegacyConfig {
   const issues: string[] = [];
 
   // 正規化結果の書き込み先として入力のコピーを作る（呼び出し元のオブジェクトを壊さない）
-  const raw: RawConfig = { ...input };
+  const raw: LegacyRawConfig = { ...input };
 
   if (typeof raw.host !== 'string' || raw.host.trim() === '') {
-    issues.push('host は必須です');
+    issues.push('core.host は必須です');
   }
   if (typeof raw.i !== 'string' || raw.i.trim() === '') {
-    issues.push('i (アクセストークン) は必須です');
+    issues.push('core.token (アクセストークン) は必須です');
   }
   if (raw.masterUserId !== undefined) {
     if (
       typeof raw.masterUserId !== 'string' ||
       raw.masterUserId.trim() === ''
     ) {
-      issues.push('masterUserId は空でない文字列で指定してください');
+      issues.push('core.masterUserId は空でない文字列で指定してください');
     } else {
       raw.masterUserId = raw.masterUserId.trim();
     }
@@ -347,15 +451,7 @@ function validateAndResolve(input: RawConfig): Config {
     issues
   );
 
-  // 旧形式の User-Agent 設定を新形式へ移行する
-  let userAgent = raw.userAgent;
-  if (!isObject(userAgent)) {
-    const legacyHttp = raw.http?.userAgent;
-    const legacyWs = raw.websocket?.userAgent;
-    if (legacyHttp || legacyWs) {
-      userAgent = { http: legacyHttp, websocket: legacyWs };
-    }
-  }
+  const userAgent = raw.userAgent;
 
   const gemini = isObject(raw.gemini)
     ? (copyForNormalization(raw.gemini) as Record<string, unknown>)
@@ -370,7 +466,7 @@ function validateAndResolve(input: RawConfig): Config {
       if (autoNote.probability !== undefined) {
         const p = Number(autoNote.probability);
         if (!Number.isFinite(p) || p < 0 || p > 1) {
-          issues.push('gemini.autoNote.probability は 0〜1 で指定してください');
+          issues.push('aichat.autoNote.probability は 0〜1 で指定してください');
         }
         autoNote.probability = clamp(Number.isFinite(p) ? p : 0, 0, 1);
       }
@@ -385,7 +481,7 @@ function validateAndResolve(input: RawConfig): Config {
             const hour = Number(value);
             if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
               issues.push(
-                `gemini.autoNote.nightHours.${key} は 0〜23 で指定してください`
+                `aichat.autoNote.nightHours.${key} は 0〜23 で指定してください`
               );
             }
           }
@@ -403,7 +499,7 @@ function validateAndResolve(input: RawConfig): Config {
         const p = Number(randomTalk.probability);
         if (!Number.isFinite(p) || p < 0 || p > 1) {
           issues.push(
-            'gemini.randomTalk.probability は 0〜1 で指定してください'
+            'aichat.randomTalk.probability は 0〜1 で指定してください'
           );
         }
         randomTalk.probability = clamp(Number.isFinite(p) ? p : 0, 0, 1);
@@ -414,7 +510,7 @@ function validateAndResolve(input: RawConfig): Config {
     }
   }
 
-  // aiProvider.openai.jsonMode の検証
+  // llm.openai.jsonMode の検証
   if (isObject(raw.aiProvider) && isObject(raw.aiProvider.openai)) {
     const jsonMode = raw.aiProvider.openai.jsonMode;
     if (
@@ -423,7 +519,7 @@ function validateAndResolve(input: RawConfig): Config {
       jsonMode !== 'json_object'
     ) {
       issues.push(
-        'aiProvider.openai.jsonMode は "none" または "json_object" を指定してください'
+        'llm.openai.jsonMode は "none" または "json_object" を指定してください'
       );
     }
   }
@@ -470,7 +566,7 @@ function validateAndResolve(input: RawConfig): Config {
         const value = Number(budget.maxCallsPerDay);
         if (!Number.isInteger(value) || value < 1 || value > 100000) {
           issues.push(
-            'aichat.llmBudget.maxCallsPerDay は 1〜100000 の整数で指定してください'
+            'llm.budget.maxCallsPerDay は 1〜100000 の整数で指定してください'
           );
         }
       }
@@ -478,7 +574,7 @@ function validateAndResolve(input: RawConfig): Config {
         const value = Number(budget.maxConsecutiveErrors);
         if (!Number.isInteger(value) || value < 1 || value > 100) {
           issues.push(
-            'aichat.llmBudget.maxConsecutiveErrors は 1〜100 の整数で指定してください'
+            'llm.budget.maxConsecutiveErrors は 1〜100 の整数で指定してください'
           );
         }
       }
@@ -486,7 +582,7 @@ function validateAndResolve(input: RawConfig): Config {
         const value = Number(budget.errorBackoffMinutes);
         if (!Number.isFinite(value) || value <= 0) {
           issues.push(
-            'aichat.llmBudget.errorBackoffMinutes は正の数で指定してください'
+            'llm.budget.errorBackoffMinutes は正の数で指定してください'
           );
         }
       }
@@ -671,7 +767,9 @@ function validateAndResolve(input: RawConfig): Config {
     if (isObject(search) && search.maxResults !== undefined) {
       const value = Number(search.maxResults);
       if (!Number.isInteger(value) || value < 1 || value > 5) {
-        issues.push(`${name}.search.maxResults は 1〜5 で指定してください`);
+        issues.push(
+          `integrations.${name}.search.maxResults は 1〜5 で指定してください`
+        );
       }
       search.maxResults = clamp(value, 1, 5);
     }
@@ -840,7 +938,7 @@ function validateAndResolve(input: RawConfig): Config {
   if (isObject(raw.updateChecker)) {
     const updateChecker = copyForNormalization(
       raw.updateChecker
-    ) as NonNullable<RawConfig['updateChecker']>;
+    ) as NonNullable<LegacyRawConfig['updateChecker']>;
     if (updateChecker.intervalMinutes !== undefined) {
       updateChecker.intervalMinutes = positive(
         updateChecker.intervalMinutes,
@@ -864,7 +962,7 @@ function validateAndResolve(input: RawConfig): Config {
     raw.info.eventLoopMonitoringInterval !== undefined
   ) {
     const info = copyForNormalization(raw.info) as NonNullable<
-      RawConfig['info']
+      LegacyRawConfig['info']
     >;
     info.eventLoopMonitoringInterval = positive(
       info.eventLoopMonitoringInterval,
@@ -889,18 +987,297 @@ function validateAndResolve(input: RawConfig): Config {
   }
 
   return {
-    ...(raw as Config),
+    ...(raw as LegacyConfig),
     host,
-    userAgent: userAgent as Config['userAgent'],
-    gemini: gemini as Config['gemini'],
+    userAgent: userAgent as LegacyConfig['userAgent'],
+    gemini: gemini as LegacyConfig['gemini'],
     wsUrl,
     apiUrl: host ? `${host}/api` : '',
   };
 }
 
+function section<T>(value: T | undefined): T | undefined {
+  return value == null ? undefined : (copyForNormalization(value) as T);
+}
+
+function requireObject(
+  value: unknown,
+  name: string,
+  issues: string[]
+): Record<string, unknown> {
+  if (!isObject(value)) {
+    issues.push(`${name} はテーブル（[${name}]）として指定してください`);
+    return {};
+  }
+  return value;
+}
+
+function toLegacyRawConfig(input: RawConfig): {
+  legacy: LegacyRawConfig;
+  issues: string[];
+  maxRounds?: number;
+} {
+  const issues: string[] = [];
+  const core = requireObject(input.core, 'core', issues);
+  const features = isObject(input.features) ? input.features : {};
+  const posting = isObject(input.posting) ? input.posting : {};
+  const follow = isObject(input.follow) ? input.follow : {};
+  const mecab = isObject(input.mecab) ? input.mecab : {};
+  const llm = isObject(input.llm) ? input.llm : {};
+  const aichat = isObject(input.aichat) ? input.aichat : {};
+  const weather = isObject(input.weather) ? input.weather : {};
+  const aichatTools = isObject(aichat.tools) ? aichat.tools : {};
+  const maxRounds = aichatTools.maxRounds;
+
+  const normalizedMaxRounds =
+    maxRounds === undefined
+      ? undefined
+      : Math.max(1, Math.floor(Number(maxRounds) || 1));
+  const jina = section(input.integrations?.jina);
+  const exa = section(input.integrations?.exa);
+  const geminiProvider = section(input.llm?.gemini) as
+    | Record<string, unknown>
+    | undefined;
+  const autoNote = section(input.aichat?.autoNote);
+  const randomTalk = section(input.aichat?.randomTalk);
+  const aichatChat = section(input.aichat?.chat);
+  const gemini =
+    geminiProvider != null ||
+    autoNote != null ||
+    randomTalk != null ||
+    aichatChat != null
+      ? ({
+          ...geminiProvider,
+          autoNote,
+          randomTalk,
+          chat: aichatChat,
+        } as LegacyConfig['gemini'])
+      : undefined;
+
+  let legacyAichat = section(input.aichat) as
+    | (NonNullable<LegacyConfig['aichat']> & Record<string, unknown>)
+    | undefined;
+  if (legacyAichat == null && input.llm?.budget != null) {
+    legacyAichat = {};
+  }
+  if (legacyAichat != null) {
+    delete legacyAichat.tools;
+    delete legacyAichat.autoNote;
+    delete legacyAichat.randomTalk;
+    delete legacyAichat.chat;
+    legacyAichat.llmBudget = section(input.llm?.budget);
+    legacyAichat.misskeyTools = section(
+      aichatTools.misskey as MisskeyToolsConfig | undefined
+    );
+  }
+
+  return {
+    issues,
+    maxRounds: normalizedMaxRounds,
+    legacy: {
+      host: core.host as string | undefined,
+      i: core.token as string | undefined,
+      serverName: core.serverName as string | undefined,
+      aiName: core.aiName as string[] | undefined,
+      master: core.master as string | undefined,
+      masterUserId: core.masterUserId as string | undefined,
+      memoryDir: core.memoryDir as string | undefined,
+      userAgent: section(
+        core.userAgent as Config['core']['userAgent'] | undefined
+      ),
+      keywordEnabled: features.keyword as boolean | undefined,
+      reversiEnabled: features.reversi as boolean | undefined,
+      notingEnabled: features.noting as boolean | undefined,
+      chartEnabled: features.chart as boolean | undefined,
+      timeSignalEnabled: features.timeSignal as boolean | undefined,
+      serverMonitoring: features.serverMonitoring as boolean | undefined,
+      checkEmojisEnabled: features.checkEmojis as boolean | undefined,
+      checkEmojisAtOnce: features.checkEmojisAtOnce as boolean | undefined,
+      mazeEnable: features.maze as boolean | undefined,
+      pollEnable: features.poll as boolean | undefined,
+      postNotPublic: posting.forceNonPublic as boolean | undefined,
+      defaultVisibility: posting.defaultVisibility as string | undefined,
+      followAllowedHosts: follow.allowedHosts as string[] | undefined,
+      followExcludeInstances: follow.excludeInstances as string[] | undefined,
+      mecab: mecab.path as string | undefined,
+      mecabDic: mecab.dictionaryPath as string | undefined,
+      aiProvider: {
+        provider: llm.provider as 'gemini' | 'openai' | undefined,
+        openai: section(input.llm?.openai),
+      },
+      gemini,
+      aichat: legacyAichat,
+      jina: jina as LegacyConfig['jina'],
+      exa: exa as LegacyConfig['exa'],
+      imagen: section(input.integrations?.imagen),
+      veo: section(input.integrations?.veo),
+      earthquakeWarning: section(input.earthquakeWarning),
+      kiatsu: section(input.kiatsu),
+      weatherAutoNotePref: weather.autoNotePref as string | undefined,
+      weatherAutoNoteHour: weather.autoNoteHour as number | undefined,
+      updateChecker: section(input.updateChecker),
+      info: section(input.info),
+    },
+  };
+}
+
+function fromLegacyConfig(legacy: LegacyConfig, maxRounds?: number): Config {
+  const {
+    llmBudget: _legacyLlmBudget,
+    misskeyTools: legacyMisskeyTools,
+    ...legacyAichatRest
+  } = legacy.aichat ?? {};
+
+  return {
+    configVersion: 2,
+    core: {
+      host: legacy.host,
+      token: legacy.i,
+      serverName: legacy.serverName,
+      aiName: legacy.aiName,
+      master: legacy.master,
+      masterUserId: legacy.masterUserId,
+      memoryDir: legacy.memoryDir,
+      userAgent: legacy.userAgent,
+      wsUrl: legacy.wsUrl,
+      apiUrl: legacy.apiUrl,
+    },
+    features: {
+      keyword: legacy.keywordEnabled,
+      reversi: legacy.reversiEnabled,
+      noting: legacy.notingEnabled,
+      chart: legacy.chartEnabled,
+      timeSignal: legacy.timeSignalEnabled,
+      serverMonitoring: legacy.serverMonitoring,
+      checkEmojis: legacy.checkEmojisEnabled,
+      checkEmojisAtOnce: legacy.checkEmojisAtOnce,
+      maze: legacy.mazeEnable,
+      poll: legacy.pollEnable,
+    },
+    posting: {
+      forceNonPublic: legacy.postNotPublic,
+      defaultVisibility: legacy.defaultVisibility,
+    },
+    follow: {
+      allowedHosts: legacy.followAllowedHosts,
+      excludeInstances: legacy.followExcludeInstances,
+    },
+    mecab: {
+      path: legacy.mecab,
+      dictionaryPath: legacy.mecabDic,
+    },
+    llm: {
+      provider: legacy.aiProvider?.provider,
+      openai: legacy.aiProvider?.openai,
+      gemini:
+        legacy.gemini == null
+          ? undefined
+          : {
+              enabled: legacy.gemini.enabled,
+              apiKey: legacy.gemini.apiKey,
+              model: legacy.gemini.model,
+              thinkingBudget: legacy.gemini.thinkingBudget,
+            },
+      budget: legacy.aichat?.llmBudget,
+    },
+    aichat: {
+      ...legacyAichatRest,
+      autoNote: legacy.gemini?.autoNote,
+      randomTalk: legacy.gemini?.randomTalk,
+      chat: legacy.gemini?.chat,
+      tools: {
+        maxRounds,
+        misskey: legacyMisskeyTools,
+      },
+    },
+    integrations: {
+      jina:
+        legacy.jina == null
+          ? undefined
+          : {
+              enabled: legacy.jina.enabled,
+              apiKey: legacy.jina.apiKey,
+              search: legacy.jina.search,
+              read: legacy.jina.read,
+            },
+      exa:
+        legacy.exa == null
+          ? undefined
+          : {
+              enabled: legacy.exa.enabled,
+              apiKey: legacy.exa.apiKey,
+              search: legacy.exa.search,
+            },
+      imagen: legacy.imagen,
+      veo: legacy.veo,
+    },
+    earthquakeWarning: legacy.earthquakeWarning,
+    kiatsu: legacy.kiatsu,
+    weather: {
+      autoNotePref: legacy.weatherAutoNotePref,
+      autoNoteHour: legacy.weatherAutoNoteHour,
+    },
+    updateChecker: legacy.updateChecker,
+    info: legacy.info,
+  };
+}
+
+const LEGACY_TOP_LEVEL_KEYS = [
+  'host',
+  'i',
+  'serverName',
+  'aiName',
+  'master',
+  'masterUserId',
+  'memoryDir',
+  'userAgent',
+  'keywordEnabled',
+  'reversiEnabled',
+  'notingEnabled',
+  'chartEnabled',
+  'timeSignalEnabled',
+  'serverMonitoring',
+  'checkEmojisEnabled',
+  'checkEmojisAtOnce',
+  'mazeEnable',
+  'pollEnable',
+  'postNotPublic',
+  'defaultVisibility',
+  'followAllowedHosts',
+  'followExcludeInstances',
+  'mecabDic',
+  'aiProvider',
+  'gemini',
+  'jina',
+  'exa',
+  'imagen',
+  'veo',
+  'weatherAutoNotePref',
+  'weatherAutoNoteHour',
+];
+
 /**
- * TOML 文字列から設定を解決する。I/O も process.exit も行わない。
+ * TOML から読んだ config v2 を解決する。I/O も process.exit も行わない。
+ * v1 との後方互換は持たず、configVersion = 2 を必須にする。
  */
 export function resolveConfig(raw: RawConfig): Config {
-  return validateAndResolve(raw);
+  const issues: string[] = [];
+  if (raw.configVersion !== 2) {
+    issues.push(
+      'configVersion = 2 を指定してください（config v1 との互換はありません）'
+    );
+  }
+  for (const key of LEGACY_TOP_LEVEL_KEYS) {
+    if (key in raw) {
+      issues.push(
+        `config v1 のキー ${key} は使えません。config v2 の配置へ移してください`
+      );
+    }
+  }
+  const { legacy, issues: mappingIssues, maxRounds } = toLegacyRawConfig(raw);
+  issues.push(...mappingIssues);
+  if (issues.length > 0) {
+    throw new ConfigError(issues);
+  }
+  return fromLegacyConfig(validateAndResolveLegacy(legacy), maxRounds);
 }

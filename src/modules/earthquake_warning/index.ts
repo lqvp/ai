@@ -256,7 +256,7 @@ export default class extends Module<EarthquakeWarningData> {
   private get socketOptions() {
     return {
       log: (message: string) => this.log(message),
-      userAgent: config.userAgent?.websocket,
+      userAgent: config.core.userAgent?.websocket,
       maxReconnectAttempts:
         config.earthquakeWarning?.websocketReconnectMaxAttempts ?? 10,
       reconnectDelay: config.earthquakeWarning?.websocketReconnectDelay ?? 5000,
@@ -1146,7 +1146,7 @@ export default class extends Module<EarthquakeWarningData> {
         timeout: { request: 10_000 },
         headers: {
           'User-Agent':
-            config.userAgent?.http ||
+            config.core.userAgent?.http ||
             'Misskey-Ai-Bot(https://github.com/lqvp/ai)',
         },
       }).json<WolfxEarthquakeListData>();

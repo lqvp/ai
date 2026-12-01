@@ -70,7 +70,7 @@ export async function jinaSearch(
   options: JinaSearchOptions = {}
 ): Promise<string> {
   if (!options.apiKey) {
-    return 'Error: jina search requires an apiKey (configure [jina].apiKey).';
+    return 'Error: jina search requires an apiKey (configure [integrations.jina].apiKey).';
   }
 
   const trimmed = query.trim();

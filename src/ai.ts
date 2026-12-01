@@ -136,8 +136,8 @@ export default class 藍 {
     this.relationship = new RelationshipService(
       this.apiClient,
       account.id,
-      config.master,
-      config.masterUserId
+      config.core.master,
+      config.core.masterUserId
     );
     this.reactions = new ReactionService(this.apiClient, (friend) =>
       this.shouldReaction(friend)

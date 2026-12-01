@@ -28,7 +28,7 @@ export type StructuredLlmCallOptions<T> = {
 export function resolveProvider(
   override?: 'gemini' | 'openai'
 ): 'gemini' | 'openai' {
-  return override ?? config.aiProvider?.provider ?? 'gemini';
+  return override ?? config.llm?.provider ?? 'gemini';
 }
 
 /**
@@ -215,7 +215,7 @@ export async function callStructuredJson<T>(
   const temperature = options.temperature ?? 0.2;
   const geminiApiKey =
     provider === 'gemini'
-      ? (options.geminiConfig?.apiKey ?? config.gemini?.apiKey)
+      ? (options.geminiConfig?.apiKey ?? config.llm.gemini?.apiKey)
       : undefined;
   if (provider === 'gemini' && !geminiApiKey) {
     log('構造化LLM呼び出し: Gemini APIキーが未設定です');
@@ -234,7 +234,7 @@ export async function callStructuredJson<T>(
 
   try {
     if (provider === 'openai') {
-      const rawOpenai = options.openaiConfig ?? config.aiProvider?.openai;
+      const rawOpenai = options.openaiConfig ?? config.llm?.openai;
       const settings = resolveOpenaiSettings(rawOpenai);
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',

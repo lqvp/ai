@@ -150,7 +150,7 @@ export class LlmUsageGuard {
   public async tryAcquire(
     failureKind: LlmFailureKind = 'general'
   ): Promise<LlmBudgetDecision> {
-    const budget = config.aichat?.llmBudget;
+    const budget = config.llm.budget;
     if (budget?.enabled === false) return { allowed: true };
 
     const maxCalls = budget?.maxCallsPerDay ?? 1000;
@@ -189,7 +189,7 @@ export class LlmUsageGuard {
     success: boolean,
     failureKind: LlmFailureKind = 'general'
   ): Promise<void> {
-    const budget = config.aichat?.llmBudget;
+    const budget = config.llm.budget;
     if (budget?.enabled === false) return;
 
     const maxErrors = budget?.maxConsecutiveErrors ?? 5;
@@ -248,7 +248,7 @@ const sharedGuards = new Map<string, LlmUsageGuard>();
 export function getLlmUsageGuard(
   log?: (message: string) => void
 ): LlmUsageGuard {
-  const memoryDir = path.resolve(config.memoryDir || '.');
+  const memoryDir = path.resolve(config.core.memoryDir || '.');
   const filePath = path.join(memoryDir, 'aichat-llm-usage.json');
   let guard = sharedGuards.get(filePath);
   if (guard == null) {

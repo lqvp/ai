@@ -1,7 +1,8 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { initConfig, resolveConfig } from '../src/config/index.js';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import {
   genTextByGemini,
   genTextByGeminiDetailed,
@@ -54,7 +55,7 @@ beforeAll(async () => {
   const { port } = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${port}`;
 
-  initConfig(resolveConfig({ host: baseUrl, i: 'token' }));
+  initConfig(resolveTestConfig({ host: baseUrl, i: 'token' }));
 });
 
 afterAll(async () => {

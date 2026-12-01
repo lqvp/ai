@@ -116,7 +116,7 @@ export async function maybePostKeywordComposition(
   const openaiSettings = provider === 'openai' ? resolveOpenaiSettings() : null;
   const apiKey = openaiSettings
     ? openaiSettings.apiKey || ''
-    : config.gemini?.apiKey || '';
+    : config.llm.gemini?.apiKey || '';
   const apiUrl = openaiSettings ? openaiSettings.apiUrl : getGeminiApiUrl();
 
   const aiChat: AiChat = {

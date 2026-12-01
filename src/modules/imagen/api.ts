@@ -62,7 +62,7 @@ export type Attachment = {
 export type ImagenApiOptions = {
   apiKey: string | undefined;
   log: (message: string) => void;
-  /** 従来 API のモデル（既定: config.imagen.model） */
+  /** 従来 API のモデル（既定: config.integrations.imagen.model） */
   model?: string;
   /** 画像入力つき生成に使う Gemini のモデル */
   geminiModel?: string;

@@ -26,7 +26,7 @@ export default class extends Module<ChartModuleData> {
 
   @bindThis
   public install() {
-    if (config.chartEnabled === false) return false;
+    if (config.features.chart === false) return false;
 
     this.every(1000 * 60 * 3, this.post, { immediate: true });
 

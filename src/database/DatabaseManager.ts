@@ -41,8 +41,8 @@ export default class DatabaseManager {
     this.log = log;
 
     let memoryDir = '.';
-    if (config.memoryDir) {
-      memoryDir = config.memoryDir;
+    if (config.core.memoryDir) {
+      memoryDir = config.core.memoryDir;
     }
 
     try {

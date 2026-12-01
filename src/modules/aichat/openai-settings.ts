@@ -13,7 +13,7 @@ export type OpenaiSettings = {
   timeoutMs: number;
 };
 
-/** config の [aiProvider.openai] 相当の形（テストから直接渡せるように分離）。 */
+/** config の [llm.openai] 相当の形（テストから直接渡せるように分離）。 */
 export type OpenaiProviderConfig = {
   apiKey?: string;
   baseUrl?: string;
@@ -44,7 +44,7 @@ export function buildChatCompletionsUrl(baseUrl: string): string {
 export function resolveOpenaiSettings(
   raw?: OpenaiProviderConfig
 ): OpenaiSettings {
-  const conf = raw ?? config.aiProvider?.openai;
+  const conf = raw ?? config.llm?.openai;
   const baseUrl = conf?.baseUrl || DEFAULT_BASE_URL;
   return {
     model: conf?.model || DEFAULT_MODEL,

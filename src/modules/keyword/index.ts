@@ -22,7 +22,7 @@ export default class extends Module {
 
   @bindThis
   public install() {
-    if (!config.keywordEnabled) return false;
+    if (!config.features.keyword) return false;
 
     this.learnedKeywords = this.ai.getCollection('_keyword_learnedKeywords', {
       indices: ['keyword'],
@@ -81,7 +81,11 @@ export default class extends Module {
     for (const note of interestedNotes) {
       let tokens: string[][];
       try {
-        tokens = await mecab(note.text, config.mecab, config.mecabDic);
+        tokens = await mecab(
+          note.text,
+          config.mecab.path ?? 'mecab',
+          config.mecab.dictionaryPath
+        );
       } catch (e) {
         this.log(`Failed to run mecab: ${String(e)}`);
         continue;

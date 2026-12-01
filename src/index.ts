@@ -105,17 +105,17 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 
 promiseRetry(
   (retry) => {
-    log(`Account fetching... ${chalk.gray(config.host)}`);
+    log(`Account fetching... ${chalk.gray(config.core.host)}`);
 
     // アカウントをフェッチ
     return got
-      .post(`${config.apiUrl}/i`, {
+      .post(`${config.core.apiUrl}/i`, {
         json: {
-          i: config.i,
+          i: config.core.token,
         },
         headers: {
           'User-Agent':
-            config.userAgent?.http ||
+            config.core.userAgent?.http ||
             'Misskey-Ai-Bot(https://github.com/lqvp/ai)',
         },
       })

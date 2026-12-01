@@ -63,7 +63,7 @@ export async function exaSearch(
   options: ExaSearchOptions = {}
 ): Promise<string> {
   if (!options.apiKey) {
-    return 'Error: exa search requires an apiKey (configure [exa].apiKey).';
+    return 'Error: exa search requires an apiKey (configure [integrations.exa].apiKey).';
   }
 
   const trimmed = query.trim();

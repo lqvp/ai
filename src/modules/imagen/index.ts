@@ -16,13 +16,13 @@ export default class extends Module {
   public readonly name = 'imagen';
 
   private get apiKey(): string | undefined {
-    return config.imagen?.apiKey || config.gemini?.apiKey;
+    return config.integrations.imagen?.apiKey || config.llm.gemini?.apiKey;
   }
 
   @bindThis
   public install() {
     // Imagen機能が有効かチェック
-    if (!config.imagen?.enabled || !this.apiKey) {
+    if (!config.integrations.imagen?.enabled || !this.apiKey) {
       this.log('Imagen機能が無効、またはAPIキーが設定されていません');
       return false;
     }
@@ -41,7 +41,7 @@ export default class extends Module {
     return {
       apiKey: this.apiKey,
       log: (message: string) => this.log(message),
-      model: config.imagen?.model,
+      model: config.integrations.imagen?.model,
     };
   }
 
@@ -52,7 +52,7 @@ export default class extends Module {
     }
 
     // Imagen機能が有効かチェック
-    if (!config.imagen?.enabled || !this.apiKey) {
+    if (!config.integrations.imagen?.enabled || !this.apiKey) {
       msg.reply(serifs.aichat.nothing('imagen'));
       return false;
     }
