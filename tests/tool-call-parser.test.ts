@@ -100,6 +100,15 @@ describe('additional tool call markup formats', () => {
     expect(result.toolCalls).toEqual([]);
     expect(result.cleanedContent).toBe(content);
   });
+
+  it('removes empty indented CRLF code fences after stripping tool JSON', () => {
+    const result = parseToolCallsFromContent(
+      '  ```json\r\n{"tool_calls":[{"function":{"name":"exa_search","arguments":"{\\"query\\":\\"x\\"}"}}]}\r\n  ```'
+    );
+
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.cleanedContent).toBe('');
+  });
 });
 
 test('extracts embedded JSON tool_calls and removes the JSON object', () => {

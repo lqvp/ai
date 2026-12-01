@@ -205,7 +205,7 @@ function stripEmptyCodeFences(content: string): string {
   let hasBlockContent = false;
 
   for (const line of lines) {
-    const isFence = /^```[a-zA-Z0-9_-]*[ \t]*$/.test(line);
+    const isFence = /^[ \t]{0,3}```[a-zA-Z0-9_-]*[ \t]*\r?$/.test(line);
     if (!inFence) {
       if (isFence) {
         inFence = true;
