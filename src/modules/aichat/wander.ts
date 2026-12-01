@@ -478,6 +478,7 @@ export class WanderRunner {
       playbookText,
       '',
       taskInstructions,
+      '【固定出力要件】必ずJSON1つだけを返してください。',
     ].join('\n');
 
     const userPayload = JSON.stringify({

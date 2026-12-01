@@ -99,9 +99,10 @@ export async function auditInteraction(
   const canUpdateNote =
     allowNoteUpdate && trimmedText.length >= MIN_USER_TEXT_FOR_NOTE;
 
-  const auditorSystemPrompt =
+  const auditorSystemPrompt = `${
     systemPrompt ??
-    'あなたはMisskeyボットの会話評価・メモ監査モジュールです。ユーザーの発言のみから reaction/delta/note をJSON1つで判定してください。';
+    'あなたはMisskeyボットの会話評価・メモ監査モジュールです。ユーザーの発言のみから reaction/delta/note をJSON1つで判定してください。'
+  }\n【固定出力要件】必ずJSON1つだけを返してください。`;
 
   const userPayload = JSON.stringify({
     is_master: isMaster,
