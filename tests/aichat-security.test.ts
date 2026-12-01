@@ -197,7 +197,9 @@ describe('Security invariants', () => {
       getMisskeyTools: () => ({
         api: async (endpoint: string) => {
           endpoints.push(endpoint);
-          return endpoint === 'notes/show' ? { id: 'n1', text: 'note' } : [];
+          return endpoint === 'notes/show'
+            ? { id: 'n1', text: 'note' }
+            : [{ id: 'user-note-1', text: 'user posts' }];
         },
         allowReaction: false,
       }),
@@ -225,18 +227,35 @@ describe('Security invariants', () => {
     expect(openaiRequestBodies).toHaveLength(2);
     const secondMessages = openaiRequestBodies[1].messages as Array<{
       role?: string;
+      content?: unknown;
       tool_call_id?: string;
-      tool_calls?: Array<{ id: string }>;
+      tool_calls?: Array<{ id: string; function?: { name?: string } }>;
     }>;
     const assistantEntry = secondMessages.find(
       (message) => message.role === 'assistant' && message.tool_calls != null
     );
-    const callIds = assistantEntry?.tool_calls?.map((call) => call.id) ?? [];
-    const resultIds = secondMessages
-      .filter((message) => message.role === 'tool')
-      .map((message) => message.tool_call_id);
+    const toolCalls = assistantEntry?.tool_calls ?? [];
+    const callIds = toolCalls.map((call) => call.id);
+    const toolMessages = secondMessages.filter(
+      (message) => message.role === 'tool'
+    );
     expect(new Set(callIds).size).toBe(2);
-    expect(resultIds?.sort()).toEqual([...callIds].sort());
+    expect(toolMessages.map((message) => message.tool_call_id).sort()).toEqual(
+      [...callIds].sort()
+    );
+    const nameById = new Map(
+      toolCalls.map((call) => [call.id, call.function?.name])
+    );
+    for (const toolMessage of toolMessages) {
+      const content = String(toolMessage.content);
+      if (
+        nameById.get(toolMessage.tool_call_id ?? '') === 'misskey_show_note'
+      ) {
+        expect(content).toContain('n1');
+      } else {
+        expect(content).toContain('user-note-1');
+      }
+    }
   });
 
   it('keeps explanatory text that mentions tool_calls without JSON markup', async () => {
