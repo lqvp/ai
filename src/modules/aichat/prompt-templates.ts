@@ -85,11 +85,15 @@ function renderTemplate(
   variables: Record<string, string>,
   maxChars: number
 ): string {
-  let rendered = raw.replace(/\r\n?/g, '\n');
-  for (const [key, value] of Object.entries(variables)) {
-    rendered = rendered.replaceAll(`{{${key}}}`, () => value);
-  }
-  return clampCodePoints(rendered.trim(), maxChars);
+  return clampCodePoints(
+    raw
+      .replace(/\r\n?/g, '\n')
+      .replace(/\{\{([A-Za-z0-9_]+)\}\}/g, (match, key: string) =>
+        Object.hasOwn(variables, key) ? variables[key] : match
+      )
+      .trim(),
+    maxChars
+  );
 }
 
 /**

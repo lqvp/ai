@@ -41,6 +41,18 @@ describe('PromptTemplateLoader', () => {
     expect(text).not.toContain('{{keywords}}');
   });
 
+  it('does not re-expand placeholders contained in injected values', async () => {
+    const dir = makeDir();
+    const loader = new PromptTemplateLoader({
+      directory: dir,
+      aiName: 'Bot {{master}}',
+      master: 'nya',
+    });
+    writeFileSync(join(dir, 'wander.md'), '{{aiName}} / {{master}}');
+
+    expect(await loader.load('wander')).toBe('Bot {{master}} / nya');
+  });
+
   it('hot-reloads edited markdown files', async () => {
     const dir = makeDir();
     const loader = new PromptTemplateLoader({ directory: dir, aiName: 'ツナ' });
