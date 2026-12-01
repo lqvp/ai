@@ -197,6 +197,10 @@ function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
   return { toolCalls, cleanedContent: cleaned.trim() };
 }
 
+function stripEmptyCodeFences(content: string): string {
+  return content.replace(/```[a-zA-Z0-9_-]*\s*```/g, '').trim();
+}
+
 function parseXmlToolCalls(content: string): ParseToolCallsResult {
   const regex = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi;
   const matches: Array<{
@@ -251,11 +255,16 @@ export function parseToolCallsFromContent(
   }
 
   const fullJson = parseFullJsonToolCalls(content);
-  if (fullJson) return fullJson;
+  if (fullJson) {
+    return {
+      toolCalls: fullJson.toolCalls,
+      cleanedContent: stripEmptyCodeFences(fullJson.cleanedContent),
+    };
+  }
 
   const embeddedJsonParsed = parseEmbeddedJsonToolCalls(content);
   const xmlParsed = parseXmlToolCalls(embeddedJsonParsed.cleanedContent);
-  const contentWithoutXml = xmlParsed.cleanedContent;
+  const contentWithoutXml = stripEmptyCodeFences(xmlParsed.cleanedContent);
   const matches = collectMatches(contentWithoutXml);
   const toolCalls: ParsedToolCall[] = [
     ...embeddedJsonParsed.toolCalls,

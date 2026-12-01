@@ -83,6 +83,15 @@ describe('additional tool call markup formats', () => {
     expect(result.toolCalls).toEqual([]);
     expect(result.cleanedContent).toBe('これが回答です');
   });
+
+  it('removes an empty code fence left after stripping embedded tool JSON', () => {
+    const result = parseToolCallsFromContent(
+      '```json\n{"tool_calls":[{"function":{"name":"exa_search","arguments":"{\\"query\\":\\"x\\"}"}}]}\n```'
+    );
+
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.cleanedContent).toBe('');
+  });
 });
 
 test('extracts embedded JSON tool_calls and removes the JSON object', () => {
