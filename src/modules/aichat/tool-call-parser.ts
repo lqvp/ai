@@ -251,9 +251,7 @@ export function parseToolCallsFromContent(
   }
 
   const fullJson = parseFullJsonToolCalls(content);
-  if (fullJson) {
-    if (fullJson.toolCalls.length > 0) return fullJson;
-  }
+  if (fullJson) return fullJson;
 
   const embeddedJsonParsed = parseEmbeddedJsonToolCalls(content);
   const xmlParsed = parseXmlToolCalls(embeddedJsonParsed.cleanedContent);

@@ -71,6 +71,18 @@ describe('additional tool call markup formats', () => {
     expect(result.toolCalls[0].function.name).toBe('misskey_show_note');
     expect(result.cleanedContent).toBe('');
   });
+
+  it('preserves content from a full JSON response with no tool calls', () => {
+    const result = parseToolCallsFromContent(
+      JSON.stringify({
+        content: 'これが回答です',
+        tool_calls: [],
+      })
+    );
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe('これが回答です');
+  });
 });
 
 test('extracts embedded JSON tool_calls and removes the JSON object', () => {
