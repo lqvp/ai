@@ -33,8 +33,16 @@ export function ensureUniqueToolCallIds<T extends { id: string }>(
 }
 
 const TOOL_CALL_PREFIX = /^functions\.[a-zA-Z_][a-zA-Z0-9_]*:\d+\s*\{/;
-const OPENING_CODE_FENCE_PATTERN = /^[ \t]{0,3}```[^\r\n`]*\r?$/;
-const CLOSING_CODE_FENCE_PATTERN = /^[ \t]{0,3}```[ \t]*\r?$/;
+const OPENING_CODE_FENCE_PATTERN = /^[ \t]{0,3}(`{3,})[^\r\n`]*\r?$/;
+const CLOSING_CODE_FENCE_PATTERN = /^[ \t]{0,3}(`{3,})[ \t]*\r?$/;
+
+function openingFenceLength(line: string): number | null {
+  return OPENING_CODE_FENCE_PATTERN.exec(line)?.[1].length ?? null;
+}
+
+function closingFenceLength(line: string): number | null {
+  return CLOSING_CODE_FENCE_PATTERN.exec(line)?.[1].length ?? null;
+}
 
 interface RawMatch {
   start: number;
@@ -257,17 +265,18 @@ function hasTopLevelToolCallsKey(jsonFragment: string): boolean {
 
 function isOpeningFenceLineAt(content: string, lineStart: number): boolean {
   const lines = content.slice(0, lineStart).split('\n');
-  let inFence = false;
+  let openFenceLength: number | null = null;
   for (const line of lines) {
-    const isOpeningFence = OPENING_CODE_FENCE_PATTERN.test(line);
-    const isClosingFence = CLOSING_CODE_FENCE_PATTERN.test(line);
-    if (!inFence && isOpeningFence) {
-      inFence = true;
-    } else if (inFence && isClosingFence) {
-      inFence = false;
+    if (openFenceLength == null) {
+      openFenceLength = openingFenceLength(line);
+    } else {
+      const closeLength = closingFenceLength(line);
+      if (closeLength != null && closeLength >= openFenceLength) {
+        openFenceLength = null;
+      }
     }
   }
-  return !inFence;
+  return openFenceLength == null;
 }
 
 function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
@@ -349,15 +358,14 @@ function stripEmptyCodeFences(content: string): string {
   const lines = content.split('\n');
   const output: string[] = [];
   let pendingBlock: string[] = [];
-  let inFence = false;
+  let openFenceLength: number | null = null;
   let hasBlockContent = false;
 
   for (const line of lines) {
-    const isOpeningFence = OPENING_CODE_FENCE_PATTERN.test(line);
-    const isClosingFence = CLOSING_CODE_FENCE_PATTERN.test(line);
-    if (!inFence) {
-      if (isOpeningFence) {
-        inFence = true;
+    if (openFenceLength == null) {
+      const openLength = openingFenceLength(line);
+      if (openLength != null) {
+        openFenceLength = openLength;
         hasBlockContent = false;
         pendingBlock = [line];
       } else {
@@ -367,10 +375,11 @@ function stripEmptyCodeFences(content: string): string {
     }
 
     pendingBlock.push(line);
-    if (isClosingFence) {
+    const closeLength = closingFenceLength(line);
+    if (closeLength != null && closeLength >= openFenceLength) {
       if (hasBlockContent) output.push(...pendingBlock);
       pendingBlock = [];
-      inFence = false;
+      openFenceLength = null;
     } else if (line.trim() !== '') {
       hasBlockContent = true;
     }

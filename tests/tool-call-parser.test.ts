@@ -273,6 +273,19 @@ describe('additional tool call markup formats', () => {
     expect(result.cleanedContent).toBe(codeBlock);
   });
 
+  it('preserves empty inner fences inside a four-backtick markdown example', () => {
+    const content = [
+      '````markdown',
+      '```ts title="example.ts"',
+      '```',
+      '````',
+    ].join('\n');
+    const result = parseToolCallsFromContent(content);
+
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe(content);
+  });
+
   it('deduplicates explicit tool call ids', () => {
     const calls = ensureUniqueToolCallIds([
       {
