@@ -350,6 +350,55 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
     expect(llmCalled).toBe(false);
   });
 
+  it('activates web tools only when webSearch or ggg requests them', async () => {
+    const run = async (webSearch: boolean, text = 'aichat こんにちは') => {
+      initConfig(
+        resolveTestConfig({
+          host: 'https://example.com',
+          i: 'token',
+          master: 'admin',
+          gemini: {
+            enabled: true,
+            apiKey: 'g-key',
+            chat: { enabled: true, webSearch },
+          },
+          aichat: { allowNonMasterWebTools: true },
+        })
+      );
+      const db = new loki(`web-search-test-${webSearch}`);
+      const history = new ChatHistoryRepository(
+        db.addCollection<AiChatHist>('aichatHist')
+      );
+      let capturedAllowWebTools: boolean | undefined;
+      const handler = new ChatHandler({
+        ai: createFakeAi({ id: 'x' }) as unknown as 藍,
+        moduleName: 'aichat',
+        history,
+        log: () => {},
+        genTextDetailed: async (aiChat) => {
+          capturedAllowWebTools = aiChat.allowWebTools;
+          return { text: '応答', metadataSuffix: '' };
+        },
+        subscribeReply: () => {},
+        later: () => {},
+      });
+
+      const msg = createFakeMessage(text, { id: 'x' });
+      (msg as unknown as { includes: (terms: string[]) => boolean }).includes =
+        (terms) => terms.some((term) => text.includes(term));
+      const result = await handler.handle(
+        { postId: 'p1', createdAt: 0, type: 'openai', fromMention: true },
+        msg
+      );
+      expect(result.status).toBe('replied');
+      return capturedAllowWebTools;
+    };
+
+    expect(await run(false)).toBe(false);
+    expect(await run(true)).toBe(true);
+    expect(await run(false, 'aichat ggg 最新情報を調べて')).toBe(true);
+  });
+
   it('handles [[IGNORE]] and [[REACT_ONLY]] sentinels without posting', async () => {
     const db = new loki('sentinel-test');
     const history = new ChatHistoryRepository(

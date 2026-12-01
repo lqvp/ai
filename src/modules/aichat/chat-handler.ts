@@ -83,20 +83,25 @@ export class ChatHandler {
     }
 
     const isMaster = ai.relationship.isMaster(msg.user);
-    const allowWebTools =
+    const webToolsPermitted =
       isMaster || config.aichat?.allowNonMasterWebTools === true;
 
     const prompt = config.aichat.chat?.prompt ?? '';
 
-    if (allowWebTools && msg.includes([GROUNDING_TARGET])) {
+    if (webToolsPermitted && msg.includes([GROUNDING_TARGET])) {
       exist.grounding = true;
     }
-    if (allowWebTools && exist.fromMention && config.aichat.chat?.webSearch) {
+    if (
+      webToolsPermitted &&
+      exist.fromMention &&
+      config.aichat.chat?.webSearch
+    ) {
       exist.grounding = true;
     }
-    if (!allowWebTools) {
+    if (!webToolsPermitted) {
       exist.grounding = false;
     }
+    const webToolsEnabled = webToolsPermitted && exist.grounding === true;
 
     // 先に添付ファイルを取得することで、テキスト無しの画像のみ投稿にも対応する
     const base64Files: Base64File[] = msg.isChat
@@ -121,7 +126,7 @@ export class ChatHandler {
     const modelQuestion = question.length > 0 ? question : '(添付画像のみ)';
 
     const youtubeUrls: string[] = [...(exist.youtubeUrls ?? [])];
-    if (allowWebTools) {
+    if (webToolsEnabled) {
       for (const url of extractUrls(question)) {
         if (isYoutubeUrl(url)) {
           const normalizedUrl = normalizeYoutubeUrl(url, log);
@@ -177,7 +182,7 @@ export class ChatHandler {
       timelineContext: exist.timelineContext,
       playbookText,
       affinityContext,
-      allowWebTools,
+      allowWebTools: webToolsEnabled,
       allowSentinels: true,
     };
 
