@@ -25,7 +25,7 @@ PR #511 で導入された追記型エピソード記憶・気分エンジン・
 
 5. **明確な権限境界と永続化信頼性 (`playbook.ts` / `json-file-store.ts`)**
    - `PLAYBOOK.md`（初回自動シード・ホットリロード・最大64KB）と `RelationshipService`（`masterUserId` 優先、ローカル限定）でマスター権限を厳格化。
-   - `misskeyTools` の読み取り系は全ユーザーに開放し、リアクションはマスター専用、Webツールもデフォルトでマスター専用（`allowNonMasterWebTools` でオプトイン可）。OpenAI の `parseToolCallsFromContent` は許可済みツールだけを実行し、非許可や未定義のツールマークアップは返信本文へ漏らさず除去する。
+   - `misskeyTools` の読み取り系は全ユーザーに開放し、リアクションはマスター専用かつ返信チェーン文脈がない対話に限定、Webツールもデフォルトでマスター専用（`allowNonMasterWebTools` でオプトイン可）。OpenAI の `parseToolCallsFromContent` は許可済みツールだけを実行し、非許可や未定義のツールマークアップは返信本文へ漏らさず除去する。
    - `JsonFileStore` によりファイル単位キュー直列化・`tmp + rename` アトミック書き込み・破損JSONの `.bak` 退避・プロトタイプ汚染対策を実施する。
 
 6. **セッションライフサイクル修正 (`history-repository.ts` / `chat-handler.ts` / `ai.ts`)**

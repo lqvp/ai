@@ -120,7 +120,7 @@ maxCallsPerDay = 1000       # 1日のLLM呼び出し上限
 maxConsecutiveErrors = 5    # この回数連続失敗でバックオフ
 errorBackoffMinutes = 10    # 連続失敗後の停止時間（分）
 
-# Misskey操作ツール - LLMがノート検索・ユーザー検索・リアクションを自律的に使う（読み取り系は全ユーザー / リアクションはマスター専用 / OpenAI互換プロバイダー）
+# Misskey操作ツール - LLMがノート検索・ユーザー検索・リアクションを自律的に使う（読み取り系は全ユーザー / リアクションはマスター専用だが返信チェーン文脈では無効 / OpenAI互換プロバイダー）
 [aichat.misskeyTools]
 enabled = true  # デフォルト: true
 allowReaction = true  # リアクションツールを有効にするか (デフォルト: true)
