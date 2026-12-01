@@ -19,13 +19,13 @@ export type AutoNoteDeps = {
 };
 
 /**
- * 一定時間ごとに独り言を投稿する（レガシーの Gemini autoNote 機能）。
+ * 一定時間ごとに独り言を投稿する（レガシーの autoNote 機能）。
  * [aichat.wander] が無効な環境向けのフォールバックとして残している。
  */
 export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
   const { log } = deps;
 
-  if (!config.llm.gemini?.enabled || !config.aichat.autoNote?.enabled) {
+  if (!config.aichat.autoNote?.enabled) {
     return;
   }
 
@@ -44,13 +44,13 @@ export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
   if (probability !== undefined && !Number.isNaN(probability)) {
     if (Math.random() >= probability) {
       log(
-        `Gemini自動ノート投稿の確率によりスキップされました: probability=${probability}`
+        `自動ノート投稿の確率によりスキップされました: probability=${probability}`
       );
       return;
     }
   }
 
-  log('Gemini自動ノート投稿開始');
+  log('自動ノート投稿開始');
 
   const provider = deps.getProvider();
   const openaiSettings = provider === 'openai' ? resolveOpenaiSettings() : null;
@@ -93,14 +93,14 @@ export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
           ? `message=${text.errorMessage}`
           : 'message=N/A';
       log(
-        `Gemini自動ノートの生成でHTTPエラーが発生したため投稿をスキップします: ${codeText} ${messageText}`
+        `自動ノートの生成でHTTPエラーが発生したため投稿をスキップします: ${codeText} ${messageText}`
       );
       return;
     }
 
     if (typeof text !== 'string') {
       log(
-        `Gemini自動ノートの生成結果が文字列ではないため投稿をスキップします: type=${typeof text}`
+        `自動ノートの生成結果が文字列ではないため投稿をスキップします: type=${typeof text}`
       );
       return;
     }
@@ -108,13 +108,13 @@ export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
     const normalizedText = text.trim();
 
     if (normalizedText === '') {
-      log('Gemini自動ノートの生成結果が空文字のため投稿をスキップします。');
+      log('自動ノートの生成結果が空文字のため投稿をスキップします。');
       return;
     }
 
     if (normalizedText.includes('[object Object]')) {
       log(
-        'Gemini自動ノートの生成結果に不正な文字列([object Object])が含まれるため投稿をスキップします。'
+        '自動ノートの生成結果に不正な文字列([object Object])が含まれるため投稿をスキップします。'
       );
       return;
     }
@@ -123,12 +123,10 @@ export async function postAutoNote(deps: AutoNoteDeps): Promise<void> {
   } catch (error: unknown) {
     if (error instanceof Error) {
       log(
-        `Gemini自動ノート処理中に例外が発生したため投稿をスキップします: ${error.message}`
+        `自動ノート処理中に例外が発生したため投稿をスキップします: ${error.message}`
       );
     } else {
-      log(
-        'Gemini自動ノート処理中に不明な例外が発生したため投稿をスキップします。'
-      );
+      log('自動ノート処理中に不明な例外が発生したため投稿をスキップします。');
     }
   }
 }

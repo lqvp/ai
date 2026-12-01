@@ -177,23 +177,32 @@ export function formatPostSettings(): string {
 }
 
 export function formatAIFeatures(): string {
-  if (!config.llm.gemini) return '';
+  if (
+    !config.llm.gemini &&
+    !config.aichat.autoNote &&
+    !config.aichat.randomTalk &&
+    !config.aichat.chat
+  ) {
+    return '';
+  }
 
   const lines: string[] = [CONFIG_LABELS.sections.aiFeatures];
 
-  lines.push(
-    `- ${CONFIG_LABELS.ai.enabled}: ${formatBooleanSetting(
-      config.llm.gemini.enabled
-    )}`
-  );
-  lines.push(
-    `- ${CONFIG_LABELS.ai.model}: ${safeConfigValue(config.llm.gemini.model)}`
-  );
-  lines.push(
-    `- ${CONFIG_LABELS.ai.thinkingBudget}: ${safeConfigValue(
-      config.llm.gemini.thinkingBudget
-    )}`
-  );
+  if (config.llm.gemini) {
+    lines.push(
+      `- ${CONFIG_LABELS.ai.enabled}: ${formatBooleanSetting(
+        config.llm.gemini.enabled
+      )}`
+    );
+    lines.push(
+      `- ${CONFIG_LABELS.ai.model}: ${safeConfigValue(config.llm.gemini.model)}`
+    );
+    lines.push(
+      `- ${CONFIG_LABELS.ai.thinkingBudget}: ${safeConfigValue(
+        config.llm.gemini.thinkingBudget
+      )}`
+    );
+  }
 
   if (config.aichat.autoNote) {
     lines.push(
