@@ -5,9 +5,9 @@ PR #511 で導入された追記型エピソード記憶・気分エンジン・
 ## 設計の柱
 
 1. **2段階ハイブリッド応答（会話と評価の完全分離）**
-   - **Step 1（前景応答・自然文）**: `ChatHandler` がマルチモーダル・Web検索・URLコンテキスト・Misskeyツール（読み取り系は全ユーザー、リアクションはマスター専用）を維持したまま自然なMarkdown本文を生成・送信する。Gemini のグラウンディング情報等は `metadataSuffix` に分離し、会話履歴にはクリーンな本文のみを残す。
+   - **Step 1（前景応答・自然文）**: `ChatHandler` がマルチモーダル・Web検索・URLコンテキスト・Misskeyツール（読み取り系は全ユーザー、リアクションはマスター専用）を維持したまま自然なMarkdown本文を生成・送信する。OpenAI 互換APIのtool callingによる文脈取得を使い、最終応答は自然な本文だけに整えて会話履歴へ残す。
    - **Step 2（背景監査・極小JSONサイドカー）**: `interaction-auditor.ts` がユーザーの最新発言のみ（ボットの返信は渡さない）を入力とし、10秒タイムアウト付きの極小JSON `{ reaction, delta, note }` でリアクションと好感度更新を決める。ボット自身の発言による自己強化学習ループを構造的に防止する。
-   - **思考モデル/vLLM耐性**: `structured-llm.ts` が `<think>`・孤立 `</think>`・未閉鎖 `<think>` を除去し、フェンス剥がし・括弧対応スキャン・1回の修復リトライを行う。OpenAI 互換ではデフォルトで `response_format` を送らず、Gemini ではツール無し JSON 呼び出しで `responseMimeType: 'application/json'` を使用する。
+   - **思考モデル/vLLM耐性**: `structured-llm.ts` が `<think>`・孤立 `</think>`・未閉鎖 `<think>` を除去し、フェンス剥がし・括弧対応スキャン・1回の修復リトライを行う。OpenAI 互換ではデフォルトで `response_format` を送らず、`llm.openai.jsonMode = "json_object"` のときだけ `{ type: "json_object" }` を送る。
 
 2. **暴走しない好感度・1行メモ (`bot.memoryDir/aichat-affinity.json`)**
    - ユーザーごとに `{ userId, score (-100..100), notes (120コードポイント以内の1行メモ), last }` を保持。
