@@ -33,6 +33,7 @@ import {
 } from './history-repository.js';
 import { auditInteraction } from './interaction-auditor.js';
 import { PlaybookLoader } from './playbook.js';
+import { PromptTemplateLoader } from './prompt-templates.js';
 import {
   createReactionFollowUpStateStore,
   ReactionFollowUpHandler,
@@ -116,6 +117,7 @@ export default class extends Module {
   private generator!: TextGenerator;
   private chatHandler!: ChatHandler;
   private playbookLoader!: PlaybookLoader;
+  private promptTemplateLoader!: PromptTemplateLoader;
   private affinityStore!: AffinityStore;
   private emojiCatalog!: EmojiCatalog;
   private wanderStore!: WanderStore;
@@ -163,13 +165,26 @@ export default class extends Module {
       ? path.resolve(config.aichat.playbookPath)
       : path.join(memoryDir, 'PLAYBOOK.md');
 
+    const aiName = config.bot.names?.[0] || this.ai.account.name || '藍';
+    const masterName = config.bot.master || 'admin';
     this.playbookLoader = new PlaybookLoader({
       filePath: playbookPath,
-      aiName: config.bot.names?.[0] || this.ai.account.name || '藍',
-      master: config.bot.master || 'admin',
+      aiName,
+      master: masterName,
       log: (m) => this.log(m),
     });
     void this.playbookLoader.ensureSeeded();
+
+    const promptDirectory = config.aichat.prompts?.directory
+      ? path.resolve(config.aichat.prompts.directory)
+      : path.join(memoryDir, 'prompts');
+    this.promptTemplateLoader = new PromptTemplateLoader({
+      directory: promptDirectory,
+      aiName,
+      master: masterName,
+      log: (m) => this.log(m),
+    });
+    void this.promptTemplateLoader.ensureSeeded();
 
     this.affinityStore = new AffinityStore({
       filePath: path.join(memoryDir, 'aichat-affinity.json'),
@@ -274,6 +289,7 @@ export default class extends Module {
       affinityStore: this.affinityStore,
       emojiCatalog: this.emojiCatalog,
       playbookLoader: this.playbookLoader,
+      promptTemplateLoader: this.promptTemplateLoader,
       wanderStore: this.wanderStore,
       history: this.history,
       subscribeReply: (key, isChat, noteId, data) =>
@@ -308,6 +324,7 @@ export default class extends Module {
       history: this.history,
       affinityStore: this.affinityStore,
       playbookLoader: this.playbookLoader,
+      promptTemplateLoader: this.promptTemplateLoader,
       isMasterUser: (user) => this.ai.relationship.isMaster(user),
       isBlockedUser: (user) => isBlockedAichatUser(user),
       post: (param) => this.ai.post(param),
@@ -578,7 +595,10 @@ export default class extends Module {
         })
       : [];
 
+    const auditSystemPrompt =
+      await this.promptTemplateLoader.load('interaction-audit');
     const audit = await auditInteraction({
+      systemPrompt: auditSystemPrompt,
       userText,
       currentNote: entry.notes,
       currentScore: entry.score,
@@ -1132,6 +1152,11 @@ export default class extends Module {
         return `${res.text}${res.metadataSuffix}`;
       },
       post: (options) => this.ai.post(options),
+      buildPrompt: (keywords) =>
+        this.promptTemplateLoader.load('keyword-composition', {
+          keywords: keywords.map((keyword) => `「${keyword}」`).join('、'),
+        }),
+      buildPlaybookText: () => this.playbookLoader.load(),
       getKeywordsSince: (sinceMs) => {
         if (!this.learnedKeywords) return [];
         return this.learnedKeywords

@@ -23,7 +23,7 @@ function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
   const deps: KeywordCompositionDeps = {
     log: () => undefined,
     genText: (aiChat) => {
-      generated.push({ prompt: aiChat.prompt });
+      generated.push({ prompt: aiChat.question });
       return Promise.resolve('藍と寿司を覚えたので両方使ってみます！');
     },
     post: (options) => {

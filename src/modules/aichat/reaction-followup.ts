@@ -12,6 +12,10 @@ import { JsonFileStore } from './json-file-store.js';
 import { formatOperationalEvent } from './operational-log.js';
 import type { PlaybookLoader } from './playbook.js';
 import {
+  DEFAULT_PROMPT_TEMPLATES,
+  type PromptTemplateLoader,
+} from './prompt-templates.js';
+import {
   MISSKEY_FORMAT_CONSTRAINTS,
   SAFETY_CONSTRAINTS,
 } from './prompt-builder.js';
@@ -73,6 +77,7 @@ export type ReactionFollowUpDeps = {
   history: ChatHistoryRepository;
   affinityStore: AffinityStore;
   playbookLoader: PlaybookLoader;
+  promptTemplateLoader?: PromptTemplateLoader;
   isMasterUser: (user: User) => boolean;
   isBlockedUser?: (user: User) => boolean;
   post: (param: PostParam) => Promise<Note>;
@@ -352,7 +357,12 @@ export class ReactionFollowUpHandler {
     reactor: User,
     reaction: string
   ): Promise<boolean> {
-    const playbookText = await this.deps.playbookLoader.load();
+    const [playbookText, taskInstructions] = await Promise.all([
+      this.deps.playbookLoader.load(),
+      this.deps.promptTemplateLoader
+        ? this.deps.promptTemplateLoader.load('reaction-followup')
+        : Promise.resolve(DEFAULT_PROMPT_TEMPLATES['reaction-followup']),
+    ]);
     const systemPrompt = [
       SAFETY_CONSTRAINTS,
       '',
@@ -360,11 +370,7 @@ export class ReactionFollowUpHandler {
       '',
       playbookText,
       '',
-      '【リアクションへの追いリプ判定】',
-      '自分の投稿に対して相手がリアクションを付けました。会話の流れから自然で一言添えたい場合のみ短い追いリプ(1文)を返します。',
-      '基本的には無理に返さず {"shouldReply": false, "text": null} を選んでください。',
-      '出力JSON形式: {"shouldReply": boolean, "text": string | null}',
-      '※ text の先頭に @ユーザー名 は含めないでください（システムが付与します）。',
+      taskInstructions,
     ].join('\n');
 
     const userPayload = JSON.stringify({

@@ -1,5 +1,6 @@
 import { todayKey } from '@/services/clock.js';
 import { resolveOpenaiSettings } from './openai-settings.js';
+import { DEFAULT_PROMPT_TEMPLATES } from './prompt-templates.js';
 import type { AiChat, Base64File } from './types.js';
 
 export type KeywordCompositionDeps = {
@@ -13,6 +14,8 @@ export type KeywordCompositionDeps = {
     | null
   >;
   post: (options: { text: string }) => Promise<unknown>;
+  buildPrompt?: (keywords: string[]) => Promise<string>;
+  buildPlaybookText?: () => Promise<string>;
   /** sinceMs以降に覚えた単語を返す */
   getKeywordsSince: (sinceMs: number) => string[];
   getLastCompositionDate: () => string | undefined;
@@ -29,28 +32,16 @@ export type KeywordCompositionDeps = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function buildKeywordCompositionPrompt(keywords: string[]): string {
-  return `あなたはMisskeyで活動する藍という名前の女の子のbotです。
-前回の作文以降に、あなたはタイムラインを読んで次の単語を新しく覚えました: ${keywords
-    .map((k) => `「${k}」`)
-    .join('、')}
-
-これらの単語の中から、文章に自然に入れられるものだけを選んで、
-藍らしい自然なひとことの文章を書いてください。
-すべての単語を無理に使う必要はありません。変な単語や、文章に入らない単語は使わなくて構いません。
-
-実際に使った単語が分かるように、文末または文中で
-「今日覚えた「〇〇」と「△△」を使ってみました！」のように、選んだ単語を明示してください。
-
-もし自然に使える単語がなければ、無理に使わず、
-「こんな言葉を覚えたのですが、使い方がよくわからなくて...」のように、
-覚えた単語の一部に触れながら困惑する藍らしい文章にしてください。
-
-ルール:
-- 出力は投稿本文だけ(前置きや説明は書かない)
-- 単語をただ羅列せず、自然な文章にする
-- 100文字程度までの短めの文章にする
-- 本文中にハッシュタグは付けない`;
+export function buildKeywordCompositionPrompt(
+  keywords: string[],
+  aiName = 'あなた'
+): string {
+  return DEFAULT_PROMPT_TEMPLATES['keyword-composition']
+    .replaceAll('{{aiName}}', () => aiName)
+    .replaceAll('{{keywords}}', () =>
+      keywords.map((keyword) => `「${keyword}」`).join('、')
+    )
+    .trim();
 }
 
 function startOfJstDay(now: number): number {
@@ -113,12 +104,20 @@ export async function maybePostKeywordComposition(
   const apiKey = openaiSettings.apiKey || '';
   const apiUrl = openaiSettings.apiUrl;
 
+  const [taskPrompt, playbookText] = await Promise.all([
+    deps.buildPrompt
+      ? deps.buildPrompt(keywords)
+      : Promise.resolve(buildKeywordCompositionPrompt(keywords)),
+    deps.buildPlaybookText ? deps.buildPlaybookText() : Promise.resolve(''),
+  ]);
+
   const aiChat: AiChat = {
-    question: '指示どおりに作文して、投稿本文だけを出力してください。',
-    prompt: buildKeywordCompositionPrompt(keywords),
+    question: taskPrompt,
+    prompt: '',
     api: apiUrl,
     key: apiKey || '',
     fromMention: false,
+    playbookText,
   };
 
   try {

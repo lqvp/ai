@@ -79,6 +79,11 @@ respondToAllMentions = false # aichat キーワード無しの通常メンショ
 allowNonMasterWebTools = false # 非マスターユーザーに Web 検索・URL 読み取りツールを許可するか
 # playbookPath = "data/PLAYBOOK.md" # 省略時は bot.memoryDir/PLAYBOOK.md を使用・初回自動生成
 
+# タスク別Markdownプロンプト（keyword作文/wander/reaction follow-up/interaction audit）
+# 省略時は bot.memoryDir/prompts を使用・初回自動生成。PLAYBOOK.md がキャラ設定の正本で、こちらはタスク指示です。
+# [aichat.prompts]
+# directory = "data/prompts"
+
 # LLM tool calling の共通制御
 [aichat.tools]
 maxRounds = 6 # 1回の生成で許可するツール呼び出しラウンド数
