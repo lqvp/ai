@@ -181,7 +181,7 @@ export function formatTimelineContext(
 
   let text = '\n\n【ユーザー投稿履歴文脈情報】\n';
   text +=
-    'これらの情報は、同じユーザーが最近投稿した内容で、メインの投稿への返信を生成する際の話題の流れや雰囲気を把握する参考程度に留めてください。メインの投稿に対する返信であることを忘れないでください。\n';
+    'これらの情報は、返信チェーンや会話相手の最近の投稿で、メインの投稿への返信を生成する際の話題の流れや雰囲気を把握する参考程度に留めてください。メインの投稿に対する返信であることを忘れないでください。\n';
 
   const before = context.before ?? [];
   before.forEach((note, index) => {
@@ -191,6 +191,16 @@ export function formatTimelineContext(
   const after = context.after ?? [];
   after.forEach((note, index) => {
     text += `その後の投稿${after.length > 1 ? `(${index + 1})` : ''}: ${note.text}\n`;
+  });
+
+  const replyChain = context.replyChain ?? [];
+  replyChain.forEach((note, index) => {
+    text += `返信チェーンの投稿${replyChain.length > 1 ? `(${index + 1})` : ''}: ${note.text}\n`;
+  });
+
+  const userRecent = context.userRecent ?? [];
+  userRecent.forEach((note, index) => {
+    text += `相手の最近の投稿${userRecent.length > 1 ? `(${index + 1})` : ''}: ${note.text}\n`;
   });
 
   return text;

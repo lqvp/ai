@@ -93,7 +93,7 @@ export type Config = {
       maxConsecutiveErrors?: number;
       errorBackoffMinutes?: number;
     };
-    /** Misskey操作ツール（ノート検索・ユーザー検索・リアクション等、マスター専用） */
+    /** Misskey操作ツール（ノート検索・ユーザー検索等は全ユーザー、リアクションはマスター専用） */
     misskeyTools?: {
       enabled?: boolean;
       allowReaction?: boolean;

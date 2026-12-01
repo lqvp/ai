@@ -104,10 +104,9 @@ describe('Security invariants', () => {
     ).toBe(false);
   });
 
-  it('blocks non-master tool execution even via content tool-call markup injection', async () => {
+  it('strips disallowed content tool-call markup instead of leaking it to replies', async () => {
     let misskeyToolExecuted = false;
-    nextOpenaiReply =
-      'functions.misskey_search_notes:0 {"query":"secret"} functions.jina_read:1 {"url":"https://example.com"}';
+    nextOpenaiReply = 'functions.jina_read:1 {"url":"https://example.com"}';
 
     const ctx: ProviderContext = {
       log: () => {},
@@ -147,9 +146,21 @@ describe('Security invariants', () => {
     );
 
     expect(misskeyToolExecuted).toBe(false);
-    expect(lastOpenaiRequestBody?.tools).toBeUndefined();
+    const toolNames = (
+      (lastOpenaiRequestBody?.tools as Array<{
+        function?: { name?: string };
+      }>) ?? []
+    ).map((tool) => tool.function?.name);
+    // 読み取り系Misskeyツールは非マスターにも開放するが、リアクションと
+    // 許可されていないWebツールは出さない
+    expect(toolNames).toContain('misskey_search_notes');
+    expect(toolNames).toContain('misskey_show_note');
+    expect(toolNames).toContain('misskey_user_notes');
+    expect(toolNames).not.toContain('misskey_create_reaction');
+    expect(toolNames).not.toContain('jina_read');
+    // 非許可ツールのマークアップは投稿本文へ漏らさず除去する
     expect(res).toEqual({
-      text: nextOpenaiReply,
+      text: '',
       metadataSuffix: '',
     });
   });

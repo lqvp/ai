@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { parseToolCallsFromContent } from '../src/modules/aichat/tool-call-parser.js';
 
 describe('parseToolCallsFromContent', () => {
@@ -28,4 +28,56 @@ describe('parseToolCallsFromContent', () => {
     expect(result.toolCalls).toHaveLength(1);
     expect(result.toolCalls[0].function.name).toBe('jina_read');
   });
+});
+
+describe('additional tool call markup formats', () => {
+  it('extracts XML-style tool calls and removes them from content', () => {
+    const content =
+      '調べます。\n<tool_call>{"name":"exa_search","arguments":{"query":"Misskey"}}</tool_call>\n完了。';
+    const result = parseToolCallsFromContent(content);
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.toolCalls[0].function.name).toBe('exa_search');
+    expect(JSON.parse(result.toolCalls[0].function.arguments)).toEqual({
+      query: 'Misskey',
+    });
+    expect(result.cleanedContent).toBe('調べます。\n\n完了。');
+  });
+
+  it('removes malformed XML-style tool calls so they do not leak into replies', () => {
+    const result = parseToolCallsFromContent(
+      '<tool_call>{broken json</tool_call>本文だけ'
+    );
+    expect(result.toolCalls).toEqual([]);
+    expect(result.cleanedContent).toBe('本文だけ');
+  });
+
+  it('extracts a full JSON tool_calls object', () => {
+    const result = parseToolCallsFromContent(
+      JSON.stringify({
+        tool_calls: [
+          {
+            id: 'x1',
+            type: 'function',
+            function: {
+              name: 'misskey_show_note',
+              arguments: '{"noteId":"n1"}',
+            },
+          },
+        ],
+      })
+    );
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.toolCalls[0].id).toBe('x1');
+    expect(result.toolCalls[0].function.name).toBe('misskey_show_note');
+    expect(result.cleanedContent).toBe('');
+  });
+});
+
+test('extracts embedded JSON tool_calls and removes the JSON object', () => {
+  const result = parseToolCallsFromContent(
+    '調べます。{"tool_calls":[{"function":{"name":"exa_search","arguments":"{\\"query\\":\\"x\\"}"}}]} おわり'
+  );
+  expect(result.toolCalls).toHaveLength(1);
+  expect(result.toolCalls[0].function.name).toBe('exa_search');
+  expect(result.cleanedContent).toBe('調べます。 おわり');
 });

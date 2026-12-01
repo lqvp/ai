@@ -17,6 +17,8 @@ function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
   const posts: { text: string }[] = [];
   const generated: { prompt: string }[] = [];
   let lastDate: string | undefined;
+  let lastCompositionAt: number | undefined;
+  let scheduledAt: number | undefined;
   const deps: KeywordCompositionDeps = {
     log: () => undefined,
     getProvider: () => 'gemini',
@@ -33,22 +35,37 @@ function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
     setLastCompositionDate: (d) => {
       lastDate = d;
     },
-    getLastCompositionAt: () => undefined,
-    setLastCompositionAt: () => undefined,
+    getLastCompositionAt: () => lastCompositionAt,
+    setLastCompositionAt: (ms) => {
+      lastCompositionAt = ms;
+    },
+    getScheduledCompositionAt: () => scheduledAt,
+    setScheduledCompositionAt: (ms) => {
+      scheduledAt = ms;
+    },
+    random: () => 0.5,
     ...overrides,
   };
-  return { deps, posts, generated, getLastDate: () => lastDate };
+  return {
+    deps,
+    posts,
+    generated,
+    getLastDate: () => lastDate,
+    getLastCompositionAt: () => lastCompositionAt,
+    getScheduledAt: () => scheduledAt,
+  };
 }
 
 describe('keyword composition', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it("writes one post using all of the day's keywords at 21h JST", async () => {
+  it('posts once after the randomized time for the day', async () => {
     vi.useFakeTimers();
-    // 2026-11-30 21:30 JST = 12:30 UTC
-    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
+    // 2026-11-30 12:00 JST = 03:00 UTC。random=0.5 の投稿予定は正午JST。
+    vi.setSystemTime(new Date('2026-11-30T03:00:00Z'));
     const h = createDeps();
 
     await maybePostKeywordComposition(h.deps);
@@ -56,36 +73,35 @@ describe('keyword composition', () => {
     expect(h.posts).toHaveLength(1);
     expect(h.generated[0].prompt).toContain('藍');
     expect(h.generated[0].prompt).toContain('寿司');
-    vi.useRealTimers();
+    expect(h.getScheduledAt()).toBe(new Date('2026-11-30T03:00:00Z').getTime());
   });
 
-  it('does nothing outside 21h JST', async () => {
+  it('does nothing before the randomized time', async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-30T11:30:00Z')); // 20:30 JST
+    vi.setSystemTime(new Date('2026-11-30T02:59:00Z')); // 11:59 JST
     const h = createDeps();
 
     await maybePostKeywordComposition(h.deps);
 
     expect(h.posts).toHaveLength(0);
     expect(h.generated).toHaveLength(0);
-    vi.useRealTimers();
+    expect(h.getLastDate()).toBeUndefined();
   });
 
   it('does not run twice on the same day', async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
+    vi.setSystemTime(new Date('2026-11-30T03:00:00Z'));
     const h = createDeps();
 
     await maybePostKeywordComposition(h.deps);
     await maybePostKeywordComposition(h.deps);
 
     expect(h.posts).toHaveLength(1);
-    vi.useRealTimers();
   });
 
   it('posts nothing and still marks done when no keywords learned', async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
+    vi.setSystemTime(new Date('2026-11-30T03:00:00Z'));
     const h = createDeps({ getKeywordsSince: () => [] });
 
     await maybePostKeywordComposition(h.deps);
@@ -93,12 +109,11 @@ describe('keyword composition', () => {
     expect(h.posts).toHaveLength(0);
     expect(h.generated).toHaveLength(0);
     expect(h.getLastDate()).toBe('2026-11-30');
-    vi.useRealTimers();
   });
 
   it('does not post when generation returns an error object', async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
+    vi.setSystemTime(new Date('2026-11-30T03:00:00Z'));
     const h = createDeps({
       genText: () => Promise.resolve({ error: true as const, errorCode: 500 }),
     });
@@ -106,93 +121,64 @@ describe('keyword composition', () => {
     await maybePostKeywordComposition(h.deps);
 
     expect(h.posts).toHaveLength(0);
-    vi.useRealTimers();
   });
 
-  it('does not post when some keywords are unused', async () => {
+  it('posts even when the generated text uses only some keywords', async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
+    vi.setSystemTime(new Date('2026-11-30T03:00:00Z'));
     const h = createDeps({
-      genText: () => Promise.resolve('藍だけを使った文章'),
-    });
-
-    await maybePostKeywordComposition(h.deps);
-
-    expect(h.posts).toHaveLength(0);
-    vi.useRealTimers();
-  });
-
-  it('does not post when the generated text uses none of the keywords', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
-    const h = createDeps({
-      genText: () => Promise.resolve('関係ない文章'),
-    });
-
-    await maybePostKeywordComposition(h.deps);
-
-    expect(h.posts).toHaveLength(0);
-    vi.useRealTimers();
-  });
-
-  it('does not count a keyword that is only part of another word', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
-    const h = createDeps({
-      getKeywordsSince: () => ['京都', '東京都'],
-      genText: () => Promise.resolve('東京都に行きたいです'),
-    });
-
-    await maybePostKeywordComposition(h.deps);
-
-    expect(h.posts).toHaveLength(0);
-    vi.useRealTimers();
-  });
-
-  it('posts when both overlapping keywords are used', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
-    const h = createDeps({
-      getKeywordsSince: () => ['京都', '東京都'],
-      genText: () => Promise.resolve('東京都と京都に行きたいです'),
+      genText: () =>
+        Promise.resolve(
+          '今日覚えた「藍」を使ってみました！藍って響きが好きです'
+        ),
     });
 
     await maybePostKeywordComposition(h.deps);
 
     expect(h.posts).toHaveLength(1);
-    vi.useRealTimers();
   });
 
-  it('does not count keywords formed only by concatenation after removal', async () => {
+  it('does not reject a confused post that uses none of the keywords verbatim', async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-30T12:30:00Z'));
+    vi.setSystemTime(new Date('2026-11-30T03:00:00Z'));
     const h = createDeps({
-      // 同長の場合は入力順に検査されるため、削除方式でだけ誤検出が再現する順序にする
-      getKeywordsSince: () => ['大阪', '京都'],
-      genText: () => Promise.resolve('京大阪都'),
+      genText: () =>
+        Promise.resolve(
+          '変な言葉を覚えたのですが、使い方がよくわからなくて...'
+        ),
     });
 
     await maybePostKeywordComposition(h.deps);
 
-    expect(h.posts).toHaveLength(0);
-    vi.useRealTimers();
+    expect(h.posts).toHaveLength(1);
   });
 
-  it('runs in late evening hours too', async () => {
+  it('collects keywords since the previous composition watermark', async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-30T14:30:00Z')); // 23:30 JST
-    const h = createDeps();
+    vi.setSystemTime(new Date('2026-11-30T03:00:00Z'));
+    const sinceValues: number[] = [];
+    const previous = Date.now() - 3 * 60 * 60 * 1000;
+    const h = createDeps({
+      getLastCompositionAt: () => previous,
+      getKeywordsSince: (since) => {
+        sinceValues.push(since);
+        return ['藍'];
+      },
+    });
 
     await maybePostKeywordComposition(h.deps);
 
-    expect(h.posts).toHaveLength(1);
-    vi.useRealTimers();
+    expect(sinceValues).toEqual([previous]);
+    expect(h.getLastCompositionAt()).toBe(Date.now());
   });
 
-  it('prompt requires using all keywords', () => {
+  it('prompt allows keyword selection, explicit picked words, and confusion', () => {
     const prompt = buildKeywordCompositionPrompt(['a', 'b']);
     expect(prompt).toContain('「a」');
     expect(prompt).toContain('「b」');
-    expect(prompt).toContain('すべて');
+    expect(prompt).toContain('自然に入れられるものだけ');
+    expect(prompt).toContain('選んだ単語を明示');
+    expect(prompt).toContain('使い方がよくわからなくて');
+    expect(prompt).not.toContain('【すべて】');
   });
 });

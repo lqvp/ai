@@ -88,6 +88,160 @@ function collectMatches(content: string): RawMatch[] {
   return matches;
 }
 
+function normalizeToolArguments(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value == null) return '{}';
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return '{}';
+  }
+}
+
+function toolCallFromJson(
+  value: unknown,
+  fallbackId: string
+): ParsedToolCall | null {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  const obj = value as {
+    id?: unknown;
+    name?: unknown;
+    arguments?: unknown;
+    function?: { name?: unknown; arguments?: unknown };
+  };
+  const name =
+    typeof obj.function?.name === 'string'
+      ? obj.function.name
+      : typeof obj.name === 'string'
+        ? obj.name
+        : null;
+  if (!name) return null;
+  const args = obj.function ? obj.function.arguments : obj.arguments;
+  return {
+    id: typeof obj.id === 'string' && obj.id ? obj.id : fallbackId,
+    type: 'function',
+    function: {
+      name,
+      arguments: normalizeToolArguments(args),
+    },
+  };
+}
+
+function parseFullJsonToolCalls(content: string): ParseToolCallsResult | null {
+  const trimmed = content.trim();
+  if (!trimmed.startsWith('{') || !trimmed.includes('tool_calls')) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      content?: unknown;
+      tool_calls?: unknown;
+    };
+    if (!Array.isArray(parsed.tool_calls)) return null;
+    const toolCalls = parsed.tool_calls
+      .map((entry, index) => toolCallFromJson(entry, `call_${index}`))
+      .filter((entry): entry is ParsedToolCall => entry != null);
+    return {
+      toolCalls,
+      cleanedContent:
+        typeof parsed.content === 'string' ? parsed.content.trim() : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function parseEmbeddedJsonToolCalls(content: string): ParseToolCallsResult {
+  const regex = /\{\s*"tool_calls"\s*:/g;
+  const matches: Array<{
+    start: number;
+    end: number;
+    calls: ParsedToolCall[];
+  }> = [];
+  let result: RegExpExecArray | null = regex.exec(content);
+  while (result !== null) {
+    const jsonStart = result.index;
+    const jsonEnd = findMatchingBrace(content, jsonStart);
+    if (jsonEnd !== -1) {
+      const rawJson = content.substring(jsonStart, jsonEnd + 1);
+      let calls: ParsedToolCall[] = [];
+      try {
+        const parsed = JSON.parse(rawJson) as { tool_calls?: unknown };
+        if (Array.isArray(parsed.tool_calls)) {
+          calls = parsed.tool_calls
+            .map((entry, index) =>
+              toolCallFromJson(entry, `call_json_${index}`)
+            )
+            .filter((entry): entry is ParsedToolCall => entry != null);
+        }
+      } catch {
+        calls = [];
+      }
+      matches.push({ start: jsonStart, end: jsonEnd, calls });
+    }
+    result = regex.exec(content);
+  }
+
+  if (matches.length === 0) {
+    return { toolCalls: [], cleanedContent: content };
+  }
+
+  let cleaned = content;
+  const toolCalls: ParsedToolCall[] = [];
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const entry = matches[i];
+    toolCalls.unshift(...entry.calls);
+    cleaned =
+      cleaned.substring(0, entry.start) + cleaned.substring(entry.end + 1);
+  }
+  return { toolCalls, cleanedContent: cleaned.trim() };
+}
+
+function parseXmlToolCalls(content: string): ParseToolCallsResult {
+  const regex = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi;
+  const matches: Array<{
+    start: number;
+    end: number;
+    call: ParsedToolCall | null;
+    index: number;
+  }> = [];
+  let result: RegExpExecArray | null = regex.exec(content);
+  let index = 0;
+  while (result !== null) {
+    let call: ParsedToolCall | null = null;
+    try {
+      call = toolCallFromJson(
+        JSON.parse(result[1].trim()),
+        `call_xml_${index}`
+      );
+    } catch {
+      call = null;
+    }
+    matches.push({
+      start: result.index,
+      end: result.index + result[0].length - 1,
+      call,
+      index,
+    });
+    index++;
+    result = regex.exec(content);
+  }
+
+  if (matches.length === 0) {
+    return { toolCalls: [], cleanedContent: content };
+  }
+
+  let cleaned = content;
+  const toolCalls: ParsedToolCall[] = [];
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const entry = matches[i];
+    if (entry.call) toolCalls.unshift(entry.call);
+    cleaned =
+      cleaned.substring(0, entry.start) + cleaned.substring(entry.end + 1);
+  }
+  return { toolCalls, cleanedContent: cleaned.trim() };
+}
+
 export function parseToolCallsFromContent(
   content: string,
   logger?: ToolCallParserLogger
@@ -96,13 +250,29 @@ export function parseToolCallsFromContent(
     return { toolCalls: [], cleanedContent: '' };
   }
 
-  const matches = collectMatches(content);
-  if (matches.length === 0) {
-    return { toolCalls: [], cleanedContent: content };
+  const fullJson = parseFullJsonToolCalls(content);
+  if (fullJson) {
+    if (fullJson.toolCalls.length > 0) return fullJson;
   }
 
-  let cleaned = content;
-  const toolCalls: ParsedToolCall[] = [];
+  const embeddedJsonParsed = parseEmbeddedJsonToolCalls(content);
+  const xmlParsed = parseXmlToolCalls(embeddedJsonParsed.cleanedContent);
+  const contentWithoutXml = xmlParsed.cleanedContent;
+  const matches = collectMatches(contentWithoutXml);
+  const toolCalls: ParsedToolCall[] = [
+    ...embeddedJsonParsed.toolCalls,
+    ...xmlParsed.toolCalls,
+  ];
+
+  if (matches.length === 0) {
+    return {
+      toolCalls,
+      cleanedContent: contentWithoutXml,
+    };
+  }
+
+  let cleaned = contentWithoutXml;
+  const functionToolCalls: ParsedToolCall[] = [];
 
   for (let i = matches.length - 1; i >= 0; i--) {
     const entry = matches[i];
@@ -116,7 +286,7 @@ export function parseToolCallsFromContent(
       );
       argumentsStr = '{}';
     }
-    toolCalls.unshift({
+    functionToolCalls.unshift({
       id: `call_${entry.index}`,
       type: 'function',
       function: {
@@ -129,7 +299,7 @@ export function parseToolCallsFromContent(
   }
 
   return {
-    toolCalls,
+    toolCalls: [...functionToolCalls, ...toolCalls],
     cleanedContent: cleaned.trim(),
   };
 }

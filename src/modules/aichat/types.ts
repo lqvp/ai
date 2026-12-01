@@ -13,6 +13,10 @@ export type TimelineContextNote = { text?: string | null };
 export type TimelineContext = {
   before?: TimelineContextNote[];
   after?: TimelineContextNote[];
+  /** メンション/返信が属する返信チェーンの祖先ノート */
+  replyChain?: TimelineContextNote[];
+  /** 会話相手の最近のノート */
+  userRecent?: TimelineContextNote[];
 };
 
 export type Base64File = {

@@ -5,7 +5,7 @@ PR #511 で導入された追記型エピソード記憶・気分エンジン・
 ## 設計の柱
 
 1. **2段階ハイブリッド応答（会話と評価の完全分離）**
-   - **Step 1（前景応答・自然文）**: `ChatHandler` がマルチモーダル・Web検索・URLコンテキスト・（マスター専用の）Misskeyツールを維持したまま自然なMarkdown本文を生成・送信する。Gemini のグラウンディング情報等は `metadataSuffix` に分離し、会話履歴にはクリーンな本文のみを残す。
+   - **Step 1（前景応答・自然文）**: `ChatHandler` がマルチモーダル・Web検索・URLコンテキスト・Misskeyツール（読み取り系は全ユーザー、リアクションはマスター専用）を維持したまま自然なMarkdown本文を生成・送信する。Gemini のグラウンディング情報等は `metadataSuffix` に分離し、会話履歴にはクリーンな本文のみを残す。
    - **Step 2（背景監査・極小JSONサイドカー）**: `interaction-auditor.ts` がユーザーの最新発言のみ（ボットの返信は渡さない）を入力とし、10秒タイムアウト付きの極小JSON `{ reaction, delta, note }` でリアクションと好感度更新を決める。ボット自身の発言による自己強化学習ループを構造的に防止する。
    - **思考モデル/vLLM耐性**: `structured-llm.ts` が `<think>`・孤立 `</think>`・未閉鎖 `<think>` を除去し、フェンス剥がし・括弧対応スキャン・1回の修復リトライを行う。OpenAI 互換ではデフォルトで `response_format` を送らず、Gemini ではツール無し JSON 呼び出しで `responseMimeType: 'application/json'` を使用する。
 
@@ -25,7 +25,7 @@ PR #511 で導入された追記型エピソード記憶・気分エンジン・
 
 5. **明確な権限境界と永続化信頼性 (`playbook.ts` / `json-file-store.ts`)**
    - `PLAYBOOK.md`（初回自動シード・ホットリロード・最大64KB）と `RelationshipService`（`masterUserId` 優先、ローカル限定）でマスター権限を厳格化。
-   - `misskeyTools` はマスター専用、Webツールもデフォルトでマスター専用（`allowNonMasterWebTools` でオプトイン可）。OpenAI の `parseToolCallsFromContent` も `allowedTools` ホワイトリストで防御する。
+   - `misskeyTools` の読み取り系は全ユーザーに開放し、リアクションはマスター専用、Webツールもデフォルトでマスター専用（`allowNonMasterWebTools` でオプトイン可）。OpenAI の `parseToolCallsFromContent` は許可済みツールだけを実行し、非許可や未定義のツールマークアップは返信本文へ漏らさず除去する。
    - `JsonFileStore` によりファイル単位キュー直列化・`tmp + rename` アトミック書き込み・破損JSONの `.bak` 退避・プロトタイプ汚染対策を実施する。
 
 6. **セッションライフサイクル修正 (`history-repository.ts` / `chat-handler.ts` / `ai.ts`)**
