@@ -35,9 +35,11 @@ const RESTRICTED_VISIBILITIES = new Set(['specified', 'followers']);
 
 function isRestrictedNote(note: unknown): boolean {
   if (note == null || typeof note !== 'object') return false;
-  const visibility = (note as { visibility?: unknown }).visibility;
+  const candidate = note as { visibility?: unknown; localOnly?: unknown };
   return (
-    typeof visibility === 'string' && RESTRICTED_VISIBILITIES.has(visibility)
+    candidate.localOnly === true ||
+    (typeof candidate.visibility === 'string' &&
+      RESTRICTED_VISIBILITIES.has(candidate.visibility))
   );
 }
 

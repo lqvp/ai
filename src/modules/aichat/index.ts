@@ -76,7 +76,10 @@ function asNoteArray(value: unknown): Note[] {
 
 function contextNoteText(note: Note | undefined): string | null {
   if (!note) return null;
-  if (note.visibility && RESTRICTED_VISIBILITIES.has(note.visibility)) {
+  if (
+    note.localOnly === true ||
+    (note.visibility && RESTRICTED_VISIBILITIES.has(note.visibility))
+  ) {
     return null;
   }
   if (typeof note.text !== 'string' || note.text.trim() === '') return null;

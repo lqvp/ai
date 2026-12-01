@@ -75,6 +75,7 @@ describe('executeMisskeyToolCall', () => {
       },
       { id: 'dm2', visibility: 'specified', text: 'secret' },
       { id: 'fo', visibility: 'followers', text: 'secret' },
+      { id: 'lo', visibility: 'public', localOnly: true, text: 'secret' },
       {
         id: 'home',
         visibility: 'home',
@@ -113,6 +114,21 @@ describe('executeMisskeyToolCall', () => {
     );
     expect(followers).not.toContain('secret');
     expect(followers).toContain('Error:');
+
+    const localOnly = await executeMisskeyToolCall(
+      'misskey_show_note',
+      call('misskey_show_note', { noteId: 'n-local' }),
+      ctx({
+        api: async () => ({
+          id: 'n-local',
+          visibility: 'public',
+          localOnly: true,
+          text: 'secret',
+        }),
+      })
+    );
+    expect(localOnly).not.toContain('secret');
+    expect(localOnly).toContain('Error:');
 
     const quoted = await executeMisskeyToolCall(
       'misskey_show_note',
