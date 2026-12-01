@@ -149,6 +149,15 @@ export default class extends Module {
       return false;
     }
 
+    const openaiConfig = config.llm?.openai;
+    const hasOpenaiCompatibleProvider = Boolean(
+      openaiConfig?.apiKey?.trim() || openaiConfig?.baseUrl?.trim()
+    );
+    if (!hasOpenaiCompatibleProvider) {
+      this.log('OpenAI互換APIが設定されていないためaichat機能を無効化します');
+      return false;
+    }
+
     const memoryDir = path.resolve(config.bot.memoryDir || '.');
     const playbookPath = config.aichat?.playbookPath
       ? path.resolve(config.aichat.playbookPath)

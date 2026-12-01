@@ -82,7 +82,11 @@ function createFakeMessage(
   } as unknown as Message;
 }
 
-function installModuleForContextTest(dir: string, db: loki) {
+function installModuleForContextTest(
+  dir: string,
+  db: loki,
+  configOverrides: Record<string, unknown> = {}
+) {
   initConfig(
     resolveTestConfig({
       host: 'https://example.com',
@@ -97,6 +101,7 @@ function installModuleForContextTest(dir: string, db: loki) {
         affinity: { enabled: false },
         reactionFollowUp: { enabled: false },
       },
+      ...configOverrides,
     })
   );
 
@@ -439,6 +444,31 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
 });
 
 describe('aichat contextHook branching and ignore boundaries', () => {
+  it('does not install mention hooks without an OpenAI-compatible provider', () => {
+    const dir = createTempDir();
+    const db = new loki('context-no-provider-test');
+    const { mod, hooks } = installModuleForContextTest(dir, db, {
+      gemini: undefined,
+    });
+
+    expect(hooks.mentionHook).toBeUndefined();
+    expect(hooks.contextHook).toBeUndefined();
+    mod.dispose();
+  });
+
+  it('allows keyless OpenAI-compatible endpoints when baseUrl is explicit', () => {
+    const dir = createTempDir();
+    const db = new loki('context-keyless-provider-test');
+    const { mod, hooks } = installModuleForContextTest(dir, db, {
+      gemini: undefined,
+      aiProvider: { openai: { baseUrl: 'http://localhost:11434' } },
+    });
+
+    expect(hooks.mentionHook).toBeDefined();
+    expect(hooks.contextHook).toBeDefined();
+    mod.dispose();
+  });
+
   it("does not delete another user's session when a low-affinity third party replies", async () => {
     const dir = createTempDir();
     const db = new loki('context-ignore-test');
