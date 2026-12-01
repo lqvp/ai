@@ -495,18 +495,19 @@ const CONFIG_SCHEMA: SchemaNode = {
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 
 function deepCopy<T>(value: T): T {
   if (Array.isArray(value)) {
     return value.map((item) => deepCopy(item)) as T;
   }
-  if (value instanceof Date) {
-    return new Date(value.getTime()) as T;
-  }
   if (isObject(value)) {
-    const out: Record<string, unknown> = {};
+    const out: Record<string, unknown> = Object.create(null);
     for (const key of Object.keys(value)) {
       out[key] = deepCopy(value[key]);
     }
@@ -602,7 +603,7 @@ function validateSchemaNode(
     if (childValue === undefined) continue;
     const childSchema = schema[key];
     const childPath = path ? `${path}.${key}` : key;
-    if (childSchema == null) {
+    if (!Object.prototype.hasOwnProperty.call(schema, key)) {
       issues.push(`${childPath} は不明な設定キーです`);
       continue;
     }

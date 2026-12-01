@@ -77,6 +77,25 @@ describe('resolveConfig', () => {
     ).toThrow(ConfigError);
   });
 
+  it('rejects non-table TOML values in object sections', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        features: new Date('2026-01-01') as never,
+      })
+    ).toThrow(/features はテーブル/);
+  });
+
+  it('rejects dangerous inherited-key names as unknown config keys', () => {
+    const protoKeyed = JSON.parse('{"__proto__":{"poll":false}}');
+    expect(() =>
+      resolveConfig({ ...base, features: protoKeyed })
+    ).toThrow(/features\.__proto__/);
+    expect(() =>
+      resolveConfig({ ...base, features: { constructor: {} } })
+    ).toThrow(/features\.constructor/);
+  });
+
   it('rejects non-ASCII user agents', () => {
     expect(() =>
       resolveConfig({
