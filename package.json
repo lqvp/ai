@@ -48,7 +48,7 @@
     "chokidar-cli": "3.0.0",
     "concurrently": "10.0.7",
     "nodemon": "3.1.14",
-    "oxfmt": "0.80.0",
+    "oxfmt": "0.81.0",
     "oxlint": "1.95.0",
     "tsc-alias": "^1.8.16",
     "tsrs": "7.1.0-beta.tsrs5",
