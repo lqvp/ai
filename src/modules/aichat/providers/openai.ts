@@ -140,7 +140,8 @@ export async function genTextByOpenaiDetailed(
   // マスター専用にする。Web ツールは従来通り allowWebTools 許可時のみ有効化。
   const exaConfig = config.exa;
   const jinaConfig = config.jina;
-  const baseMisskeyTools = ctx.getMisskeyTools?.() ?? null;
+  const baseMisskeyTools =
+    msg != null ? (ctx.getMisskeyTools?.() ?? null) : null;
   const hasReplyChainContext =
     (aiChat.timelineContext?.replyChain?.length ?? 0) > 0;
   const misskeyTools = baseMisskeyTools

@@ -165,6 +165,42 @@ describe('Security invariants', () => {
     });
   });
 
+  it('does not expose Misskey tools to non-interactive automatic posts', async () => {
+    nextOpenaiReply = '自動投稿です';
+    let misskeyToolsRequested = false;
+    const ctx: ProviderContext = {
+      log: () => {},
+      isMasterUser: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMisskeyTools: () => {
+        misskeyToolsRequested = true;
+        return { api: async () => [], allowReaction: true };
+      },
+    };
+
+    await genTextByOpenaiDetailed(
+      {
+        question: '作文して',
+        prompt: 'sys',
+        api: baseUrl,
+        key: '',
+        fromMention: false,
+      },
+      [],
+      undefined,
+      ctx
+    );
+
+    expect(misskeyToolsRequested).toBe(false);
+    expect(lastOpenaiRequestBody?.tools).toBeUndefined();
+  });
+
   it('omits the reaction tool when third-party reply-chain context is present', async () => {
     nextOpenaiReply = '了解です';
     const ctx: ProviderContext = {
