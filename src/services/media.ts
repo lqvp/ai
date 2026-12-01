@@ -33,8 +33,6 @@ const SUPPORTED_IMAGE_TYPES = new Set([
   'image/png',
   'image/webp',
   'image/gif',
-  'image/heic',
-  'image/heif',
 ]);
 
 const MAX_FILES = 4;

@@ -67,7 +67,7 @@ describe('fetchNoteFiles', () => {
     );
   });
 
-  it('keeps HEIC originals when no thumbnail exists', async () => {
+  it('drops HEIC originals when no converted thumbnail exists', async () => {
     urlToBase64Mock.mockResolvedValue(heicBase64);
 
     const files = await fetchNoteFiles(
@@ -80,14 +80,14 @@ describe('fetchNoteFiles', () => {
       'note-1'
     );
 
-    expect(files).toEqual([{ type: 'image/heic', base64: heicBase64 }]);
+    expect(files).toEqual([]);
     expect(urlToBase64Mock).toHaveBeenCalledWith(
       'https://example.com/original.heic'
     );
   });
 
   it.each(['heim', 'heis'])(
-    'keeps HEIC originals with the %s brand',
+    'drops HEIC originals with the %s brand',
     async (brand) => {
       const brandBase64 = Buffer.concat([
         Buffer.alloc(4),
@@ -105,7 +105,7 @@ describe('fetchNoteFiles', () => {
         'note-1'
       );
 
-      expect(files).toEqual([{ type: 'image/heic', base64: brandBase64 }]);
+      expect(files).toEqual([]);
     }
   );
 
