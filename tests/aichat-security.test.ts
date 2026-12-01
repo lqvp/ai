@@ -20,6 +20,7 @@ import { jinaRead } from '../src/utils/jina.js';
 let server: Server;
 let baseUrl = '';
 let nextOpenaiReply = '';
+let openaiResponseMessages: Array<Record<string, unknown>> = [];
 let lastOpenaiRequestBody: Record<string, unknown> | null = null;
 let openaiRequestBodies: Array<Record<string, unknown>> = [];
 const tempDirs: string[] = [];
@@ -47,11 +48,10 @@ beforeAll(async () => {
         lastOpenaiRequestBody = null;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          choices: [{ message: { content: nextOpenaiReply } }],
-        })
-      );
+      const message = openaiResponseMessages.shift() ?? {
+        content: nextOpenaiReply,
+      };
+      res.end(JSON.stringify({ choices: [{ message }] }));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -163,6 +163,80 @@ describe('Security invariants', () => {
       text: '',
       metadataSuffix: '',
     });
+  });
+
+  it('deduplicates structured and content tool-call ids in tool result messages', async () => {
+    openaiRequestBodies = [];
+    openaiResponseMessages = [
+      {
+        content: 'functions.misskey_user_notes:0 {"userId":"u1"}',
+        tool_calls: [
+          {
+            id: 'call_0',
+            type: 'function',
+            function: {
+              name: 'misskey_show_note',
+              arguments: '{"noteId":"n1"}',
+            },
+          },
+        ],
+      },
+      { content: '完了です' },
+    ];
+    const endpoints: string[] = [];
+    const ctx: ProviderContext = {
+      log: () => {},
+      isMasterUser: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMisskeyTools: () => ({
+        api: async (endpoint: string) => {
+          endpoints.push(endpoint);
+          return endpoint === 'notes/show' ? { id: 'n1', text: 'note' } : [];
+        },
+        allowReaction: false,
+      }),
+    };
+    const nonMasterMsg = {
+      user: { id: 'u-guest', username: 'guest', host: null } as User,
+    } as Message;
+
+    const res = await genTextByOpenaiDetailed(
+      {
+        question: '調べて',
+        prompt: 'sys',
+        api: baseUrl,
+        key: '',
+        fromMention: true,
+        allowWebTools: false,
+      },
+      [],
+      nonMasterMsg,
+      ctx
+    );
+
+    expect(res).toEqual({ text: '完了です', metadataSuffix: '' });
+    expect(endpoints.sort()).toEqual(['notes/show', 'users/notes']);
+    expect(openaiRequestBodies).toHaveLength(2);
+    const secondMessages = openaiRequestBodies[1].messages as Array<{
+      role?: string;
+      tool_call_id?: string;
+      tool_calls?: Array<{ id: string }>;
+    }>;
+    const assistantEntry = secondMessages.find(
+      (message) => message.role === 'assistant' && message.tool_calls != null
+    );
+    const callIds = assistantEntry?.tool_calls?.map((call) => call.id) ?? [];
+    const resultIds = secondMessages
+      .filter((message) => message.role === 'tool')
+      .map((message) => message.tool_call_id);
+    expect(new Set(callIds).size).toBe(2);
+    expect(resultIds?.sort()).toEqual([...callIds].sort());
   });
 
   it('keeps explanatory text that mentions tool_calls without JSON markup', async () => {
