@@ -104,4 +104,15 @@ describe('formatTimelineContext', () => {
     expect(text).toContain('以前の投稿(2): ふたつ前');
     expect(text).toContain('その後の投稿: その後');
   });
+
+  it('lists reply chain and recent user posts', () => {
+    const text = formatTimelineContext({
+      replyChain: [{ text: '返信元' }],
+      userRecent: [{ text: '最近の一言' }, { text: '前の一言' }],
+    });
+
+    expect(text).toContain('返信チェーンの投稿: 返信元');
+    expect(text).toContain('相手の最近の投稿(1): 最近の一言');
+    expect(text).toContain('相手の最近の投稿(2): 前の一言');
+  });
 });

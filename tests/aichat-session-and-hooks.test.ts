@@ -16,7 +16,9 @@ import {
   type AiChatHist,
   ChatHistoryRepository,
 } from '../src/modules/aichat/history-repository.js';
-import AiChatModule from '../src/modules/aichat/index.js';
+import AiChatModule, {
+  buildReplyChainContext,
+} from '../src/modules/aichat/index.js';
 import { PlaybookLoader } from '../src/modules/aichat/playbook.js';
 import {
   createReactionFollowUpStateStore,
@@ -1258,5 +1260,39 @@ describe('aichat engagement commands and streaming contract', () => {
       'model',
     ]);
     mod.dispose();
+  });
+});
+
+describe('buildReplyChainContext', () => {
+  const note = (id: string, text: string, extra: Partial<Note> = {}) =>
+    ({ id, text, visibility: 'public', ...extra }) as Note;
+
+  it('includes the direct reply target as the newest context note', () => {
+    const result = buildReplyChainContext(
+      [note('parent', 'parent text'), note('grandparent', 'grand text')],
+      note('target', 'target text'),
+      'mention'
+    );
+
+    expect(result.map((entry) => entry.text)).toEqual([
+      'grand text',
+      'parent text',
+      'target text',
+    ]);
+  });
+
+  it('keeps the direct reply target within the limit and filters local-only notes', () => {
+    const result = buildReplyChainContext(
+      [
+        note('n3', 'three'),
+        note('n2', 'two'),
+        note('n1', 'one', { localOnly: true }),
+      ],
+      note('target', 'target text'),
+      'mention',
+      2
+    );
+
+    expect(result.map((entry) => entry.text)).toEqual(['three', 'target text']);
   });
 });

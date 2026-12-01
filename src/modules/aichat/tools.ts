@@ -89,7 +89,7 @@ export function buildOpenaiTools(
     });
   }
 
-  // Misskey 操作ツール（読み取り系 + リアクション、マスター専用）
+  // Misskey 操作ツール（読み取り系は全ユーザー、リアクションはコンテキスト側の許可時のみ）
   if (allowMisskeyTools && misskeyTools) {
     tools.push(...buildMisskeyToolSpecs(misskeyTools));
   }
@@ -99,7 +99,7 @@ export function buildOpenaiTools(
   const parsedMaxRounds =
     typeof maxRoundsRaw === 'number' && !Number.isNaN(maxRoundsRaw)
       ? Math.floor(maxRoundsRaw)
-      : 3;
+      : 6;
 
   return {
     tools,

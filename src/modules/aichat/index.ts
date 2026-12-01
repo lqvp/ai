@@ -39,7 +39,7 @@ import {
 } from './reaction-followup.js';
 import { resolveProvider } from './structured-llm.js';
 import { TextGenerator } from './text-generator.js';
-import type { AiChat, Base64File } from './types.js';
+import type { AiChat, Base64File, TimelineContext } from './types.js';
 import {
   collectUrlInfo,
   formatTimelineContext,
@@ -51,6 +51,8 @@ import { WanderStore } from './wander-store.js';
 const RESTRICTED_VISIBILITIES = new Set(['specified', 'followers']);
 const WANDER_TICK_MS = 5 * MINUTES_TO_MS;
 const SESSION_SWEEP_INTERVAL_MS = 60_000;
+const REPLY_CHAIN_CONTEXT_LIMIT = 8;
+const USER_RECENT_CONTEXT_LIMIT = 5;
 const CHAT_END_COMMANDS = new Set([
   'aichat終了',
   'aichat終わり',
@@ -64,6 +66,50 @@ const OPT_OUT_COMMANDS = new Set([
   'aichatミュート',
 ]);
 const OPT_IN_COMMANDS = new Set(['aichatオプトイン', 'aichat再開']);
+
+function asNoteArray(value: unknown): Note[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (note): note is Note => note != null && typeof note === 'object'
+  );
+}
+
+function contextNoteText(note: Note | undefined): string | null {
+  if (!note) return null;
+  if (
+    note.localOnly === true ||
+    (note.visibility && RESTRICTED_VISIBILITIES.has(note.visibility))
+  ) {
+    return null;
+  }
+  if (typeof note.text !== 'string' || note.text.trim() === '') return null;
+  return note.text.replace(/\s+/g, ' ').trim().slice(0, 500);
+}
+
+export function buildReplyChainContext(
+  conversationNotes: Note[],
+  replyTarget: Note | undefined,
+  currentNoteId: string,
+  limit = REPLY_CHAIN_CONTEXT_LIMIT
+): { text: string }[] {
+  // notes/conversation は指定ノート自身を返さず、近い祖先から古い順に返す。
+  // 古い順へ並べ直し、直接の返信先を必ず末尾（最新）へ追加する。
+  const chainNotes = [...conversationNotes].reverse();
+  if (replyTarget != null) chainNotes.push(replyTarget);
+  const seenChainNoteIds = new Set<string>();
+  const uniqueChainNotes = chainNotes.filter((note) => {
+    if (seenChainNoteIds.has(note.id)) return false;
+    seenChainNoteIds.add(note.id);
+    return true;
+  });
+
+  return uniqueChainNotes
+    .filter((note) => note.id !== currentNoteId)
+    .map((note) => contextNoteText(note))
+    .filter((text): text is string => text != null)
+    .slice(-limit)
+    .map((text) => ({ text }));
+}
 
 export default class extends Module {
   public readonly name = 'aichat';
@@ -310,7 +356,7 @@ export default class extends Module {
       this.log(`レガシー自動ノート投稿を有効化: interval=${interval}ms`);
     }
 
-    // keyword module が覚えた単語の作文ノート(1日1回・21時JST)
+    // keyword module が覚えた単語の作文ノート(1日1回・ランダム時刻JST)
     this.learnedKeywords = this.ai.getCollection<{
       keyword: string;
       learnedAt: number;
@@ -634,6 +680,80 @@ export default class extends Module {
     }
   }
 
+  private async fetchInitialTimelineContext(
+    msg: Message
+  ): Promise<TimelineContext | undefined> {
+    if (msg.isChat) return undefined;
+
+    const [replyTargetResult, conversationResult, userNotesResult] =
+      await Promise.allSettled([
+        msg.replyId
+          ? this.ai.api<Note | undefined>('notes/show', {
+              noteId: msg.replyId,
+            })
+          : Promise.resolve(undefined),
+        msg.replyId
+          ? this.ai.api<Note[] | undefined>('notes/conversation', {
+              noteId: msg.replyId,
+              limit: REPLY_CHAIN_CONTEXT_LIMIT,
+            })
+          : Promise.resolve(undefined),
+        this.ai.api<Note[] | undefined>('users/notes', {
+          userId: msg.userId,
+          limit: USER_RECENT_CONTEXT_LIMIT + 1,
+          withReplies: true,
+        }),
+      ]);
+
+    if (replyTargetResult.status === 'rejected') {
+      this.log(
+        `返信先ノートの取得に失敗しました: ${String(replyTargetResult.reason)}`
+      );
+    }
+    if (conversationResult.status === 'rejected') {
+      this.log(
+        `返信チェーン文脈の取得に失敗しました: ${String(conversationResult.reason)}`
+      );
+    }
+    if (userNotesResult.status === 'rejected') {
+      this.log(
+        `相手の最近ノート取得に失敗しました: ${String(userNotesResult.reason)}`
+      );
+    }
+
+    const conversationNotes =
+      conversationResult.status === 'fulfilled'
+        ? asNoteArray(conversationResult.value)
+        : [];
+    const userNotes =
+      userNotesResult.status === 'fulfilled'
+        ? asNoteArray(userNotesResult.value)
+        : [];
+    const replyTarget =
+      replyTargetResult.status === 'fulfilled'
+        ? replyTargetResult.value
+        : undefined;
+
+    const replyChain = buildReplyChainContext(
+      conversationNotes,
+      replyTarget,
+      msg.id
+    );
+
+    const userRecent = userNotes
+      .filter((note) => note.id !== msg.id && note.userId === msg.userId)
+      .map((note) => contextNoteText(note))
+      .filter((text): text is string => text != null)
+      .slice(0, USER_RECENT_CONTEXT_LIMIT)
+      .map((text) => ({ text }));
+
+    if (replyChain.length === 0 && userRecent.length === 0) return undefined;
+    return {
+      ...(replyChain.length > 0 ? { replyChain } : {}),
+      ...(userRecent.length > 0 ? { userRecent } : {}),
+    };
+  }
+
   private async executeChatTurn(
     targetHist: AiChatHist,
     msg: Message
@@ -801,6 +921,8 @@ export default class extends Module {
             );
           }
         }
+
+        current.timelineContext = await this.fetchInitialTimelineContext(msg);
 
         return await this.executeChatTurn(current, msg);
       });
@@ -991,6 +1113,10 @@ export default class extends Module {
         ) {
           targetSession.ownerResponded = true;
         }
+        if (isBranch) {
+          targetSession.timelineContext =
+            await this.fetchInitialTimelineContext(msg);
+        }
         return await this.executeChatTurn(targetSession, msg);
       });
     } finally {
@@ -1054,6 +1180,15 @@ export default class extends Module {
         this.setData({
           ...this.getData(),
           lastKeywordCompositionAt: ms,
+        });
+      },
+      getScheduledCompositionAt: () =>
+        (this.getData() as { scheduledKeywordCompositionAt?: number })
+          .scheduledKeywordCompositionAt,
+      setScheduledCompositionAt: (ms) => {
+        this.setData({
+          ...this.getData(),
+          scheduledKeywordCompositionAt: ms,
         });
       },
     });

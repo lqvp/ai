@@ -20,6 +20,7 @@ import { jinaRead } from '../src/utils/jina.js';
 let server: Server;
 let baseUrl = '';
 let nextOpenaiReply = '';
+let openaiResponseMessages: Array<Record<string, unknown>> = [];
 let lastOpenaiRequestBody: Record<string, unknown> | null = null;
 let openaiRequestBodies: Array<Record<string, unknown>> = [];
 const tempDirs: string[] = [];
@@ -47,11 +48,10 @@ beforeAll(async () => {
         lastOpenaiRequestBody = null;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          choices: [{ message: { content: nextOpenaiReply } }],
-        })
-      );
+      const message = openaiResponseMessages.shift() ?? {
+        content: nextOpenaiReply,
+      };
+      res.end(JSON.stringify({ choices: [{ message }] }));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -104,10 +104,9 @@ describe('Security invariants', () => {
     ).toBe(false);
   });
 
-  it('blocks non-master tool execution even via content tool-call markup injection', async () => {
+  it('strips disallowed content tool-call markup instead of leaking it to replies', async () => {
     let misskeyToolExecuted = false;
-    nextOpenaiReply =
-      'functions.misskey_search_notes:0 {"query":"secret"} functions.jina_read:1 {"url":"https://example.com"}';
+    nextOpenaiReply = 'functions.jina_read:1 {"url":"https://example.com"}';
 
     const ctx: ProviderContext = {
       log: () => {},
@@ -147,11 +146,238 @@ describe('Security invariants', () => {
     );
 
     expect(misskeyToolExecuted).toBe(false);
-    expect(lastOpenaiRequestBody?.tools).toBeUndefined();
+    const toolNames = (
+      (lastOpenaiRequestBody?.tools as Array<{
+        function?: { name?: string };
+      }>) ?? []
+    ).map((tool) => tool.function?.name);
+    // 読み取り系Misskeyツールは非マスターにも開放するが、リアクションと
+    // 許可されていないWebツールは出さない
+    expect(toolNames).toContain('misskey_search_notes');
+    expect(toolNames).toContain('misskey_show_note');
+    expect(toolNames).toContain('misskey_user_notes');
+    expect(toolNames).not.toContain('misskey_create_reaction');
+    expect(toolNames).not.toContain('jina_read');
+    // 非許可ツールのマークアップは投稿本文へ漏らさず除去する
     expect(res).toEqual({
-      text: nextOpenaiReply,
+      text: '',
       metadataSuffix: '',
     });
+  });
+
+  it('deduplicates structured and content tool-call ids in tool result messages', async () => {
+    openaiRequestBodies = [];
+    openaiResponseMessages = [
+      {
+        content: 'functions.misskey_user_notes:0 {"userId":"u1"}',
+        tool_calls: [
+          {
+            id: 'call_0',
+            type: 'function',
+            function: {
+              name: 'misskey_show_note',
+              arguments: '{"noteId":"n1"}',
+            },
+          },
+        ],
+      },
+      { content: '完了です' },
+    ];
+    const endpoints: string[] = [];
+    const ctx: ProviderContext = {
+      log: () => {},
+      isMasterUser: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMisskeyTools: () => ({
+        api: async (endpoint: string) => {
+          endpoints.push(endpoint);
+          return endpoint === 'notes/show'
+            ? { id: 'n1', text: 'note' }
+            : [{ id: 'user-note-1', text: 'user posts' }];
+        },
+        allowReaction: false,
+      }),
+    };
+    const nonMasterMsg = {
+      user: { id: 'u-guest', username: 'guest', host: null } as User,
+    } as Message;
+
+    const res = await genTextByOpenaiDetailed(
+      {
+        question: '調べて',
+        prompt: 'sys',
+        api: baseUrl,
+        key: '',
+        fromMention: true,
+        allowWebTools: false,
+      },
+      [],
+      nonMasterMsg,
+      ctx
+    );
+
+    expect(res).toEqual({ text: '完了です', metadataSuffix: '' });
+    expect(endpoints.sort()).toEqual(['notes/show', 'users/notes']);
+    expect(openaiRequestBodies).toHaveLength(2);
+    const secondMessages = openaiRequestBodies[1].messages as Array<{
+      role?: string;
+      content?: unknown;
+      tool_call_id?: string;
+      tool_calls?: Array<{ id: string; function?: { name?: string } }>;
+    }>;
+    const assistantEntry = secondMessages.find(
+      (message) => message.role === 'assistant' && message.tool_calls != null
+    );
+    const toolCalls = assistantEntry?.tool_calls ?? [];
+    const callIds = toolCalls.map((call) => call.id);
+    const toolMessages = secondMessages.filter(
+      (message) => message.role === 'tool'
+    );
+    expect(new Set(callIds).size).toBe(2);
+    expect(toolMessages.map((message) => message.tool_call_id).sort()).toEqual(
+      [...callIds].sort()
+    );
+    const nameById = new Map(
+      toolCalls.map((call) => [call.id, call.function?.name])
+    );
+    for (const toolMessage of toolMessages) {
+      const content = String(toolMessage.content);
+      if (
+        nameById.get(toolMessage.tool_call_id ?? '') === 'misskey_show_note'
+      ) {
+        expect(content).toContain('n1');
+      } else {
+        expect(content).toContain('user-note-1');
+      }
+    }
+  });
+
+  it('keeps explanatory text that mentions tool_calls without JSON markup', async () => {
+    nextOpenaiReply = 'OpenAIでは "tool_calls": [] の形式で返ります';
+
+    const res = await genTextByOpenaiDetailed(
+      {
+        question: 'tool_callsについて教えて',
+        prompt: 'sys',
+        api: baseUrl,
+        key: '',
+        fromMention: false,
+      },
+      [],
+      undefined,
+      {
+        log: () => {},
+        isMasterUser: () => false,
+        isYoutubeUrl: () => false,
+        collectUrlInfo: async () => ({
+          youtubeURLs: [],
+          hasYoutubeUrl: false,
+          fallbackUrlInfo: '',
+        }),
+        formatTimelineContext: () => '',
+      }
+    );
+
+    expect(res).toEqual({
+      text: 'OpenAIでは "tool_calls": [] の形式で返ります',
+      metadataSuffix: '',
+    });
+  });
+
+  it('does not expose Misskey tools to non-interactive automatic posts', async () => {
+    nextOpenaiReply = '自動投稿です';
+    let misskeyToolsRequested = false;
+    const ctx: ProviderContext = {
+      log: () => {},
+      isMasterUser: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMisskeyTools: () => {
+        misskeyToolsRequested = true;
+        return { api: async () => [], allowReaction: true };
+      },
+    };
+
+    await genTextByOpenaiDetailed(
+      {
+        question: '作文して',
+        prompt: 'sys',
+        api: baseUrl,
+        key: '',
+        fromMention: false,
+      },
+      [],
+      undefined,
+      ctx
+    );
+
+    expect(misskeyToolsRequested).toBe(false);
+    expect(lastOpenaiRequestBody?.tools).toBeUndefined();
+  });
+
+  it('omits the reaction tool when third-party reply-chain context is present', async () => {
+    nextOpenaiReply = '了解です';
+    const ctx: ProviderContext = {
+      log: () => {},
+      isMasterUser: () => true,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '\n返信チェーンの投稿: 第三者の投稿',
+      getMisskeyTools: () => ({
+        api: async () => [],
+        allowReaction: true,
+      }),
+    };
+    const masterMsg = {
+      user: { id: 'master-uid', username: 'admin', host: null } as User,
+    } as Message;
+    const baseChat = {
+      question: '返信して',
+      prompt: 'sys',
+      api: baseUrl,
+      key: '',
+      fromMention: true,
+    };
+
+    await genTextByOpenaiDetailed(baseChat, [], masterMsg, ctx);
+    let toolNames = (
+      (lastOpenaiRequestBody?.tools as Array<{
+        function?: { name?: string };
+      }>) ?? []
+    ).map((tool) => tool.function?.name);
+    expect(toolNames).toContain('misskey_create_reaction');
+
+    await genTextByOpenaiDetailed(
+      {
+        ...baseChat,
+        timelineContext: { replyChain: [{ text: '第三者の投稿' }] },
+      },
+      [],
+      masterMsg,
+      ctx
+    );
+    toolNames = (
+      (lastOpenaiRequestBody?.tools as Array<{
+        function?: { name?: string };
+      }>) ?? []
+    ).map((tool) => tool.function?.name);
+    expect(toolNames).toContain('misskey_show_note');
+    expect(toolNames).not.toContain('misskey_create_reaction');
   });
 
   it('does not parse tool-call markup hidden inside thinking blocks', async () => {

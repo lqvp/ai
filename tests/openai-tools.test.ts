@@ -29,7 +29,7 @@ describe('buildOpenaiTools', () => {
       'jina_read',
     ]);
     expect(runtime.hasAnyTool).toBe(true);
-    expect(runtime.maxRounds).toBe(3);
+    expect(runtime.maxRounds).toBe(6);
   });
 
   it('omits exa_search when the exa apiKey is missing', () => {
@@ -62,7 +62,7 @@ describe('buildOpenaiTools', () => {
     expect(
       buildOpenaiTools(exa({ tool: { maxRounds: Number.NaN } }), jina())
         .maxRounds
-    ).toBe(3);
+    ).toBe(6);
   });
 });
 

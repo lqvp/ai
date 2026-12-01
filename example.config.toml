@@ -120,7 +120,7 @@ maxCallsPerDay = 1000       # 1日のLLM呼び出し上限
 maxConsecutiveErrors = 5    # この回数連続失敗でバックオフ
 errorBackoffMinutes = 10    # 連続失敗後の停止時間（分）
 
-# Misskey操作ツール - LLMがノート検索・ユーザー検索・リアクションを自律的に使う（マスター専用 / OpenAI互換プロバイダー）
+# Misskey操作ツール - LLMがノート検索・ユーザー検索・リアクションを自律的に使う（読み取り系は全ユーザー / リアクションはマスター専用だが返信チェーン文脈では無効 / OpenAI互換プロバイダー）
 [aichat.misskeyTools]
 enabled = true  # デフォルト: true
 allowReaction = true  # リアクションツールを有効にするか (デフォルト: true)
@@ -253,7 +253,7 @@ enabled = true      # jina_read ツールを送信するか
 tokenBudget = 0     # 読み取り時のトークン予算 (0 または未指定で省略)
 
 [jina.tool]
-maxRounds = 3 # ツール呼び出しの最大ラウンド数
+maxRounds = 6 # ツール呼び出しの最大ラウンド数
 
 # Exa AI 検索設定（OpenAI互換プロバイダー使用時のみ有効）
 # api.exa.ai の検索APIをツール呼び出し経由で利用できるようにします。
@@ -267,7 +267,7 @@ enabled = true  # exa_search ツールを送信するか
 maxResults = 5  # 検索結果の最大件数 (1-5)
 
 [exa.tool]
-maxRounds = 3 # ツール呼び出しの最大ラウンド数
+maxRounds = 6 # ツール呼び出しの最大ラウンド数
 
 # アップデートチェッカー設定
 [updateChecker]
