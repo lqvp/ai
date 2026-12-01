@@ -26,15 +26,8 @@ export type AutoNoteConfig = {
 };
 
 export type RandomTalkConfig = {
+  /** レガシーrandomTalk相当の自発反応を有効にするか（実処理はwander） */
   enabled?: boolean;
-  probability?: number;
-  intervalMinutes?: number;
-  followingOnly?: boolean;
-  contextRange?: number;
-  contextUsageCount?: number;
-  enableContext?: boolean;
-  /** LLMによるランダムトーク対象ノートの選択（OpenAI互換プロバイダーのみ） */
-  llmSelection?: boolean;
 };
 
 export type AichatChatConfig = {
@@ -125,10 +118,6 @@ export type AichatConfig = {
 export type JinaConfig = {
   enabled?: boolean;
   apiKey?: string;
-  search?: {
-    enabled?: boolean;
-    maxResults?: number;
-  };
   read?: {
     enabled?: boolean;
     tokenBudget?: number;
@@ -386,13 +375,6 @@ const CONFIG_SCHEMA: SchemaNode = {
     },
     randomTalk: {
       enabled: 'boolean',
-      probability: 'number',
-      intervalMinutes: 'number',
-      followingOnly: 'boolean',
-      contextRange: 'integer',
-      contextUsageCount: 'integer',
-      enableContext: 'boolean',
-      llmSelection: 'boolean',
     },
     chat: {
       enabled: 'boolean',
@@ -450,10 +432,6 @@ const CONFIG_SCHEMA: SchemaNode = {
     jina: {
       enabled: 'boolean',
       apiKey: 'string',
-      search: {
-        enabled: 'boolean',
-        maxResults: 'integer',
-      },
       read: {
         enabled: 'boolean',
         tokenBudget: 'integer',
@@ -777,31 +755,6 @@ function validateAichatFeatureSection(
         issues
       );
     }
-  }
-
-  if (isObject(aichat.randomTalk)) {
-    const randomTalk = aichat.randomTalk;
-    validateProbability(randomTalk, 'probability', 'aichat.randomTalk', issues);
-    validatePositive(
-      randomTalk,
-      'intervalMinutes',
-      'aichat.randomTalk',
-      issues
-    );
-    validatePositive(
-      randomTalk,
-      'contextRange',
-      'aichat.randomTalk',
-      issues,
-      true
-    );
-    validatePositive(
-      randomTalk,
-      'contextUsageCount',
-      'aichat.randomTalk',
-      issues,
-      true
-    );
   }
 
   if (

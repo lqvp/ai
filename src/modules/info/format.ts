@@ -75,8 +75,6 @@ export const CONFIG_LABELS = {
     autoNoteInterval: '投稿間隔',
     autoNoteDisableNight: '夜間投稿無効',
     randomTalkEnabled: 'ランダムトーク',
-    randomTalkProbability: '反応確率',
-    randomTalkFollowingOnly: 'フォロー限定',
     chatEnabled: 'チャット',
     webSearch: 'Web検索連携',
   },
@@ -209,16 +207,6 @@ export function formatAIFeatures(): string {
     lines.push(
       `- ${CONFIG_LABELS.ai.randomTalkEnabled}: ${formatBooleanSetting(
         config.aichat.randomTalk.enabled
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.ai.randomTalkProbability}: ${safeConfigValue(
-        config.aichat.randomTalk.probability
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.ai.randomTalkFollowingOnly}: ${formatBooleanSetting(
-        config.aichat.randomTalk.followingOnly
       )}`
     );
   }

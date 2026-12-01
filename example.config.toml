@@ -160,16 +160,9 @@ disableNightPosting = true  # 夜間投稿を無効にする
 start = 23  # 夜間開始時刻
 end = 5     # 夜間終了時刻
 
-# ランダムトーク機能（レガシー。[aichat.wander] 有効時は自動で無効化されます）
+# ランダムトーク機能（レガシー互換の起動スイッチ。実処理・頻度・対象は [aichat.wander] で設定します）
 [aichat.randomTalk]
 enabled = false
-probability = 0.2  # 反応確率 (0.0-1.0)
-intervalMinutes = 60  # チェック間隔 (分)
-followingOnly = true  # フォローしているユーザーのみ対象
-contextRange = 5  # 選択されたユーザーの投稿履歴から前後それぞれ何件まで文脈として取得するか (前5件+後5件=最大10件) (デフォルト: 5)
-contextUsageCount = 3  # 取得した文脈の中から実際にプロンプトに使用する前後それぞれの件数 (デフォルト: 3)
-enableContext = true  # ユーザー投稿履歴文脈機能を有効にするか (デフォルト: true)
-llmSelection = false  # レガシー互換用
 
 # チャット機能 - リプライしてくれるようになります
 [aichat.chat]
@@ -221,15 +214,10 @@ maxErrorRetries = 5            # 連続エラーで停止するまでの回数�
 errorCooldownMs = 3600000      # エラー後の待機時間 (ミリ秒)
 
 # Jina AI 設定（OpenAI互換プロバイダー使用時のみ有効）
-# jina.ai の検索/読み取りAPIをツール呼び出し経由で利用できるようにします。
-# apiKey がある場合のみ検索ツールが有効化されます。
+# jina.ai のReader APIを jina_read ツール呼び出し経由で利用できるようにします。
 [integrations.jina]
 enabled = false # Jinaツール機能の有効/無効
-apiKey = "token" # Jina APIキー（検索を使うために必須）
-
-[integrations.jina.search]
-enabled = true  # jina_search ツールを送信するか
-maxResults = 5  # 検索結果の最大件数 (1-5)
+apiKey = "token" # Jina APIキー（省略時は無償レートのReader APIを使用）
 
 [integrations.jina.read]
 enabled = true      # jina_read ツールを送信するか
