@@ -16,14 +16,17 @@ function createDeps(overrides: Partial<KeywordCompositionDeps> = {}) {
     } as never)
   );
   const posts: { text: string }[] = [];
-  const generated: { prompt: string }[] = [];
+  const generated: { prompt: string; playbookText?: string }[] = [];
   let lastDate: string | undefined;
   let lastCompositionAt: number | undefined;
   let scheduledAt: number | undefined;
   const deps: KeywordCompositionDeps = {
     log: () => undefined,
     genText: (aiChat) => {
-      generated.push({ prompt: aiChat.prompt });
+      generated.push({
+        prompt: aiChat.question,
+        playbookText: aiChat.playbookText,
+      });
       return Promise.resolve('藍と寿司を覚えたので両方使ってみます！');
     },
     post: (options) => {
@@ -74,6 +77,20 @@ describe('keyword composition', () => {
     expect(h.generated[0].prompt).toContain('藍');
     expect(h.generated[0].prompt).toContain('寿司');
     expect(h.getScheduledAt()).toBe(new Date('2026-12-01T03:00:00Z').getTime());
+  });
+
+  it('passes injected task template and PLAYBOOK to generation', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-30T03:00:00Z'));
+    const h = createDeps({
+      buildPrompt: async () => 'CUSTOM_TASK {{keywords}}',
+      buildPlaybookText: async () => 'CUSTOM_PLAYBOOK',
+    });
+
+    await maybePostKeywordComposition(h.deps);
+
+    expect(h.generated[0].prompt).toBe('CUSTOM_TASK {{keywords}}');
+    expect(h.generated[0].playbookText).toBe('CUSTOM_PLAYBOOK');
   });
 
   it('does nothing before the randomized time', async () => {

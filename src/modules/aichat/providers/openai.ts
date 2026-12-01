@@ -123,6 +123,7 @@ export async function genTextByOpenaiDetailed(
 
   let systemInstructionText = buildBaseInstruction(aiChat, {
     isMaster,
+    includeAuthority: msg != null,
   });
 
   if (allowWebTools) {

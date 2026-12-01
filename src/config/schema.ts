@@ -59,6 +59,11 @@ export type AichatConfig = {
   allowNonMasterWebTools?: boolean;
   /** 交流ルール PLAYBOOK.md のパス（省略時は bot.memoryDir/PLAYBOOK.md） */
   playbookPath?: string;
+  /** タスク別Markdownプロンプトの保存場所 */
+  prompts?: {
+    /** 省略時は bot.memoryDir/prompts */
+    directory?: string;
+  };
   tools?: {
     /** tool calling 全体の最大ラウンド数 */
     maxRounds?: number;
@@ -355,6 +360,9 @@ const CONFIG_SCHEMA: SchemaNode = {
     respondToAllMentions: 'boolean',
     allowNonMasterWebTools: 'boolean',
     playbookPath: 'string',
+    prompts: {
+      directory: 'string',
+    },
     tools: {
       maxRounds: 'integer',
       misskey: {
