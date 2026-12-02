@@ -133,12 +133,17 @@ export class WebToolContext {
     return source;
   }
 
-  cacheSources(content: string): CachedSource[] {
+  cacheSources(
+    content: string,
+    options: { splitNumberedEntries?: boolean } = {}
+  ): CachedSource[] {
     const parts = content.includes(KAGI_EXTRACT_PAGE_SEPARATOR)
       ? content.split(KAGI_EXTRACT_PAGE_SEPARATOR)
-      : content.split(
-          /\n\n(?=(?:\[\d+\] |Interesting finds:|Interesting news:))/
-        );
+      : options.splitNumberedEntries
+        ? content.split(
+            /\n\n(?=(?:\[\d+\] |Interesting finds:|Interesting news:))/
+          )
+        : [content];
     return parts.map((part) => this.cacheSource(part));
   }
 
@@ -182,7 +187,9 @@ export class WebToolContext {
       result =
         'このツール結果は前回と同じでした。同じ操作を繰り返さず、別方針に切り替えるか最終回答してください。';
     } else if (!isError && call.function.name !== 'web_source_read') {
-      const sources = this.cacheSources(rawResult);
+      const sources = this.cacheSources(rawResult, {
+        splitNumberedEntries: isSearch,
+      });
       const sourceIdList = [...new Set(sources.map((source) => source.id))];
       const sourceIds = sourceIdList.join(', ');
       const sourceLabel = sourceIdList.length === 1 ? 'sourceId' : 'sourceIds';

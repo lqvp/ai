@@ -143,6 +143,22 @@ describe('WebToolContext', () => {
     );
   });
 
+  it('does not split a single fetched page at numbered markdown headings', () => {
+    const ctx = new WebToolContext();
+    const raw =
+      'URL: https://example.com/article\nintro\n\n[1] numbered heading\ncontinued body';
+    const registered = ctx.registerResult(
+      toolCall('kagi_read', { url: 'https://example.com/article' }),
+      raw
+    );
+
+    expect(registered.result).toContain('sourceId: S1');
+    expect(registered.result).not.toContain('sourceIds:');
+    expect(
+      ctx.readSource({ sourceId: 'S1', query: 'continued body' })
+    ).toContain('continued body');
+  });
+
   it('supports query-based source reads through web_source_read', async () => {
     const ctx = new WebToolContext();
     ctx.registerResult(
