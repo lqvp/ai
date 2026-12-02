@@ -1,3 +1,5 @@
+import { KAGI_EXTRACT_PAGE_SEPARATOR } from '@/utils/kagi.js';
+
 import type { OpenaiMessage, OpenaiToolCall } from './types.js';
 
 export type CachedSource = {
@@ -75,7 +77,7 @@ function truncateReadResultForDisplay(
   rawResult: string,
   totalMaxCharacters: number
 ): string {
-  const sections = rawResult.split('\n\n---\n\n');
+  const sections = rawResult.split(KAGI_EXTRACT_PAGE_SEPARATOR);
   const perSectionMaxCharacters = Math.max(
     800,
     Math.ceil(totalMaxCharacters / sections.length)
@@ -86,7 +88,7 @@ function truncateReadResultForDisplay(
         ? `${section.slice(0, perSectionMaxCharacters)}\n...[truncated for context; full text is cached]`
         : section
     )
-    .join('\n\n---\n\n');
+    .join(KAGI_EXTRACT_PAGE_SEPARATOR);
 }
 
 function requestsIntegratedExtraction(call: OpenaiToolCall): boolean {
@@ -132,7 +134,12 @@ export class WebToolContext {
   }
 
   cacheSources(content: string): CachedSource[] {
-    return content.split('\n\n---\n\n').map((part) => this.cacheSource(part));
+    const parts = content.includes(KAGI_EXTRACT_PAGE_SEPARATOR)
+      ? content.split(KAGI_EXTRACT_PAGE_SEPARATOR)
+      : content.split(
+          /\n\n(?=(?:\[\d+\] |Interesting finds:|Interesting news:))/
+        );
+    return parts.map((part) => this.cacheSource(part));
   }
 
   getSource(id: string): CachedSource | undefined {

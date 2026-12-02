@@ -65,7 +65,7 @@ describe('WebToolContext', () => {
   it('splits batch read pages into separate cached sources', () => {
     const ctx = new WebToolContext();
     const raw =
-      'URL: https://example.com/first\nfirst body\n\n---\n\nURL: https://example.com/second\nsecond body';
+      'URL: https://example.com/first\nfirst body\n\n<!-- kagi-extract-page-break -->\n\nURL: https://example.com/second\nsecond body';
     const registered = ctx.registerResult(
       toolCall('kagi_read', {
         urls: ['https://example.com/first', 'https://example.com/second'],
@@ -114,6 +114,33 @@ describe('WebToolContext', () => {
     );
     expect(extracted.progress).toBe(true);
     expect(extracted.result).toContain('full extracted article body');
+  });
+
+  it('does not split a fetched page at markdown horizontal rules', () => {
+    const ctx = new WebToolContext();
+    const raw =
+      'URL: https://example.com/article\nfirst part\n\n---\n\nsecond part';
+    const registered = ctx.registerResult(
+      toolCall('kagi_read', { url: 'https://example.com/article' }),
+      raw
+    );
+
+    expect(registered.result).toContain('sourceId: S1');
+    expect(ctx.readSource({ sourceId: 'S1', query: 'second part' })).toContain(
+      'second part'
+    );
+  });
+
+  it('splits numbered search results into separate sources', () => {
+    const ctx = new WebToolContext();
+    ctx.registerResult(
+      toolCall('kagi_search', { query: 'topic', extractCount: 2 }),
+      '[1] First\nURL: https://example.com/first\nfirst body\n\n[2] Second\nURL: https://example.com/second\nsecond body'
+    );
+
+    expect(ctx.readSource({ sourceId: 'S2', query: 'second body' })).toContain(
+      'URL: https://example.com/second'
+    );
   });
 
   it('supports query-based source reads through web_source_read', async () => {
