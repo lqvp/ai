@@ -142,7 +142,10 @@ export async function genTextByOpenaiDetailed(
 
   // Misskey の読み取り系ツールは全員に開放し、副作用のあるリアクションだけ
   // マスター専用にする。Web ツールは従来通り allowWebTools 許可時のみ有効化。
-  const exaConfig = config.integrations.exa;
+  const webIntegrations = {
+    exa: config.integrations.exa,
+    kagi: config.integrations.kagi,
+  };
   const baseMisskeyTools =
     msg != null ? (ctx.getMisskeyTools?.() ?? null) : null;
   const hasReplyChainContext =
@@ -156,7 +159,7 @@ export async function genTextByOpenaiDetailed(
           isMaster && baseMisskeyTools.allowReaction && !hasReplyChainContext,
       }
     : null;
-  const toolRuntime = buildOpenaiTools(exaConfig, misskeyTools, {
+  const toolRuntime = buildOpenaiTools(webIntegrations, misskeyTools, {
     allowWebTools,
     allowMisskeyTools: misskeyTools != null,
     maxRounds: config.aichat.tools?.maxRounds,
@@ -176,9 +179,9 @@ export async function genTextByOpenaiDetailed(
     systemInstructionText
   );
 
-  if (allowWebTools && exaConfig?.enabled) {
+  if (allowWebTools) {
     ctx.log(
-      `OpenAI互換プロバイダーツール設定: exa_search=${allowedTools.has('exa_search')}, exa_read=${allowedTools.has('exa_read')}`
+      `OpenAI互換プロバイダーツール設定: exa_search=${allowedTools.has('exa_search')}, exa_read=${allowedTools.has('exa_read')}, kagi_search=${allowedTools.has('kagi_search')}, kagi_read=${allowedTools.has('kagi_read')}, kagi_fastgpt=${allowedTools.has('kagi_fastgpt')}, kagi_summarize=${allowedTools.has('kagi_summarize')}`
     );
   }
 
@@ -397,7 +400,7 @@ export async function genTextByOpenaiDetailed(
       effectiveToolCalls.map(async (call) => {
         const toolResult = await executeToolCall(
           call,
-          exaConfig,
+          webIntegrations,
           misskeyTools,
           allowedTools
         );

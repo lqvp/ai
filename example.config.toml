@@ -233,6 +233,49 @@ maxResults = 5  # 検索結果の最大件数 (1-5)
 enabled = true       # exa_read ツールを送信するか
 maxCharacters = 4000 # URL本文の最大文字数 (1-5000000)
 
+# Kagi API設定（OpenAI互換プロバイダー使用時のみ有効）
+# 注意: Kagi Professional/Ultimate の検索無制限はWeb UI向けで、API利用は別途従量課金です。
+# 2026-12時点: Search $12/1000件、Extract $4/1000ページ。Kagi API Portalで利用上限を設定してください。
+# Search/Extract は v1 API。FastGPT/Universal Summarizer は legacy v0 APIのため、必要な場合だけ個別有効化します。
+[integrations.kagi]
+enabled = false # Kagiツール機能の有効/無効
+apiKey = "token" # Kagi APIキー（https://kagi.com/api/keys で発行）
+
+[integrations.kagi.search]
+enabled = true       # kagi_search ツールを送信するか
+maxResults = 5       # 検索結果の最大件数 (1-10)
+workflow = "search"  # search / images / videos / news / podcasts
+# lensId = "lens-id" # 共有可能なKagi LensのIDまたはURL（省略時はレンズ無し）
+# region = "jp"      # ISO 3166-1 Alpha-2 の地域フィルタ
+# safeSearch = true  # NSFW候補を除外するか
+# timeoutSeconds = 4 # Kagi側の検索収集タイムアウト秒数 (0.5-4)
+# extractCount = 0   # 検索上位何件の本文も同時抽出するか (0-10、抽出分はExtract API課金)
+# extractTimeoutSeconds = 4 # 検索連携抽出のページごとのタイムアウト秒数 (0.5-4)
+# extractMaxCharacters = 4000 # 検索連携で抽出された各本文の最大文字数 (1-100000)
+
+[integrations.kagi.read]
+enabled = true       # kagi_read ツールを送信するか
+maxCharacters = 4000 # 各ページの抽出Markdownの最大文字数 (1-100000)
+maxTotalCharacters = 8000 # 複数URL抽出の本文合計の目安 (1-100000)。ページ数に応じて按分される
+# timeoutSeconds = 10 # Kagi側の抽出タイムアウト秒数 (0.5-10)。複数URLは並列で1回のAPIリクエストにまとめられる
+
+# FastGPTはWeb検索込みの回答と参照URLを返す legacy v0 API（$15/1000件）。
+# 藍自身のLLM応答とは別にKagi側LLMへ課金されるため、必要な場合だけ true にしてください。
+[integrations.kagi.fastgpt]
+enabled = false
+cache = true          # キャッシュ済み回答を利用するか（キャッシュ命中は無料）
+maxCharacters = 8000  # 回答の最大文字数 (1-100000)
+
+# Universal SummarizerはURLの要約を返す legacy v0 API。
+# muriel は高品質ですが $1/件なので通常は cecil / agnes 推奨です。
+[integrations.kagi.summarizer]
+enabled = false
+engine = "cecil"          # cecil / agnes / daphne / muriel
+summaryType = "takeaway"  # summary / takeaway
+targetLanguage = "JA"     # 出力言語（例: JA, EN。省略時は原文に追従）
+cache = true              # キャッシュ済み要約を利用するか（キャッシュ命中は無料）
+maxCharacters = 8000      # 要約の最大文字数 (1-100000)
+
 # アップデートチェッカー設定
 [updateChecker]
 enabled = true

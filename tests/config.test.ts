@@ -168,13 +168,95 @@ describe('resolveConfig', () => {
           search: { maxResults: 1 },
           read: { maxCharacters: 100 },
         },
+        kagi: {
+          enabled: true,
+          apiKey: 'kagi-key',
+          search: {
+            maxResults: 10,
+            workflow: 'news',
+            lensId: 'lens-1',
+            region: 'jp',
+            safeSearch: true,
+            timeoutSeconds: 4,
+            extractCount: 2,
+            extractTimeoutSeconds: 4,
+            extractMaxCharacters: 5000,
+          },
+          read: {
+            maxCharacters: 1000,
+            maxTotalCharacters: 8000,
+            timeoutSeconds: 10,
+          },
+          fastgpt: { enabled: false, cache: true, maxCharacters: 8000 },
+          summarizer: {
+            enabled: false,
+            engine: 'cecil',
+            summaryType: 'takeaway',
+            targetLanguage: 'JA',
+            maxCharacters: 8000,
+          },
+        },
       },
     });
     expect(config.integrations.exa?.search?.maxResults).toBe(1);
     expect(config.integrations.exa?.read?.maxCharacters).toBe(100);
+    expect(config.integrations.kagi?.search?.workflow).toBe('news');
+    expect(config.integrations.kagi?.search?.extractCount).toBe(2);
+    expect(config.integrations.kagi?.search?.extractTimeoutSeconds).toBe(4);
+    expect(config.integrations.kagi?.search?.extractMaxCharacters).toBe(5000);
+    expect(config.integrations.kagi?.read?.maxTotalCharacters).toBe(8000);
+    expect(config.integrations.kagi?.read?.timeoutSeconds).toBe(10);
+    expect(config.integrations.kagi?.summarizer?.targetLanguage).toBe('JA');
     expect(() =>
       resolveConfig({ ...base, jenkins: { something: true } } as never)
     ).toThrow(/不明な設定キー/);
+  });
+
+  it('rejects invalid kagi ranges and enum values with setting paths', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: { kagi: { search: { maxResults: 11 } } },
+      })
+    ).toThrow(/integrations\.kagi\.search\.maxResults/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: { kagi: { search: { workflow: 'forums' as never } } },
+      })
+    ).toThrow(/integrations\.kagi\.search\.workflow/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: { kagi: { search: { extractCount: 11 } } },
+      })
+    ).toThrow(/integrations\.kagi\.search\.extractCount/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: { kagi: { search: { timeoutSeconds: 4.5 } } },
+      })
+    ).toThrow(/integrations\.kagi\.search\.timeoutSeconds/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: { kagi: { read: { timeoutSeconds: 0.4 } } },
+      })
+    ).toThrow(/integrations\.kagi\.read\.timeoutSeconds/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: { kagi: { summarizer: { engine: 'invalid' as never } } },
+      })
+    ).toThrow(/integrations\.kagi\.summarizer\.engine/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: {
+          kagi: { summarizer: { summaryType: 'bullets' as never } },
+        },
+      })
+    ).toThrow(/integrations\.kagi\.summarizer\.summaryType/);
   });
 
   it('strips trailing slashes from wsUrl', () => {
