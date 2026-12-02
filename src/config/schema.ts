@@ -144,6 +144,8 @@ export type KagiConfig = {
     region?: string;
     safeSearch?: boolean;
     timeoutSeconds?: number;
+    extractCount?: number;
+    extractTimeoutSeconds?: number;
   };
   read?: {
     enabled?: boolean;
@@ -487,6 +489,8 @@ const CONFIG_SCHEMA: SchemaNode = {
         region: 'string',
         safeSearch: 'boolean',
         timeoutSeconds: 'number',
+        extractCount: 'integer',
+        extractTimeoutSeconds: 'number',
       },
       read: {
         enabled: 'boolean',
@@ -1085,6 +1089,23 @@ function validateIntegrations(
         'integrations.kagi.search',
         1,
         60,
+        issues
+      );
+      validateRange(
+        kagi.search,
+        'extractCount',
+        'integrations.kagi.search',
+        0,
+        10,
+        issues,
+        true
+      );
+      validateRange(
+        kagi.search,
+        'extractTimeoutSeconds',
+        'integrations.kagi.search',
+        1,
+        120,
         issues
       );
       const workflow = kagi.search.workflow;

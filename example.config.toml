@@ -249,11 +249,13 @@ workflow = "search"  # search / images / videos / news / podcasts
 # region = "jp"      # ISO 3166-1 Alpha-2 の地域フィルタ
 # safeSearch = true  # NSFW候補を除外するか
 # timeoutSeconds = 10 # Kagi側の検索収集タイムアウト秒数 (1-60)
+# extractCount = 0   # 検索上位何件の本文も同時抽出するか (0-10、抽出分はExtract API課金)
+# extractTimeoutSeconds = 20 # 検索連携抽出のタイムアウト秒数 (1-120)
 
 [integrations.kagi.read]
 enabled = true       # kagi_read ツールを送信するか
-maxCharacters = 4000 # 抽出Markdownの最大文字数 (1-100000)
-# timeoutSeconds = 20 # Kagi側の抽出タイムアウト秒数 (1-120)
+maxCharacters = 4000 # 各ページの抽出Markdownの最大文字数 (1-100000)。複数URL時はページごとに適用
+# timeoutSeconds = 20 # Kagi側の抽出タイムアウト秒数 (1-120)。複数URLは並列で1回のAPIリクエストにまとめられる
 
 # FastGPTはWeb検索込みの回答と参照URLを返す legacy v0 API（$15/1000件）。
 # 藍自身のLLM応答とは別にKagi側LLMへ課金されるため、必要な場合だけ true にしてください。

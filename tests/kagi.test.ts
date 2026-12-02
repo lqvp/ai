@@ -56,6 +56,8 @@ describe('kagi utils', () => {
       region: 'jp',
       safeSearch: true,
       timeoutSeconds: 10,
+      extractCount: 2,
+      extractTimeoutSeconds: 15,
     });
 
     expect(gotPost()).toHaveBeenCalledWith(
@@ -70,6 +72,7 @@ describe('kagi utils', () => {
           limit: 3,
           lens_id: 'lens-1',
           timeout: 10,
+          extract: { count: 2, timeout: 15 },
           filters: { region: 'jp', safe_search: true },
         }),
       })
@@ -107,6 +110,46 @@ describe('kagi utils', () => {
       })
     );
     expect(result).toBe('URL: https://example.com/article\nabcde...');
+  });
+
+  it('extracts multiple URLs in one batch request', async () => {
+    mockJson({
+      data: [
+        { url: 'https://example.com/1', markdown: 'first' },
+        { url: 'https://example.com/2', markdown: 'second' },
+      ],
+    });
+
+    const result = await kagiExtract(
+      ['https://example.com/1', 'https://example.com/2'],
+      { apiKey: 'kagi-key', maxCharacters: 100, timeoutSeconds: 20 }
+    );
+
+    expect(gotPost()).toHaveBeenCalledWith(
+      'https://kagi.com/api/v1/extract',
+      expect.objectContaining({
+        json: expect.objectContaining({
+          pages: [
+            { url: 'https://example.com/1' },
+            { url: 'https://example.com/2' },
+          ],
+          timeout: 20,
+        }),
+      })
+    );
+    expect(result).toBe(
+      'URL: https://example.com/1\nfirst\n\n---\n\nURL: https://example.com/2\nsecond'
+    );
+  });
+
+  it('rejects more than 10 URLs before calling Extract API', async () => {
+    const result = await kagiExtract(
+      Array.from({ length: 11 }, (_, i) => `https://example.com/${i}`),
+      { apiKey: 'kagi-key' }
+    );
+
+    expect(result).toBe('Error: kagi extract accepts at most 10 URLs.');
+    expect(gotPost()).not.toHaveBeenCalled();
   });
 
   it('rejects private URLs before calling Extract API', async () => {

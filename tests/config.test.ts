@@ -178,6 +178,8 @@ describe('resolveConfig', () => {
             region: 'jp',
             safeSearch: true,
             timeoutSeconds: 10,
+            extractCount: 2,
+            extractTimeoutSeconds: 20,
           },
           read: { maxCharacters: 1000, timeoutSeconds: 20 },
           fastgpt: { enabled: false, cache: true, maxCharacters: 8000 },
@@ -194,6 +196,8 @@ describe('resolveConfig', () => {
     expect(config.integrations.exa?.search?.maxResults).toBe(1);
     expect(config.integrations.exa?.read?.maxCharacters).toBe(100);
     expect(config.integrations.kagi?.search?.workflow).toBe('news');
+    expect(config.integrations.kagi?.search?.extractCount).toBe(2);
+    expect(config.integrations.kagi?.search?.extractTimeoutSeconds).toBe(20);
     expect(config.integrations.kagi?.read?.timeoutSeconds).toBe(20);
     expect(config.integrations.kagi?.summarizer?.targetLanguage).toBe('JA');
     expect(() =>
@@ -214,6 +218,12 @@ describe('resolveConfig', () => {
         integrations: { kagi: { search: { workflow: 'forums' as never } } },
       })
     ).toThrow(/integrations\.kagi\.search\.workflow/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: { kagi: { search: { extractCount: 11 } } },
+      })
+    ).toThrow(/integrations\.kagi\.search\.extractCount/);
     expect(() =>
       resolveConfig({
         ...base,

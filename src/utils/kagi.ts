@@ -21,6 +21,8 @@ export type KagiSearchOptions = {
   region?: string;
   safeSearch?: boolean;
   timeoutSeconds?: number;
+  extractCount?: number;
+  extractTimeoutSeconds?: number;
 };
 
 export type KagiExtractOptions = {
@@ -97,6 +99,14 @@ function clampMaxResults(value: number | undefined): number {
   const rounded = Math.floor(value);
   if (rounded < KAGI_MIN_RESULTS_LIMIT) return KAGI_MIN_RESULTS_LIMIT;
   if (rounded > KAGI_MAX_RESULTS_LIMIT) return KAGI_MAX_RESULTS_LIMIT;
+  return rounded;
+}
+
+function clampExtractCount(value: number | undefined): number {
+  if (value === undefined || Number.isNaN(value)) return 0;
+  const rounded = Math.floor(value);
+  if (rounded < 0) return 0;
+  if (rounded > 10) return 10;
   return rounded;
 }
 
@@ -217,6 +227,7 @@ export async function kagiSearch(
 
   const workflow = options.workflow ?? 'search';
   const limit = clampMaxResults(options.maxResults);
+  const extractCount = clampExtractCount(options.extractCount);
   const filters: Record<string, unknown> = {};
   if (options.region) filters.region = options.region;
   if (options.safeSearch !== undefined)
@@ -235,8 +246,26 @@ export async function kagiSearch(
           ...(options.timeoutSeconds !== undefined
             ? { timeout: options.timeoutSeconds }
             : {}),
+          ...(extractCount > 0
+            ? {
+                extract: {
+                  count: extractCount,
+                  ...(options.extractTimeoutSeconds !== undefined
+                    ? { timeout: options.extractTimeoutSeconds }
+                    : {}),
+                },
+              }
+            : {}),
         },
-        timeout: { request: clientTimeoutMs(options.timeoutSeconds) },
+        timeout: {
+          request: Math.min(
+            clientTimeoutMs(options.timeoutSeconds) +
+              (extractCount > 0
+                ? clientTimeoutMs(options.extractTimeoutSeconds)
+                : 0),
+            130_000
+          ),
+        },
         responseType: 'json',
       })
       .json<KagiSearchResponse>();
@@ -298,13 +327,23 @@ export async function kagiSearch(
   }
 }
 
-/** Kagi Extract API v1 で URL の本文Markdownを抽出する。 */
+/** Kagi Extract API v1 で URL群 の本文Markdownを抽出する。1回で最大10件。 */
 export async function kagiExtract(
-  url: string,
+  urlOrUrls: string | string[],
   options: KagiExtractOptions = {}
 ): Promise<string> {
-  const invalid = validatePublicHttpUrl(url, { httpsOnly: true });
-  if (invalid) return invalid;
+  const inputUrls = Array.isArray(urlOrUrls) ? urlOrUrls : [urlOrUrls];
+  const urls = [...new Set(inputUrls.map((url) => url.trim()))].filter(
+    (url) => url !== ''
+  );
+  if (urls.length === 0)
+    return 'Error: kagi extract requires at least one URL.';
+  if (urls.length > 10) return 'Error: kagi extract accepts at most 10 URLs.';
+
+  for (const url of urls) {
+    const invalid = validatePublicHttpUrl(url, { httpsOnly: true });
+    if (invalid) return invalid;
+  }
   if (!options.apiKey) {
     return 'Error: kagi extract requires an apiKey (configure [integrations.kagi].apiKey).';
   }
@@ -319,7 +358,7 @@ export async function kagiExtract(
       .post(`${KAGI_V1_ENDPOINT}/extract`, {
         headers: v1Headers(options.apiKey),
         json: {
-          pages: [{ url }],
+          pages: urls.map((url) => ({ url })),
           ...(options.timeoutSeconds !== undefined
             ? { timeout: options.timeoutSeconds }
             : {}),
@@ -332,13 +371,22 @@ export async function kagiExtract(
     const apiError = responseError(data.error, 'extract failed');
     if (apiError) return apiError;
 
-    const item = data.data?.[0];
-    if (!item) return 'kagi extract returned no content.';
-    if (item.error) return `Error: kagi extract failed for URL: ${item.error}`;
-    const body = typeof item.markdown === 'string' ? item.markdown.trim() : '';
-    if (body === '') return 'kagi extract returned no content.';
+    const items = data.data ?? [];
+    if (items.length === 0) return 'kagi extract returned no content.';
 
-    return `URL: ${item.url || url}\n${truncate(body, maxCharacters)}`;
+    const pages = items.map((item, index) => {
+      const pageUrl = item.url || urls[index] || '(no url)';
+      if (item.error) {
+        return `URL: ${pageUrl}\nError: kagi extract failed for URL: ${item.error}`;
+      }
+      const body =
+        typeof item.markdown === 'string' ? item.markdown.trim() : '';
+      if (body === '')
+        return `URL: ${pageUrl}\nkagi extract returned no content.`;
+      return `URL: ${pageUrl}\n${truncate(body, maxCharacters)}`;
+    });
+
+    return pages.join('\n\n---\n\n');
   } catch (err: unknown) {
     log('Error in kagiExtract');
     if (err instanceof Error) log(`${err.name}\n${err.message}\n${err.stack}`);

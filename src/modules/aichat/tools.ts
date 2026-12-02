@@ -132,7 +132,7 @@ export function buildOpenaiTools(
     tools.push(
       objectTool(
         KAGI_TOOL_SEARCH,
-        'Kagi Search APIで高品質なWeb検索を行います。従量課金されるため、Exa等で不足なときや検索品質が重要なときに限定して使ってください。',
+        'Kagi Search APIで高品質なWeb検索を行います。従量課金されるため、Exa等で不足なときや検索品質が重要なときに限定して使ってください。複数サイトを比較する長めの調査では extractCount を指定すると上位結果の本文も同時に取得できます（追加課金）。',
         {
           query: {
             type: 'string',
@@ -143,6 +143,13 @@ export function buildOpenaiTools(
             enum: ['search', 'images', 'videos', 'news', 'podcasts'],
             description: '検索対象。省略時は search',
           },
+          extractCount: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 10,
+            description:
+              '上位何件の本文を抽出するか。深い調査が必要なときだけ 1〜3 程度を指定。省略時は設定値',
+          },
         },
         ['query']
       )
@@ -152,14 +159,21 @@ export function buildOpenaiTools(
     tools.push(
       objectTool(
         KAGI_TOOL_READ,
-        '指定したURLをKagi Extract APIでMarkdown本文へ変換します。従量課金されるため、本文が必要なURLに限定して使ってください。',
+        '指定したURLをKagi Extract APIでMarkdown本文へ変換します。urlsには最大10件まとめて指定でき、複数サイト比較ではこちらを優先してください。従量課金されるため、本文が必要なURLに限定して使ってください。',
         {
           url: {
             type: 'string',
-            description: '読み取り対象のhttps URL',
+            description: '読み取り対象のhttps URL（1件の場合）',
+          },
+          urls: {
+            type: 'array',
+            items: { type: 'string' },
+            maxItems: 10,
+            description:
+              '読み取り対象のhttps URL一覧（複数サイトを同時に読む場合、最大10件）',
           },
         },
-        ['url']
+        []
       )
     );
   }
@@ -361,6 +375,11 @@ async function executeKagiSearchCall(
     region: kagiConfig?.search?.region,
     safeSearch: kagiConfig?.search?.safeSearch,
     timeoutSeconds: kagiConfig?.search?.timeoutSeconds,
+    extractCount:
+      typeof args.extractCount === 'number'
+        ? args.extractCount
+        : kagiConfig?.search?.extractCount,
+    extractTimeoutSeconds: kagiConfig?.search?.extractTimeoutSeconds,
   });
 }
 
@@ -370,8 +389,14 @@ async function executeKagiReadCall(
 ): Promise<string> {
   const args = parseObjectArguments(call, KAGI_TOOL_READ);
   if (typeof args === 'string') return args;
-  if (typeof args.url !== 'string' || args.url.trim() === '') {
-    return 'Error: kagi_read requires a non-empty "url" string.';
+  const urls = [
+    ...(typeof args.url === 'string' ? [args.url] : []),
+    ...(Array.isArray(args.urls)
+      ? args.urls.filter((url): url is string => typeof url === 'string')
+      : []),
+  ];
+  if (urls.every((url) => url.trim() === '')) {
+    return 'Error: kagi_read requires a non-empty "url" string or "urls" array.';
   }
   const disabled = validateKagiConfig(kagiConfig, 'read');
   if (disabled) return disabled;
@@ -379,7 +404,7 @@ async function executeKagiReadCall(
     return 'Error: kagi read is disabled by configuration.';
   }
 
-  return await kagiExtract(args.url, {
+  return await kagiExtract(urls, {
     apiKey: kagiConfig?.apiKey,
     maxCharacters: kagiConfig?.read?.maxCharacters,
     timeoutSeconds: kagiConfig?.read?.timeoutSeconds,
