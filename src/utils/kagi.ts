@@ -311,11 +311,17 @@ export async function kagiSearch(
     const seenUrls = new Set(
       items.map((item) => item.url).filter((url): url is string => !!url)
     );
-    const uniqueExtras = (results: KagiSearchResultItem[] | undefined) =>
-      (results ?? [])
-        .filter((item) => item && typeof item === 'object')
-        .filter((item) => !item.url || !seenUrls.has(item.url))
-        .slice(0, 2);
+    const uniqueExtras = (results: KagiSearchResultItem[] | undefined) => {
+      const unique: KagiSearchResultItem[] = [];
+      for (const item of results ?? []) {
+        if (!item || typeof item !== 'object') continue;
+        if (item.url && seenUrls.has(item.url)) continue;
+        unique.push(item);
+        if (item.url) seenUrls.add(item.url);
+        if (unique.length === 2) break;
+      }
+      return unique;
+    };
     const interestingFinds = uniqueExtras(data.data?.interesting_finds);
     const interestingNews = uniqueExtras(data.data?.interesting_news);
     if (

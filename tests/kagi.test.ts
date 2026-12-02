@@ -85,6 +85,29 @@ describe('kagi utils', () => {
     expect(result).toContain('https://small.example.com');
   });
 
+  it('deduplicates interesting result urls across sections', async () => {
+    mockJson({
+      data: {
+        search: [{ title: 'Main', url: 'https://a.example.com' }],
+        interesting_finds: [
+          { title: 'B1', url: 'https://b.example.com' },
+          { title: 'B2', url: 'https://b.example.com' },
+          { title: 'C', url: 'https://c.example.com' },
+        ],
+        interesting_news: [
+          { title: 'B3', url: 'https://b.example.com' },
+          { title: 'D', url: 'https://d.example.com' },
+        ],
+      },
+    });
+
+    const result = await kagiSearch('query', { apiKey: 'kagi-key' });
+
+    expect((result.match(/https:\/\/b\.example\.com/g) ?? []).length).toBe(1);
+    expect(result).toContain('https://c.example.com');
+    expect(result).toContain('https://d.example.com');
+  });
+
   it('returns interesting results even when main search results are empty', async () => {
     mockJson({
       data: {
