@@ -261,10 +261,13 @@ export function compactOldToolMessages(
       message.content.startsWith('[compacted tool result]')
     )
       continue;
-    const sourceId = message.content.match(/\[sourceIds?: (S\d+)/)?.[1];
+    const sourceIds = message.content.match(
+      /\[sourceIds?: ([^\]/]+) \/ cachedChars:/
+    )?.[1];
+    if (!sourceIds) continue;
     const urls = urlsIn(message.content).slice(0, 3).join(', ');
     const excerpt = message.content.slice(0, 500).replace(/\s+/g, ' ').trim();
-    message.content = `[compacted tool result]${sourceId ? ` sourceId=${sourceId}.` : ''}${urls ? ` URLs: ${urls}.` : ''}\n要点が必要なら sourceId 付きの cache か直近結果を参照してください。冒頭: ${excerpt}...`;
+    message.content = `[compacted tool result] sourceId=${sourceIds}.${urls ? ` URLs: ${urls}.` : ''}\n要点が必要なら sourceId 付きの cache か直近結果を参照してください。冒頭: ${excerpt}...`;
     compacted++;
   }
   return compacted;

@@ -166,17 +166,64 @@ describe('compactOldToolMessages', () => {
   it('keeps the newest two tool results full and compacts older large results', () => {
     const large = 'x'.repeat(1200);
     const messages: OpenaiMessage[] = [
-      { role: 'tool', tool_call_id: '1', content: `${large}\n[sourceId: S1]` },
-      { role: 'tool', tool_call_id: '2', content: `${large}\n[sourceId: S2]` },
-      { role: 'tool', tool_call_id: '3', content: `${large}\n[sourceId: S3]` },
-      { role: 'tool', tool_call_id: '4', content: `${large}\n[sourceId: S4]` },
+      {
+        role: 'tool',
+        tool_call_id: '1',
+        content: `${large}\n[sourceId: S1 / cachedChars: 1200]`,
+      },
+      {
+        role: 'tool',
+        tool_call_id: '2',
+        content: `${large}\n[sourceId: S2 / cachedChars: 1200]`,
+      },
+      {
+        role: 'tool',
+        tool_call_id: '3',
+        content: `${large}\n[sourceId: S3 / cachedChars: 1200]`,
+      },
+      {
+        role: 'tool',
+        tool_call_id: '4',
+        content: `${large}\n[sourceId: S4 / cachedChars: 1200]`,
+      },
     ];
 
     expect(compactOldToolMessages(messages)).toBe(2);
     expect(messages[0].content).toContain('[compacted tool result]');
     expect(messages[0].content).toContain('sourceId=S1');
     expect(messages[1].content).toContain('sourceId=S2');
-    expect(messages[2].content).toBe(`${large}\n[sourceId: S3]`);
-    expect(messages[3].content).toBe(`${large}\n[sourceId: S4]`);
+    expect(messages[2].content).toBe(
+      `${large}\n[sourceId: S3 / cachedChars: 1200]`
+    );
+    expect(messages[3].content).toBe(
+      `${large}\n[sourceId: S4 / cachedChars: 1200]`
+    );
+  });
+  it('does not compact uncached non-web tool results', () => {
+    const large = 'x'.repeat(1200);
+    const messages: OpenaiMessage[] = [
+      { role: 'tool', tool_call_id: 'm1', content: large },
+      { role: 'tool', tool_call_id: 'm2', content: large },
+      { role: 'tool', tool_call_id: 'm3', content: large },
+    ];
+
+    expect(compactOldToolMessages(messages)).toBe(0);
+    expect(messages[0].content).toBe(large);
+  });
+
+  it('preserves every batch source id when compacting', () => {
+    const large = 'x'.repeat(1200);
+    const messages: OpenaiMessage[] = [
+      {
+        role: 'tool',
+        tool_call_id: '1',
+        content: `${large}\n[sourceIds: S1, S2 / cachedChars: 2000]`,
+      },
+      { role: 'tool', tool_call_id: '2', content: large },
+      { role: 'tool', tool_call_id: '3', content: large },
+    ];
+
+    expect(compactOldToolMessages(messages)).toBe(1);
+    expect(messages[0].content).toContain('sourceId=S1, S2.');
   });
 });
