@@ -146,6 +146,7 @@ export type KagiConfig = {
     timeoutSeconds?: number;
     extractCount?: number;
     extractTimeoutSeconds?: number;
+    extractMaxCharacters?: number;
   };
   read?: {
     enabled?: boolean;
@@ -492,6 +493,7 @@ const CONFIG_SCHEMA: SchemaNode = {
         timeoutSeconds: 'number',
         extractCount: 'integer',
         extractTimeoutSeconds: 'number',
+        extractMaxCharacters: 'integer',
       },
       read: {
         enabled: 'boolean',
@@ -1109,6 +1111,15 @@ function validateIntegrations(
         0.5,
         4,
         issues
+      );
+      validateRange(
+        kagi.search,
+        'extractMaxCharacters',
+        'integrations.kagi.search',
+        1,
+        100_000,
+        issues,
+        true
       );
       const workflow = kagi.search.workflow;
       if (

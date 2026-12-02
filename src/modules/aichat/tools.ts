@@ -380,6 +380,7 @@ async function executeKagiSearchCall(
         ? args.extractCount
         : kagiConfig?.search?.extractCount,
     extractTimeoutSeconds: kagiConfig?.search?.extractTimeoutSeconds,
+    extractMaxCharacters: kagiConfig?.search?.extractMaxCharacters,
   });
 }
 

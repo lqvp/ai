@@ -12,6 +12,7 @@ const KAGI_MIN_RESULTS_LIMIT = 1;
 const KAGI_DEFAULT_READ_MAX_CHARACTERS = 4000;
 const KAGI_DEFAULT_READ_TOTAL_MAX_CHARACTERS = 8000;
 const KAGI_MAX_READ_CHARACTERS = 100_000;
+const KAGI_DEFAULT_SEARCH_EXTRACT_MAX_CHARACTERS = 4000;
 const KAGI_DEFAULT_FASTGPT_MAX_CHARACTERS = 8000;
 
 export type KagiSearchOptions = {
@@ -24,6 +25,7 @@ export type KagiSearchOptions = {
   timeoutSeconds?: number;
   extractCount?: number;
   extractTimeoutSeconds?: number;
+  extractMaxCharacters?: number;
 };
 
 export type KagiExtractOptions = {
@@ -230,6 +232,10 @@ export async function kagiSearch(
   const workflow = options.workflow ?? 'search';
   const limit = clampMaxResults(options.maxResults);
   const extractCount = clampExtractCount(options.extractCount);
+  const extractMaxCharacters = clampMaxCharacters(
+    options.extractMaxCharacters,
+    KAGI_DEFAULT_SEARCH_EXTRACT_MAX_CHARACTERS
+  );
   const filters: Record<string, unknown> = {};
   if (options.region) filters.region = options.region;
   if (options.safeSearch !== undefined)
@@ -287,14 +293,17 @@ export async function kagiSearch(
       .slice(0, limit);
     if (items.length === 0) return 'kagi search returned no results.';
 
-    const formatItems = (results: KagiSearchResultItem[]) =>
+    const formatItems = (
+      results: KagiSearchResultItem[],
+      snippetMaxCharacters: (index: number) => number = () => 2000
+    ) =>
       results
         .map((item, index) => {
           const title = item.title || '(no title)';
           const url = item.url || '(no url)';
           const time = item.time ? `\nTime: ${item.time}` : '';
           const snippet = item.snippet
-            ? `\n${truncate(item.snippet, 2000)}`
+            ? `\n${truncate(item.snippet, snippetMaxCharacters(index))}`
             : '';
           return `[${index + 1}] ${title}\nURL: ${url}${time}${snippet}`;
         })
@@ -312,7 +321,9 @@ export async function kagiSearch(
     const interestingNews = uniqueExtras(data.data?.interesting_news);
 
     return [
-      formatItems(items),
+      formatItems(items, (index) =>
+        extractCount > 0 && index < extractCount ? extractMaxCharacters : 2000
+      ),
       interestingFinds.length > 0
         ? `Interesting finds:\n${formatItems(interestingFinds)}`
         : '',

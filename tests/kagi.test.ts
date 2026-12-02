@@ -58,6 +58,7 @@ describe('kagi utils', () => {
       timeoutSeconds: 10,
       extractCount: 2,
       extractTimeoutSeconds: 15,
+      extractMaxCharacters: 5,
     });
 
     expect(gotPost()).toHaveBeenCalledWith(
@@ -79,7 +80,7 @@ describe('kagi utils', () => {
     );
     expect(result).toContain('[1] Example');
     expect(result).toContain('URL: https://example.com');
-    expect(result).toContain('hello world');
+    expect(result).toContain('hello...');
     expect(result).toContain('Interesting finds:');
     expect(result).toContain('https://small.example.com');
   });

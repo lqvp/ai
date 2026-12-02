@@ -180,6 +180,7 @@ describe('resolveConfig', () => {
             timeoutSeconds: 4,
             extractCount: 2,
             extractTimeoutSeconds: 4,
+            extractMaxCharacters: 5000,
           },
           read: {
             maxCharacters: 1000,
@@ -202,6 +203,7 @@ describe('resolveConfig', () => {
     expect(config.integrations.kagi?.search?.workflow).toBe('news');
     expect(config.integrations.kagi?.search?.extractCount).toBe(2);
     expect(config.integrations.kagi?.search?.extractTimeoutSeconds).toBe(4);
+    expect(config.integrations.kagi?.search?.extractMaxCharacters).toBe(5000);
     expect(config.integrations.kagi?.read?.maxTotalCharacters).toBe(8000);
     expect(config.integrations.kagi?.read?.timeoutSeconds).toBe(10);
     expect(config.integrations.kagi?.summarizer?.targetLanguage).toBe('JA');

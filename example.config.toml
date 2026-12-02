@@ -251,6 +251,7 @@ workflow = "search"  # search / images / videos / news / podcasts
 # timeoutSeconds = 4 # Kagi側の検索収集タイムアウト秒数 (0.5-4)
 # extractCount = 0   # 検索上位何件の本文も同時抽出するか (0-10、抽出分はExtract API課金)
 # extractTimeoutSeconds = 4 # 検索連携抽出のページごとのタイムアウト秒数 (0.5-4)
+# extractMaxCharacters = 4000 # 検索連携で抽出された各本文の最大文字数 (1-100000)
 
 [integrations.kagi.read]
 enabled = true       # kagi_read ツールを送信するか
