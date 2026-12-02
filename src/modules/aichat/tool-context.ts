@@ -165,7 +165,6 @@ export class WebToolContext {
     this.resultHashes.set(hash, repeatCount);
     const urls = labeledUrlsIn(rawResult);
     const newUrls = urls.filter((url) => !this.seenUrls.has(url));
-    urls.forEach((url) => this.seenUrls.add(url));
 
     const isError = rawResult.startsWith('Error:');
     const isSearch = call.function.name.endsWith('_search');
@@ -206,7 +205,12 @@ export class WebToolContext {
       result = `${displayResult}\n\n[${sourceLabel}: ${sourceIds} / cachedChars: ${cachedChars}。続きや別箇所が必要なら sourceId を1件指定して web_source_read を使い、同じURLを再取得しないでください]`;
     }
 
-    this.exactResults.set(key, result);
+    for (const url of labeledUrlsIn(result)) {
+      this.seenUrls.add(url);
+    }
+    if (!isError) {
+      this.exactResults.set(key, result);
+    }
     return { result, progress };
   }
 
@@ -253,8 +257,13 @@ export function compactOldToolMessages(
   messages: OpenaiMessage[],
   keepFull = 2
 ): number {
+  const lastToolCallIndex = messages.findLastIndex(
+    (message) => message.role === 'assistant' && !!message.tool_calls?.length
+  );
+  const boundary =
+    lastToolCallIndex === -1 ? messages.length : lastToolCallIndex;
   const indexes = messages.flatMap((message, index) =>
-    message.role === 'tool' ? [index] : []
+    message.role === 'tool' && index < boundary ? [index] : []
   );
   let compacted = 0;
   for (const index of indexes.slice(

@@ -159,6 +159,35 @@ describe('WebToolContext', () => {
     ).toContain('continued body');
   });
 
+  it('does not exact-cache failed web tool results', () => {
+    const ctx = new WebToolContext();
+    const failed = toolCall('kagi_read', { url: 'https://example.com/a' });
+    ctx.registerResult(failed, 'Error: temporary failure');
+
+    expect(ctx.cachedCall(failed)).toBeNull();
+  });
+
+  it('does not mark URLs hidden by display truncation as seen', () => {
+    const ctx = new WebToolContext();
+    const hiddenUrl = 'https://example.com/hidden';
+    const raw =
+      '[1] Visible\nURL: https://example.com/visible\n' +
+      'x'.repeat(4100) +
+      `\n[2] Hidden\nURL: ${hiddenUrl}\nhidden snippet`;
+    const first = ctx.registerResult(
+      toolCall('kagi_search', { query: 'topic' }),
+      raw
+    );
+    expect(first.result).not.toContain(hiddenUrl);
+
+    const second = ctx.registerResult(
+      toolCall('kagi_search', { query: 'topic again' }, 'call-2'),
+      `[1] Hidden\nURL: ${hiddenUrl}\nhidden snippet`
+    );
+    expect(second.progress).toBe(true);
+    expect(second.result).not.toContain('検索結果はすべて既出でした');
+  });
+
   it('supports query-based source reads through web_source_read', async () => {
     const ctx = new WebToolContext();
     ctx.registerResult(
@@ -241,5 +270,37 @@ describe('compactOldToolMessages', () => {
 
     expect(compactOldToolMessages(messages)).toBe(1);
     expect(messages[0].content).toContain('sourceId=S1, S2.');
+  });
+  it('does not compact tool results the model has not had a chance to read', () => {
+    const large = 'x'.repeat(1200);
+    const messages: OpenaiMessage[] = [
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          toolCall('kagi_search', { query: 'a' }, 'a'),
+          toolCall('kagi_search', { query: 'b' }, 'b'),
+          toolCall('kagi_search', { query: 'c' }, 'c'),
+        ],
+      },
+      {
+        role: 'tool',
+        tool_call_id: 'a',
+        content: `${large}\n[sourceId: S1 / cachedChars: 1200]`,
+      },
+      {
+        role: 'tool',
+        tool_call_id: 'b',
+        content: `${large}\n[sourceId: S2 / cachedChars: 1200]`,
+      },
+      {
+        role: 'tool',
+        tool_call_id: 'c',
+        content: `${large}\n[sourceId: S3 / cachedChars: 1200]`,
+      },
+    ];
+
+    expect(compactOldToolMessages(messages)).toBe(0);
+    expect(messages[1].content).toContain('sourceId: S1');
   });
 });

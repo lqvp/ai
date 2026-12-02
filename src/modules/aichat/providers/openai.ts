@@ -276,7 +276,6 @@ export async function genTextByOpenaiDetailed(
   };
 
   let reservedNextRequest: LlmOutcomeRecorder | undefined;
-  let webResearchActive = false;
 
   for (let round = 0; round < hardMaxRounds; round++) {
     const isHardLimitRound = round === hardMaxRounds - 1;
@@ -476,9 +475,8 @@ export async function genTextByOpenaiDetailed(
     const usedWebTool = effectiveToolCalls.some((call) =>
       webToolContext.isWebTool(call.function.name)
     );
-    let noProgressRounds = webToolContext.noProgressRounds;
+    let noProgressRounds = 0;
     if (usedWebTool) {
-      webResearchActive = true;
       const roundProgress = results.some(
         (result) =>
           webToolContext.isWebTool(result.call.function.name) && result.progress
@@ -495,7 +493,7 @@ export async function genTextByOpenaiDetailed(
 
     const pastSoftLimit = round + 1 >= softMaxRounds;
     const shouldStopForStagnation =
-      pastSoftLimit && (!webResearchActive || noProgressRounds > 0);
+      pastSoftLimit && (!usedWebTool || noProgressRounds > 0);
     if (isHardLimitRound || shouldStopForStagnation) {
       ctx.log(
         isHardLimitRound

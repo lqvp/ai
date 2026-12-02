@@ -41,7 +41,7 @@ afterAll(async () => {
   rmSync(memoryDir, { recursive: true, force: true });
 });
 
-it('suppresses repeated web cache reads and stops stagnant research at the soft round limit', async () => {
+it('allows retrying failed cache reads but stops stagnant research at the soft round limit', async () => {
   initConfig(
     resolveTestConfig({
       host: baseUrl,
@@ -110,6 +110,9 @@ it('suppresses repeated web cache reads and stops stagnant research at the soft 
   const finalRequest = openaiRequestBodies[2];
   expect(finalRequest.tool_choice).toBe('none');
   const finalMessages = JSON.stringify(finalRequest.messages);
-  expect(finalMessages).toContain('同一引数のツール呼び出しは実行済みです');
+  expect(finalMessages).not.toContain('同一引数のツール呼び出しは実行済みです');
+  expect(
+    finalMessages.match(/source \\\"S404\\\" is not available/g)
+  ).toHaveLength(2);
   expect(finalMessages).toContain('新しい情報が得られていません');
 });
