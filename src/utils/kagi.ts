@@ -291,7 +291,6 @@ export async function kagiSearch(
     const items = (collectionByWorkflow[workflow] ?? data.data?.search ?? [])
       .filter((item) => item && typeof item === 'object')
       .slice(0, limit);
-    if (items.length === 0) return 'kagi search returned no results.';
 
     const formatItems = (
       results: KagiSearchResultItem[],
@@ -319,6 +318,13 @@ export async function kagiSearch(
         .slice(0, 2);
     const interestingFinds = uniqueExtras(data.data?.interesting_finds);
     const interestingNews = uniqueExtras(data.data?.interesting_news);
+    if (
+      items.length === 0 &&
+      interestingFinds.length === 0 &&
+      interestingNews.length === 0
+    ) {
+      return 'kagi search returned no results.';
+    }
 
     return [
       formatItems(items, (index) =>

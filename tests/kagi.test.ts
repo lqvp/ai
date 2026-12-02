@@ -85,6 +85,27 @@ describe('kagi utils', () => {
     expect(result).toContain('https://small.example.com');
   });
 
+  it('returns interesting results even when main search results are empty', async () => {
+    mockJson({
+      data: {
+        search: [],
+        interesting_finds: [
+          {
+            title: 'Small web only',
+            url: 'https://small.example.com',
+            snippet: 'niche result',
+          },
+        ],
+      },
+    });
+
+    const result = await kagiSearch('niche query', { apiKey: 'kagi-key' });
+
+    expect(result).toContain('Interesting finds:');
+    expect(result).toContain('Small web only');
+    expect(result).not.toBe('kagi search returned no results.');
+  });
+
   it('calls Extract API v1 and truncates markdown locally', async () => {
     mockJson({
       data: [
