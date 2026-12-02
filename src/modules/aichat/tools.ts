@@ -1,6 +1,19 @@
 import type { Config } from '@/config/index.js';
 import { exaContents, exaSearch } from '@/utils/exa.js';
-import { EXA_TOOL_READ, EXA_TOOL_SEARCH } from './constants.js';
+import {
+  kagiExtract,
+  kagiFastGpt,
+  kagiSearch,
+  kagiSummarize,
+} from '@/utils/kagi.js';
+import {
+  EXA_TOOL_READ,
+  EXA_TOOL_SEARCH,
+  KAGI_TOOL_FASTGPT,
+  KAGI_TOOL_READ,
+  KAGI_TOOL_SEARCH,
+  KAGI_TOOL_SUMMARIZE,
+} from './constants.js';
 import {
   buildMisskeyToolSpecs,
   executeMisskeyToolCall,
@@ -20,24 +33,50 @@ export type OpenaiToolRuntime = {
   maxRounds: number;
 };
 
+export type WebIntegrationConfigs = {
+  exa?: Config['integrations']['exa'];
+  kagi?: Config['integrations']['kagi'];
+};
+
 export type BuildOpenaiToolsOptions = {
   allowWebTools?: boolean;
   allowMisskeyTools?: boolean;
   maxRounds?: number;
 };
 
+function objectTool(
+  name: string,
+  description: string,
+  properties: Record<string, unknown>,
+  required: string[]
+): OpenaiFunctionTool {
+  return {
+    type: 'function',
+    function: {
+      name,
+      description,
+      parameters: {
+        type: 'object',
+        properties,
+        required,
+      },
+    },
+  };
+}
+
 /**
- * Exa / Misskey の設定から OpenAI 互換 API 用のツール定義を組み立てる。
+ * Exa / Kagi / Misskey の設定から OpenAI 互換 API 用のツール定義を組み立てる。
  * 権限が許可されないツール群は定義自体を除外する。
  */
 export function buildOpenaiTools(
-  exaConfig: Config['integrations']['exa'],
+  integrations: WebIntegrationConfigs | undefined,
   misskeyTools?: MisskeyToolContext | null,
   options: BuildOpenaiToolsOptions = {}
 ): OpenaiToolRuntime {
   const allowWebTools = options.allowWebTools ?? true;
   const allowMisskeyTools = options.allowMisskeyTools ?? true;
 
+  const exaConfig = integrations?.exa;
   const exaEnabled = allowWebTools && exaConfig?.enabled === true;
   const exaApiKey = exaConfig?.apiKey;
   const exaSearchEnabled = exaConfig?.search?.enabled !== false;
@@ -45,46 +84,114 @@ export function buildOpenaiTools(
   const includeExaSearchTool = exaEnabled && exaSearchEnabled && !!exaApiKey;
   const includeExaReadTool = exaEnabled && exaReadEnabled && !!exaApiKey;
 
+  const kagiConfig = integrations?.kagi;
+  const kagiEnabled = allowWebTools && kagiConfig?.enabled === true;
+  const kagiApiKey = kagiConfig?.apiKey;
+  const includeKagiSearchTool =
+    kagiEnabled && kagiConfig?.search?.enabled !== false && !!kagiApiKey;
+  const includeKagiReadTool =
+    kagiEnabled && kagiConfig?.read?.enabled !== false && !!kagiApiKey;
+  const includeKagiFastGptTool =
+    kagiEnabled && kagiConfig?.fastgpt?.enabled === true && !!kagiApiKey;
+  const includeKagiSummarizeTool =
+    kagiEnabled && kagiConfig?.summarizer?.enabled === true && !!kagiApiKey;
+
   const tools: OpenaiFunctionTool[] = [];
   if (includeExaSearchTool) {
-    tools.push({
-      type: 'function',
-      function: {
-        name: EXA_TOOL_SEARCH,
-        description:
-          'Exa でWeb検索を行い、上位の結果（タイトル/URL/ハイライト本文）を取得します。最新の話題や外部情報を参照したいときに使ってください。',
-        parameters: {
-          type: 'object',
-          properties: {
-            query: {
-              type: 'string',
-              description: '検索クエリ（自然文）',
-            },
+    tools.push(
+      objectTool(
+        EXA_TOOL_SEARCH,
+        'Exa でWeb検索を行い、上位の結果（タイトル/URL/ハイライト本文）を取得します。最新の話題や外部情報を参照したいときに使ってください。',
+        {
+          query: {
+            type: 'string',
+            description: '検索クエリ（自然文）',
           },
-          required: ['query'],
         },
-      },
-    });
+        ['query']
+      )
+    );
   }
   if (includeExaReadTool) {
-    tools.push({
-      type: 'function',
-      function: {
-        name: EXA_TOOL_READ,
-        description:
-          '指定したURLの本文をExa Contentsで抽出します。記事やドキュメント本文を読みたいときに使ってください。',
-        parameters: {
-          type: 'object',
-          properties: {
-            url: {
-              type: 'string',
-              description: '読み取り対象のhttp/https URL',
-            },
+    tools.push(
+      objectTool(
+        EXA_TOOL_READ,
+        '指定したURLの本文をExa Contentsで抽出します。記事やドキュメント本文を読みたいときに使ってください。',
+        {
+          url: {
+            type: 'string',
+            description: '読み取り対象のhttp/https URL',
           },
-          required: ['url'],
         },
-      },
-    });
+        ['url']
+      )
+    );
+  }
+
+  if (includeKagiSearchTool) {
+    tools.push(
+      objectTool(
+        KAGI_TOOL_SEARCH,
+        'Kagi Search APIで高品質なWeb検索を行います。従量課金されるため、Exa等で不足なときや検索品質が重要なときに限定して使ってください。',
+        {
+          query: {
+            type: 'string',
+            description: '検索クエリ（自然文）',
+          },
+          workflow: {
+            type: 'string',
+            enum: ['search', 'images', 'videos', 'news', 'podcasts'],
+            description: '検索対象。省略時は search',
+          },
+        },
+        ['query']
+      )
+    );
+  }
+  if (includeKagiReadTool) {
+    tools.push(
+      objectTool(
+        KAGI_TOOL_READ,
+        '指定したURLをKagi Extract APIでMarkdown本文へ変換します。従量課金されるため、本文が必要なURLに限定して使ってください。',
+        {
+          url: {
+            type: 'string',
+            description: '読み取り対象のhttps URL',
+          },
+        },
+        ['url']
+      )
+    );
+  }
+  if (includeKagiFastGptTool) {
+    tools.push(
+      objectTool(
+        KAGI_TOOL_FASTGPT,
+        'Kagi FastGPTでWeb検索を伴う回答と参照URLを取得します。回答は外部資料として扱い、最終返信は自分の言葉で組み立ててください。従量課金されます。',
+        {
+          query: {
+            type: 'string',
+            description: '調べたい質問（自然文）',
+          },
+        },
+        ['query']
+      )
+    );
+  }
+  if (includeKagiSummarizeTool) {
+    tools.push(
+      objectTool(
+        KAGI_TOOL_SUMMARIZE,
+        '指定したURLをKagi Universal Summarizerで要約します。長文・PDF・YouTube等の要約に使えますが従量課金されるため必要時のみ使ってください。',
+        {
+          url: {
+            type: 'string',
+            description: '要約対象のhttp/https URL',
+          },
+        },
+        ['url']
+      )
+    );
   }
 
   // Misskey 操作ツール（読み取り系は全ユーザー、リアクションはコンテキスト側の許可時のみ）
@@ -105,9 +212,25 @@ export function buildOpenaiTools(
   };
 }
 
+function parseObjectArguments(
+  call: OpenaiToolCall,
+  toolName: string
+): Record<string, unknown> | string {
+  try {
+    const parsed = JSON.parse(call.function.arguments || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return `Error: ${toolName} requires a JSON object argument.`;
+    }
+    return parsed as Record<string, unknown>;
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return `Error: ${toolName} arguments JSON parse failed: ${detail}`;
+  }
+}
+
 export async function executeToolCall(
   call: OpenaiToolCall,
-  exaConfig: Config['integrations']['exa'],
+  integrations: WebIntegrationConfigs | undefined,
   misskeyTools?: MisskeyToolContext | null,
   allowedTools?: ReadonlySet<string>
 ): Promise<string> {
@@ -115,10 +238,22 @@ export async function executeToolCall(
     return `Error: tool "${call.function.name}" is not allowed.`;
   }
   if (call.function.name === EXA_TOOL_SEARCH) {
-    return executeExaSearchCall(call, exaConfig);
+    return executeExaSearchCall(call, integrations?.exa);
   }
   if (call.function.name === EXA_TOOL_READ) {
-    return executeExaReadCall(call, exaConfig);
+    return executeExaReadCall(call, integrations?.exa);
+  }
+  if (call.function.name === KAGI_TOOL_SEARCH) {
+    return executeKagiSearchCall(call, integrations?.kagi);
+  }
+  if (call.function.name === KAGI_TOOL_READ) {
+    return executeKagiReadCall(call, integrations?.kagi);
+  }
+  if (call.function.name === KAGI_TOOL_FASTGPT) {
+    return executeKagiFastGptCall(call, integrations?.kagi);
+  }
+  if (call.function.name === KAGI_TOOL_SUMMARIZE) {
+    return executeKagiSummarizeCall(call, integrations?.kagi);
   }
   // 無効化されたリアクションツールへの呼び出しもルーティングできるよう
   // 定義からではなく静的な名前一覧で判定する
@@ -139,17 +274,8 @@ async function executeExaSearchCall(
   call: OpenaiToolCall,
   exaConfig: Config['integrations']['exa']
 ): Promise<string> {
-  let args: { query?: unknown };
-  try {
-    const parsed = JSON.parse(call.function.arguments || '{}');
-    if (!parsed || typeof parsed !== 'object') {
-      return 'Error: exa_search requires a JSON object argument.';
-    }
-    args = parsed as { query?: unknown };
-  } catch (err: unknown) {
-    const detail = err instanceof Error ? err.message : String(err);
-    return `Error: exa_search arguments JSON parse failed: ${detail}`;
-  }
+  const args = parseObjectArguments(call, EXA_TOOL_SEARCH);
+  if (typeof args === 'string') return args;
 
   if (typeof args.query !== 'string' || args.query.trim() === '') {
     return 'Error: exa_search requires a non-empty "query" string.';
@@ -169,17 +295,8 @@ async function executeExaReadCall(
   call: OpenaiToolCall,
   exaConfig: Config['integrations']['exa']
 ): Promise<string> {
-  let args: { url?: unknown };
-  try {
-    const parsed = JSON.parse(call.function.arguments || '{}');
-    if (!parsed || typeof parsed !== 'object') {
-      return 'Error: exa_read requires a JSON object argument.';
-    }
-    args = parsed as { url?: unknown };
-  } catch (err: unknown) {
-    const detail = err instanceof Error ? err.message : String(err);
-    return `Error: exa_read arguments JSON parse failed: ${detail}`;
-  }
+  const args = parseObjectArguments(call, EXA_TOOL_READ);
+  if (typeof args === 'string') return args;
 
   if (typeof args.url !== 'string' || args.url.trim() === '') {
     return 'Error: exa_read requires a non-empty "url" string.';
@@ -192,5 +309,125 @@ async function executeExaReadCall(
   return await exaContents(args.url, {
     apiKey: exaConfig.apiKey,
     maxCharacters: exaConfig.read?.maxCharacters,
+  });
+}
+
+function validateKagiConfig(
+  kagiConfig: Config['integrations']['kagi'],
+  feature: string
+): string | null {
+  if (!kagiConfig?.apiKey) {
+    return `Error: kagi apiKey is not configured (set [integrations.kagi].apiKey).`;
+  }
+  if (kagiConfig.enabled !== true) {
+    return `Error: kagi ${feature} is disabled by configuration.`;
+  }
+  return null;
+}
+
+function optionalKagiWorkflow(
+  value: unknown
+): 'search' | 'images' | 'videos' | 'news' | 'podcasts' | undefined {
+  return value === 'images' ||
+    value === 'videos' ||
+    value === 'news' ||
+    value === 'podcasts' ||
+    value === 'search'
+    ? value
+    : undefined;
+}
+
+async function executeKagiSearchCall(
+  call: OpenaiToolCall,
+  kagiConfig: Config['integrations']['kagi']
+): Promise<string> {
+  const args = parseObjectArguments(call, KAGI_TOOL_SEARCH);
+  if (typeof args === 'string') return args;
+  if (typeof args.query !== 'string' || args.query.trim() === '') {
+    return 'Error: kagi_search requires a non-empty "query" string.';
+  }
+  const disabled = validateKagiConfig(kagiConfig, 'search');
+  if (disabled) return disabled;
+  if (kagiConfig?.search?.enabled === false) {
+    return 'Error: kagi search is disabled by configuration.';
+  }
+
+  return await kagiSearch(args.query, {
+    apiKey: kagiConfig?.apiKey,
+    maxResults: kagiConfig?.search?.maxResults,
+    workflow:
+      optionalKagiWorkflow(args.workflow) ?? kagiConfig?.search?.workflow,
+    lensId: kagiConfig?.search?.lensId,
+    region: kagiConfig?.search?.region,
+    safeSearch: kagiConfig?.search?.safeSearch,
+    timeoutSeconds: kagiConfig?.search?.timeoutSeconds,
+  });
+}
+
+async function executeKagiReadCall(
+  call: OpenaiToolCall,
+  kagiConfig: Config['integrations']['kagi']
+): Promise<string> {
+  const args = parseObjectArguments(call, KAGI_TOOL_READ);
+  if (typeof args === 'string') return args;
+  if (typeof args.url !== 'string' || args.url.trim() === '') {
+    return 'Error: kagi_read requires a non-empty "url" string.';
+  }
+  const disabled = validateKagiConfig(kagiConfig, 'read');
+  if (disabled) return disabled;
+  if (kagiConfig?.read?.enabled === false) {
+    return 'Error: kagi read is disabled by configuration.';
+  }
+
+  return await kagiExtract(args.url, {
+    apiKey: kagiConfig?.apiKey,
+    maxCharacters: kagiConfig?.read?.maxCharacters,
+    timeoutSeconds: kagiConfig?.read?.timeoutSeconds,
+  });
+}
+
+async function executeKagiFastGptCall(
+  call: OpenaiToolCall,
+  kagiConfig: Config['integrations']['kagi']
+): Promise<string> {
+  const args = parseObjectArguments(call, KAGI_TOOL_FASTGPT);
+  if (typeof args === 'string') return args;
+  if (typeof args.query !== 'string' || args.query.trim() === '') {
+    return 'Error: kagi_fastgpt requires a non-empty "query" string.';
+  }
+  const disabled = validateKagiConfig(kagiConfig, 'fastgpt');
+  if (disabled) return disabled;
+  if (kagiConfig?.fastgpt?.enabled !== true) {
+    return 'Error: kagi fastgpt is disabled by configuration.';
+  }
+
+  return await kagiFastGpt(args.query, {
+    apiKey: kagiConfig?.apiKey,
+    cache: kagiConfig?.fastgpt?.cache,
+    maxCharacters: kagiConfig?.fastgpt?.maxCharacters,
+  });
+}
+
+async function executeKagiSummarizeCall(
+  call: OpenaiToolCall,
+  kagiConfig: Config['integrations']['kagi']
+): Promise<string> {
+  const args = parseObjectArguments(call, KAGI_TOOL_SUMMARIZE);
+  if (typeof args === 'string') return args;
+  if (typeof args.url !== 'string' || args.url.trim() === '') {
+    return 'Error: kagi_summarize requires a non-empty "url" string.';
+  }
+  const disabled = validateKagiConfig(kagiConfig, 'summarizer');
+  if (disabled) return disabled;
+  if (kagiConfig?.summarizer?.enabled !== true) {
+    return 'Error: kagi summarizer is disabled by configuration.';
+  }
+
+  return await kagiSummarize(args.url, {
+    apiKey: kagiConfig?.apiKey,
+    engine: kagiConfig?.summarizer?.engine,
+    summaryType: kagiConfig?.summarizer?.summaryType,
+    targetLanguage: kagiConfig?.summarizer?.targetLanguage,
+    cache: kagiConfig?.summarizer?.cache,
   });
 }

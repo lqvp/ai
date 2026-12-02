@@ -168,13 +168,65 @@ describe('resolveConfig', () => {
           search: { maxResults: 1 },
           read: { maxCharacters: 100 },
         },
+        kagi: {
+          enabled: true,
+          apiKey: 'kagi-key',
+          search: {
+            maxResults: 10,
+            workflow: 'news',
+            lensId: 'lens-1',
+            region: 'jp',
+            safeSearch: true,
+            timeoutSeconds: 10,
+          },
+          read: { maxCharacters: 1000, timeoutSeconds: 20 },
+          fastgpt: { enabled: false, cache: true, maxCharacters: 8000 },
+          summarizer: {
+            enabled: false,
+            engine: 'cecil',
+            summaryType: 'takeaway',
+            targetLanguage: 'JA',
+          },
+        },
       },
     });
     expect(config.integrations.exa?.search?.maxResults).toBe(1);
     expect(config.integrations.exa?.read?.maxCharacters).toBe(100);
+    expect(config.integrations.kagi?.search?.workflow).toBe('news');
+    expect(config.integrations.kagi?.read?.timeoutSeconds).toBe(20);
+    expect(config.integrations.kagi?.summarizer?.targetLanguage).toBe('JA');
     expect(() =>
       resolveConfig({ ...base, jenkins: { something: true } } as never)
     ).toThrow(/不明な設定キー/);
+  });
+
+  it('rejects invalid kagi ranges and enum values with setting paths', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: { kagi: { search: { maxResults: 11 } } },
+      })
+    ).toThrow(/integrations\.kagi\.search\.maxResults/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: { kagi: { search: { workflow: 'forums' as never } } },
+      })
+    ).toThrow(/integrations\.kagi\.search\.workflow/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: { kagi: { summarizer: { engine: 'invalid' as never } } },
+      })
+    ).toThrow(/integrations\.kagi\.summarizer\.engine/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        integrations: {
+          kagi: { summarizer: { summaryType: 'bullets' as never } },
+        },
+      })
+    ).toThrow(/integrations\.kagi\.summarizer\.summaryType/);
   });
 
   it('strips trailing slashes from wsUrl', () => {

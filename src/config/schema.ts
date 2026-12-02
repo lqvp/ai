@@ -133,6 +133,37 @@ export type ExaConfig = {
   };
 };
 
+export type KagiConfig = {
+  enabled?: boolean;
+  apiKey?: string;
+  search?: {
+    enabled?: boolean;
+    maxResults?: number;
+    workflow?: 'search' | 'images' | 'videos' | 'news' | 'podcasts';
+    lensId?: string;
+    region?: string;
+    safeSearch?: boolean;
+    timeoutSeconds?: number;
+  };
+  read?: {
+    enabled?: boolean;
+    maxCharacters?: number;
+    timeoutSeconds?: number;
+  };
+  fastgpt?: {
+    enabled?: boolean;
+    cache?: boolean;
+    maxCharacters?: number;
+  };
+  summarizer?: {
+    enabled?: boolean;
+    engine?: 'cecil' | 'agnes' | 'daphne' | 'muriel';
+    summaryType?: 'summary' | 'takeaway';
+    targetLanguage?: string;
+    cache?: boolean;
+  };
+};
+
 export type Config = {
   server: {
     host: string;
@@ -182,6 +213,7 @@ export type Config = {
   aichat: AichatConfig;
   integrations: {
     exa?: ExaConfig;
+    kagi?: KagiConfig;
   };
   earthquakeWarning?: {
     enabled?: boolean;
@@ -441,6 +473,36 @@ const CONFIG_SCHEMA: SchemaNode = {
       read: {
         enabled: 'boolean',
         maxCharacters: 'integer',
+      },
+    },
+    kagi: {
+      enabled: 'boolean',
+      apiKey: 'string',
+      search: {
+        enabled: 'boolean',
+        maxResults: 'integer',
+        workflow: 'string',
+        lensId: 'string',
+        region: 'string',
+        safeSearch: 'boolean',
+        timeoutSeconds: 'number',
+      },
+      read: {
+        enabled: 'boolean',
+        maxCharacters: 'integer',
+        timeoutSeconds: 'number',
+      },
+      fastgpt: {
+        enabled: 'boolean',
+        cache: 'boolean',
+        maxCharacters: 'integer',
+      },
+      summarizer: {
+        enabled: 'boolean',
+        engine: 'string',
+        summaryType: 'string',
+        targetLanguage: 'string',
+        cache: 'boolean',
       },
     },
   },
@@ -1000,6 +1062,88 @@ function validateIntegrations(
         issues,
         true
       );
+    }
+  }
+
+  const kagi = raw.integrations.kagi;
+  if (isObject(kagi)) {
+    if (isObject(kagi.search)) {
+      validateRange(
+        kagi.search,
+        'maxResults',
+        'integrations.kagi.search',
+        1,
+        10,
+        issues,
+        true
+      );
+      validateRange(
+        kagi.search,
+        'timeoutSeconds',
+        'integrations.kagi.search',
+        1,
+        60,
+        issues
+      );
+      const workflow = kagi.search.workflow;
+      if (
+        typeof workflow === 'string' &&
+        !['search', 'images', 'videos', 'news', 'podcasts'].includes(workflow)
+      ) {
+        issues.push(
+          'integrations.kagi.search.workflow は search / images / videos / news / podcasts で指定してください'
+        );
+      }
+    }
+    if (isObject(kagi.read)) {
+      validateRange(
+        kagi.read,
+        'maxCharacters',
+        'integrations.kagi.read',
+        1,
+        100_000,
+        issues,
+        true
+      );
+      validateRange(
+        kagi.read,
+        'timeoutSeconds',
+        'integrations.kagi.read',
+        1,
+        120,
+        issues
+      );
+    }
+    if (isObject(kagi.fastgpt)) {
+      validateRange(
+        kagi.fastgpt,
+        'maxCharacters',
+        'integrations.kagi.fastgpt',
+        1,
+        100_000,
+        issues,
+        true
+      );
+    }
+    if (isObject(kagi.summarizer)) {
+      const engine = kagi.summarizer.engine;
+      if (
+        typeof engine === 'string' &&
+        !['cecil', 'agnes', 'daphne', 'muriel'].includes(engine)
+      ) {
+        issues.push(
+          'integrations.kagi.summarizer.engine は cecil / agnes / daphne / muriel で指定してください'
+        );
+      }
+      const summaryType = kagi.summarizer.summaryType;
+      if (
+        typeof summaryType === 'string' &&
+        !['summary', 'takeaway'].includes(summaryType)
+      ) {
+        issues.push(
+          'integrations.kagi.summarizer.summaryType は summary または takeaway で指定してください'
+        );
+      }
     }
   }
 }

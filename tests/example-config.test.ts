@@ -54,8 +54,13 @@ describe('example.config.toml', () => {
     expect(example.integrations.exa.read.enabled).toBe(true);
     expect(example.integrations.exa.read.maxCharacters).toBe(4000);
     expect(example.integrations.exa.search.maxResults).toBe(5);
+    expect(example.integrations.kagi.enabled).toBe(false);
+    expect(example.integrations.kagi.search.maxResults).toBe(5);
+    expect(example.integrations.kagi.fastgpt.enabled).toBe(false);
+    expect(example.integrations.kagi.summarizer.enabled).toBe(false);
     expect(example.integrations.jina).toBeUndefined();
     expect(example.exa).toBeUndefined();
+    expect(example.kagi).toBeUndefined();
   });
 
   it('configures kiatsu with Open-Meteo coordinates instead of a location code', () => {

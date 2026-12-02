@@ -1,0 +1,197 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('got', () => ({
+  default: {
+    post: vi.fn(),
+  },
+}));
+
+import got from 'got';
+import {
+  kagiExtract,
+  kagiFastGpt,
+  kagiSearch,
+  kagiSummarize,
+} from '../src/utils/kagi.js';
+
+const gotPost = () =>
+  (got as unknown as { post: ReturnType<typeof vi.fn> }).post;
+
+function mockJson(data: unknown) {
+  gotPost().mockReturnValue({
+    json: async () => data,
+  });
+}
+
+describe('kagi utils', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('calls Search API v1 with bearer auth and formats results', async () => {
+    mockJson({
+      data: {
+        search: [
+          {
+            title: 'Example',
+            url: 'https://example.com',
+            snippet: 'hello world',
+            time: '2026-01-01T00:00:00Z',
+          },
+        ],
+        interesting_finds: [
+          {
+            title: 'Small web',
+            url: 'https://small.example.com',
+            snippet: 'niche result',
+          },
+        ],
+      },
+    });
+
+    const result = await kagiSearch('hello', {
+      apiKey: 'kagi-key',
+      maxResults: 3,
+      lensId: 'lens-1',
+      region: 'jp',
+      safeSearch: true,
+      timeoutSeconds: 10,
+    });
+
+    expect(gotPost()).toHaveBeenCalledWith(
+      'https://kagi.com/api/v1/search',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer kagi-key',
+        }),
+        json: expect.objectContaining({
+          query: 'hello',
+          workflow: 'search',
+          limit: 3,
+          lens_id: 'lens-1',
+          timeout: 10,
+          filters: { region: 'jp', safe_search: true },
+        }),
+      })
+    );
+    expect(result).toContain('[1] Example');
+    expect(result).toContain('URL: https://example.com');
+    expect(result).toContain('hello world');
+    expect(result).toContain('Interesting finds:');
+    expect(result).toContain('https://small.example.com');
+  });
+
+  it('calls Extract API v1 and truncates markdown locally', async () => {
+    mockJson({
+      data: [
+        {
+          url: 'https://example.com/article',
+          markdown: 'abcdefghij',
+        },
+      ],
+    });
+
+    const result = await kagiExtract('https://example.com/article', {
+      apiKey: 'kagi-key',
+      maxCharacters: 5,
+      timeoutSeconds: 20,
+    });
+
+    expect(gotPost()).toHaveBeenCalledWith(
+      'https://kagi.com/api/v1/extract',
+      expect.objectContaining({
+        json: expect.objectContaining({
+          pages: [{ url: 'https://example.com/article' }],
+          timeout: 20,
+        }),
+      })
+    );
+    expect(result).toBe('URL: https://example.com/article\nabcde...');
+  });
+
+  it('rejects private URLs before calling Extract API', async () => {
+    const result = await kagiExtract('https://127.0.0.1/admin', {
+      apiKey: 'kagi-key',
+    });
+
+    expect(result).toBe('Error: private or local URLs are not allowed.');
+    expect(gotPost()).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-https URLs before calling Extract API', async () => {
+    const result = await kagiExtract('http://example.com/article', {
+      apiKey: 'kagi-key',
+    });
+
+    expect(result).toBe('Error: only https URLs are supported.');
+    expect(gotPost()).not.toHaveBeenCalled();
+  });
+
+  it('calls legacy FastGPT with bot auth and includes references', async () => {
+    mockJson({
+      data: {
+        output: 'answer',
+        tokens: 123,
+        references: [{ title: 'Ref', url: 'https://example.com/ref' }],
+      },
+    });
+
+    const result = await kagiFastGpt('question', {
+      apiKey: 'kagi-key',
+      cache: false,
+    });
+
+    expect(gotPost()).toHaveBeenCalledWith(
+      'https://kagi.com/api/v0/fastgpt',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bot kagi-key',
+        }),
+        json: {
+          query: 'question',
+          cache: false,
+          web_search: true,
+        },
+      })
+    );
+    expect(result).toContain('answer');
+    expect(result).toContain('Tokens: 123');
+    expect(result).toContain('https://example.com/ref');
+  });
+
+  it('calls legacy Universal Summarizer with configured output options', async () => {
+    mockJson({
+      data: {
+        output: 'summary',
+        tokens: 42,
+      },
+    });
+
+    const result = await kagiSummarize('https://example.com/article', {
+      apiKey: 'kagi-key',
+      engine: 'agnes',
+      summaryType: 'takeaway',
+      targetLanguage: 'JA',
+      cache: false,
+    });
+
+    expect(gotPost()).toHaveBeenCalledWith(
+      'https://kagi.com/api/v0/summarize',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bot kagi-key',
+        }),
+        json: {
+          url: 'https://example.com/article',
+          engine: 'agnes',
+          summary_type: 'takeaway',
+          target_language: 'JA',
+          cache: false,
+        },
+      })
+    );
+    expect(result).toBe(
+      'URL: https://example.com/article\nsummary\nTokens: 42'
+    );
+  });
+});
