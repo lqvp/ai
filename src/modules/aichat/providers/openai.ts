@@ -501,7 +501,6 @@ export async function genTextByOpenaiDetailed(
           ? 'hard round上限に到達したため、ツールなしで最終応答を取得します'
           : '調査停滞のため、ツールなしで最終応答を取得します'
       );
-      compactOldToolMessages(messages);
       responseText = await requestFinalText(reservedNextRequest, {
         toolLimitReached: true,
       });

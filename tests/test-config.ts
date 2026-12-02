@@ -98,6 +98,7 @@ export function resolveTestConfig(raw: Obj = {}) {
     },
     integrations: {
       exa: withoutKeysOrUndefined(raw.exa, ['tool']),
+      kagi: objOrUndefined(raw.kagi),
     },
     earthquakeWarning: objOrUndefined(raw.earthquakeWarning),
     kiatsu: objOrUndefined(raw.kiatsu),
