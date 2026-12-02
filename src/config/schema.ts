@@ -120,21 +120,16 @@ export type AichatConfig = {
   };
 };
 
-export type JinaConfig = {
-  enabled?: boolean;
-  apiKey?: string;
-  read?: {
-    enabled?: boolean;
-    tokenBudget?: number;
-  };
-};
-
 export type ExaConfig = {
   enabled?: boolean;
   apiKey?: string;
   search?: {
     enabled?: boolean;
     maxResults?: number;
+  };
+  read?: {
+    enabled?: boolean;
+    maxCharacters?: number;
   };
 };
 
@@ -186,7 +181,6 @@ export type Config = {
   };
   aichat: AichatConfig;
   integrations: {
-    jina?: JinaConfig;
     exa?: ExaConfig;
   };
   earthquakeWarning?: {
@@ -437,20 +431,16 @@ const CONFIG_SCHEMA: SchemaNode = {
     },
   },
   integrations: {
-    jina: {
-      enabled: 'boolean',
-      apiKey: 'string',
-      read: {
-        enabled: 'boolean',
-        tokenBudget: 'integer',
-      },
-    },
     exa: {
       enabled: 'boolean',
       apiKey: 'string',
       search: {
         enabled: 'boolean',
         maxResults: 'integer',
+      },
+      read: {
+        enabled: 'boolean',
+        maxCharacters: 'integer',
       },
     },
   },
@@ -987,18 +977,30 @@ function validateIntegrations(
   issues: string[]
 ): void {
   if (!isObject(raw.integrations)) return;
-  for (const name of ['jina', 'exa'] as const) {
-    const integration = raw.integrations[name];
-    if (!isObject(integration) || !isObject(integration.search)) continue;
-    validateRange(
-      integration.search,
-      'maxResults',
-      `integrations.${name}.search`,
-      1,
-      5,
-      issues,
-      true
-    );
+  const exa = raw.integrations.exa;
+  if (isObject(exa)) {
+    if (isObject(exa.search)) {
+      validateRange(
+        exa.search,
+        'maxResults',
+        'integrations.exa.search',
+        1,
+        5,
+        issues,
+        true
+      );
+    }
+    if (isObject(exa.read)) {
+      validateRange(
+        exa.read,
+        'maxCharacters',
+        'integrations.exa.read',
+        1,
+        5_000_000,
+        issues,
+        true
+      );
+    }
   }
 }
 

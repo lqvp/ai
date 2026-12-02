@@ -143,7 +143,6 @@ export async function genTextByOpenaiDetailed(
   // Misskey の読み取り系ツールは全員に開放し、副作用のあるリアクションだけ
   // マスター専用にする。Web ツールは従来通り allowWebTools 許可時のみ有効化。
   const exaConfig = config.integrations.exa;
-  const jinaConfig = config.integrations.jina;
   const baseMisskeyTools =
     msg != null ? (ctx.getMisskeyTools?.() ?? null) : null;
   const hasReplyChainContext =
@@ -157,7 +156,7 @@ export async function genTextByOpenaiDetailed(
           isMaster && baseMisskeyTools.allowReaction && !hasReplyChainContext,
       }
     : null;
-  const toolRuntime = buildOpenaiTools(exaConfig, jinaConfig, misskeyTools, {
+  const toolRuntime = buildOpenaiTools(exaConfig, misskeyTools, {
     allowWebTools,
     allowMisskeyTools: misskeyTools != null,
     maxRounds: config.aichat.tools?.maxRounds,
@@ -177,9 +176,9 @@ export async function genTextByOpenaiDetailed(
     systemInstructionText
   );
 
-  if (allowWebTools && (exaConfig?.enabled || jinaConfig?.enabled)) {
+  if (allowWebTools && exaConfig?.enabled) {
     ctx.log(
-      `OpenAI互換プロバイダーツール設定: exa_search=${allowedTools.has('exa_search')}, jina_read=${allowedTools.has('jina_read')}`
+      `OpenAI互換プロバイダーツール設定: exa_search=${allowedTools.has('exa_search')}, exa_read=${allowedTools.has('exa_read')}`
     );
   }
 
@@ -199,18 +198,24 @@ export async function genTextByOpenaiDetailed(
   let responseText = '';
 
   const requestFinalText = async (
-    firstReservedOutcome?: LlmOutcomeRecorder
+    firstReservedOutcome?: LlmOutcomeRecorder,
+    options: { toolLimitReached?: boolean } = {}
   ): Promise<string> => {
     const fetchText = async (
       extraUserMessage?: string,
       reservedOutcome?: LlmOutcomeRecorder
     ): Promise<string> => {
-      const finalMessages = extraUserMessage
-        ? ([
-            ...messages,
-            { role: 'user', content: extraUserMessage },
-          ] as OpenaiMessage[])
-        : messages;
+      const finalMessages = [...messages] as OpenaiMessage[];
+      if (options.toolLimitReached) {
+        finalMessages.push({
+          role: 'user',
+          content:
+            '（システム通知: ツール呼び出しの上限に達したため、これ以上ツールは使えません。ここまでの途中結果で分かることと、不足していることを正直に整理し、必ず通常の文章で応答してください。）',
+        });
+      }
+      if (extraUserMessage) {
+        finalMessages.push({ role: 'user', content: extraUserMessage });
+      }
       const res = await postChatCompletion(
         settings,
         {
@@ -393,7 +398,6 @@ export async function genTextByOpenaiDetailed(
         const toolResult = await executeToolCall(
           call,
           exaConfig,
-          jinaConfig,
           misskeyTools,
           allowedTools
         );
@@ -414,7 +418,9 @@ export async function genTextByOpenaiDetailed(
 
     if (isLastRound) {
       ctx.log('最終ラウンドに到達したため、ツールなしで最終応答を取得します');
-      responseText = await requestFinalText(reservedNextRequest);
+      responseText = await requestFinalText(reservedNextRequest, {
+        toolLimitReached: true,
+      });
       reservedNextRequest = undefined;
       break;
     }

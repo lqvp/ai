@@ -51,10 +51,10 @@ describe('example.config.toml', () => {
   });
 
   it('uses integrations for external services', () => {
-    expect(example.integrations.jina.read.enabled).toBe(true);
-    expect(example.integrations.jina.search).toBeUndefined();
+    expect(example.integrations.exa.read.enabled).toBe(true);
+    expect(example.integrations.exa.read.maxCharacters).toBe(4000);
     expect(example.integrations.exa.search.maxResults).toBe(5);
-    expect(example.jina).toBeUndefined();
+    expect(example.integrations.jina).toBeUndefined();
     expect(example.exa).toBeUndefined();
   });
 

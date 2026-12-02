@@ -164,12 +164,14 @@ describe('resolveConfig', () => {
     const config = resolveConfig({
       ...base,
       integrations: {
-        exa: { search: { maxResults: 1 } },
-        jina: { read: { tokenBudget: 100 } },
+        exa: {
+          search: { maxResults: 1 },
+          read: { maxCharacters: 100 },
+        },
       },
     });
     expect(config.integrations.exa?.search?.maxResults).toBe(1);
-    expect(config.integrations.jina?.read?.tokenBudget).toBe(100);
+    expect(config.integrations.exa?.read?.maxCharacters).toBe(100);
     expect(() =>
       resolveConfig({ ...base, jenkins: { something: true } } as never)
     ).toThrow(/不明な設定キー/);

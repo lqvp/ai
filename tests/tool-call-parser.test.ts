@@ -26,10 +26,10 @@ describe('parseToolCallsFromContent', () => {
   });
 
   it('handles nested braces inside JSON strings', () => {
-    const content = 'functions.jina_read:0 {"url":"https://example.com/{a}"}';
+    const content = 'functions.exa_read:0 {"url":"https://example.com/{a}"}';
     const result = parseToolCallsFromContent(content);
     expect(result.toolCalls).toHaveLength(1);
-    expect(result.toolCalls[0].function.name).toBe('jina_read');
+    expect(result.toolCalls[0].function.name).toBe('exa_read');
   });
 });
 
