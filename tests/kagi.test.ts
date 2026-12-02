@@ -142,6 +142,24 @@ describe('kagi utils', () => {
     );
   });
 
+  it('shares a total character budget across batch extracted pages', async () => {
+    mockJson({
+      data: [
+        { url: 'https://example.com/1', markdown: 'abcdefghijklmnopqrst' },
+        { url: 'https://example.com/2', markdown: 'abcdefghijklmnopqrst' },
+      ],
+    });
+
+    const result = await kagiExtract(
+      ['https://example.com/1', 'https://example.com/2'],
+      { apiKey: 'kagi-key', maxCharacters: 100, maxTotalCharacters: 20 }
+    );
+
+    expect(result).toBe(
+      'URL: https://example.com/1\nabcdefghij...\n\n---\n\nURL: https://example.com/2\nabcdefghij...'
+    );
+  });
+
   it('rejects more than 10 URLs before calling Extract API', async () => {
     const result = await kagiExtract(
       Array.from({ length: 11 }, (_, i) => `https://example.com/${i}`),

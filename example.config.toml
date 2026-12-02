@@ -254,7 +254,8 @@ workflow = "search"  # search / images / videos / news / podcasts
 
 [integrations.kagi.read]
 enabled = true       # kagi_read ツールを送信するか
-maxCharacters = 4000 # 各ページの抽出Markdownの最大文字数 (1-100000)。複数URL時はページごとに適用
+maxCharacters = 4000 # 各ページの抽出Markdownの最大文字数 (1-100000)
+maxTotalCharacters = 8000 # 複数URL抽出の本文合計の目安 (1-100000)。ページ数に応じて按分される
 # timeoutSeconds = 20 # Kagi側の抽出タイムアウト秒数 (1-120)。複数URLは並列で1回のAPIリクエストにまとめられる
 
 # FastGPTはWeb検索込みの回答と参照URLを返す legacy v0 API（$15/1000件）。

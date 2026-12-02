@@ -181,7 +181,11 @@ describe('resolveConfig', () => {
             extractCount: 2,
             extractTimeoutSeconds: 20,
           },
-          read: { maxCharacters: 1000, timeoutSeconds: 20 },
+          read: {
+            maxCharacters: 1000,
+            maxTotalCharacters: 8000,
+            timeoutSeconds: 20,
+          },
           fastgpt: { enabled: false, cache: true, maxCharacters: 8000 },
           summarizer: {
             enabled: false,
@@ -198,6 +202,7 @@ describe('resolveConfig', () => {
     expect(config.integrations.kagi?.search?.workflow).toBe('news');
     expect(config.integrations.kagi?.search?.extractCount).toBe(2);
     expect(config.integrations.kagi?.search?.extractTimeoutSeconds).toBe(20);
+    expect(config.integrations.kagi?.read?.maxTotalCharacters).toBe(8000);
     expect(config.integrations.kagi?.read?.timeoutSeconds).toBe(20);
     expect(config.integrations.kagi?.summarizer?.targetLanguage).toBe('JA');
     expect(() =>

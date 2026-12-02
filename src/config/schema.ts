@@ -150,6 +150,7 @@ export type KagiConfig = {
   read?: {
     enabled?: boolean;
     maxCharacters?: number;
+    maxTotalCharacters?: number;
     timeoutSeconds?: number;
   };
   fastgpt?: {
@@ -495,6 +496,7 @@ const CONFIG_SCHEMA: SchemaNode = {
       read: {
         enabled: 'boolean',
         maxCharacters: 'integer',
+        maxTotalCharacters: 'integer',
         timeoutSeconds: 'number',
       },
       fastgpt: {
@@ -1122,6 +1124,15 @@ function validateIntegrations(
       validateRange(
         kagi.read,
         'maxCharacters',
+        'integrations.kagi.read',
+        1,
+        100_000,
+        issues,
+        true
+      );
+      validateRange(
+        kagi.read,
+        'maxTotalCharacters',
         'integrations.kagi.read',
         1,
         100_000,

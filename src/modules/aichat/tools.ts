@@ -407,6 +407,7 @@ async function executeKagiReadCall(
   return await kagiExtract(urls, {
     apiKey: kagiConfig?.apiKey,
     maxCharacters: kagiConfig?.read?.maxCharacters,
+    maxTotalCharacters: kagiConfig?.read?.maxTotalCharacters,
     timeoutSeconds: kagiConfig?.read?.timeoutSeconds,
   });
 }

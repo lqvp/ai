@@ -10,6 +10,7 @@ const KAGI_DEFAULT_MAX_RESULTS = 5;
 const KAGI_MAX_RESULTS_LIMIT = 10;
 const KAGI_MIN_RESULTS_LIMIT = 1;
 const KAGI_DEFAULT_READ_MAX_CHARACTERS = 4000;
+const KAGI_DEFAULT_READ_TOTAL_MAX_CHARACTERS = 8000;
 const KAGI_MAX_READ_CHARACTERS = 100_000;
 const KAGI_DEFAULT_FASTGPT_MAX_CHARACTERS = 8000;
 
@@ -28,6 +29,7 @@ export type KagiSearchOptions = {
 export type KagiExtractOptions = {
   apiKey?: string;
   maxCharacters?: number;
+  maxTotalCharacters?: number;
   timeoutSeconds?: number;
 };
 
@@ -352,6 +354,10 @@ export async function kagiExtract(
     options.maxCharacters,
     KAGI_DEFAULT_READ_MAX_CHARACTERS
   );
+  const maxTotalCharacters = clampMaxCharacters(
+    options.maxTotalCharacters,
+    KAGI_DEFAULT_READ_TOTAL_MAX_CHARACTERS
+  );
 
   try {
     const data = await got
@@ -374,6 +380,10 @@ export async function kagiExtract(
     const items = data.data ?? [];
     if (items.length === 0) return 'kagi extract returned no content.';
 
+    const perPageMaxCharacters = Math.max(
+      1,
+      Math.min(maxCharacters, Math.floor(maxTotalCharacters / items.length))
+    );
     const pages = items.map((item, index) => {
       const pageUrl = item.url || urls[index] || '(no url)';
       if (item.error) {
@@ -383,7 +393,7 @@ export async function kagiExtract(
         typeof item.markdown === 'string' ? item.markdown.trim() : '';
       if (body === '')
         return `URL: ${pageUrl}\nkagi extract returned no content.`;
-      return `URL: ${pageUrl}\n${truncate(body, maxCharacters)}`;
+      return `URL: ${pageUrl}\n${truncate(body, perPageMaxCharacters)}`;
     });
 
     return pages.join('\n\n---\n\n');
