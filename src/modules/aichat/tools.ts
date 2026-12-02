@@ -429,5 +429,6 @@ async function executeKagiSummarizeCall(
     summaryType: kagiConfig?.summarizer?.summaryType,
     targetLanguage: kagiConfig?.summarizer?.targetLanguage,
     cache: kagiConfig?.summarizer?.cache,
+    maxCharacters: kagiConfig?.summarizer?.maxCharacters,
   });
 }

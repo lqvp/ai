@@ -41,6 +41,7 @@ export type KagiSummarizeOptions = {
   summaryType?: 'summary' | 'takeaway';
   targetLanguage?: string;
   cache?: boolean;
+  maxCharacters?: number;
 };
 
 type KagiSearchResultItem = {
@@ -440,7 +441,11 @@ export async function kagiSummarize(
       typeof data.data?.tokens === 'number'
         ? `\nTokens: ${data.data.tokens}`
         : '';
-    return `URL: ${url}\n${output}${tokenLine}`;
+    const maxCharacters = clampMaxCharacters(
+      options.maxCharacters,
+      KAGI_DEFAULT_FASTGPT_MAX_CHARACTERS
+    );
+    return `URL: ${url}\n${truncate(output, maxCharacters)}${tokenLine}`;
   } catch (err: unknown) {
     log('Error in kagiSummarize');
     if (err instanceof Error) log(`${err.name}\n${err.message}\n${err.stack}`);

@@ -186,6 +186,7 @@ describe('resolveConfig', () => {
             engine: 'cecil',
             summaryType: 'takeaway',
             targetLanguage: 'JA',
+            maxCharacters: 8000,
           },
         },
       },

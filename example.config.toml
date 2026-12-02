@@ -270,6 +270,7 @@ engine = "cecil"          # cecil / agnes / daphne / muriel
 summaryType = "takeaway"  # summary / takeaway
 targetLanguage = "JA"     # 出力言語（例: JA, EN。省略時は原文に追従）
 cache = true              # キャッシュ済み要約を利用するか（キャッシュ命中は無料）
+maxCharacters = 8000      # 要約の最大文字数 (1-100000)
 
 # アップデートチェッカー設定
 [updateChecker]

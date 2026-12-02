@@ -161,6 +161,7 @@ export type KagiConfig = {
     summaryType?: 'summary' | 'takeaway';
     targetLanguage?: string;
     cache?: boolean;
+    maxCharacters?: number;
   };
 };
 
@@ -503,6 +504,7 @@ const CONFIG_SCHEMA: SchemaNode = {
         summaryType: 'string',
         targetLanguage: 'string',
         cache: 'boolean',
+        maxCharacters: 'integer',
       },
     },
   },
@@ -1126,6 +1128,15 @@ function validateIntegrations(
       );
     }
     if (isObject(kagi.summarizer)) {
+      validateRange(
+        kagi.summarizer,
+        'maxCharacters',
+        'integrations.kagi.summarizer',
+        1,
+        100_000,
+        issues,
+        true
+      );
       const engine = kagi.summarizer.engine;
       if (
         typeof engine === 'string' &&
