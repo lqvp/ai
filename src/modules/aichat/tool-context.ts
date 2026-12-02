@@ -89,6 +89,18 @@ function truncateReadResultForDisplay(
     .join('\n\n---\n\n');
 }
 
+function requestsIntegratedExtraction(call: OpenaiToolCall): boolean {
+  try {
+    const args = JSON.parse(call.function.arguments || '{}') as Record<
+      string,
+      unknown
+    >;
+    return typeof args.extractCount === 'number' && args.extractCount > 0;
+  } catch {
+    return false;
+  }
+}
+
 export class WebToolContext {
   private readonly exactResults = new Map<string, string>();
   private readonly resultHashes = new Map<string, number>();
@@ -148,7 +160,13 @@ export class WebToolContext {
     let progress = !isError && repeatCount === 1;
     let result = rawResult;
 
-    if (!isError && isSearch && urls.length > 0 && newUrls.length === 0) {
+    if (
+      !isError &&
+      isSearch &&
+      urls.length > 0 &&
+      newUrls.length === 0 &&
+      !requestsIntegratedExtraction(call)
+    ) {
       progress = false;
       result =
         '検索結果はすべて既出でした。同じ方針の検索を繰り返さず、既読ソースの続きを読むか、検索語/対象を変えるか、十分なら最終回答してください。';

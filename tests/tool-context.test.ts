@@ -97,6 +97,25 @@ describe('WebToolContext', () => {
     expect(second.result).toContain('検索結果はすべて既出でした');
   });
 
+  it('keeps integrated extraction content even when the result URLs were already seen', () => {
+    const ctx = new WebToolContext();
+    ctx.registerResult(
+      toolCall('kagi_search', { query: 'topic' }),
+      '[1] First\nURL: https://example.com/a\nshort snippet'
+    );
+
+    const extracted = ctx.registerResult(
+      toolCall(
+        'kagi_search',
+        { query: 'topic deep', extractCount: 1 },
+        'call-2'
+      ),
+      '[1] First\nURL: https://example.com/a\nfull extracted article body'
+    );
+    expect(extracted.progress).toBe(true);
+    expect(extracted.result).toContain('full extracted article body');
+  });
+
   it('supports query-based source reads through web_source_read', async () => {
     const ctx = new WebToolContext();
     ctx.registerResult(
