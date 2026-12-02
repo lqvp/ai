@@ -205,6 +205,54 @@ describe('WebToolContext', () => {
     expect(result).toContain('alpha beta gamma');
     expect(result).toContain('sourceId: S1');
   });
+
+  it('tracks source coverage and does not count already-read cache ranges as progress', () => {
+    const ctx = new WebToolContext();
+    const body = Array.from(
+      { length: 400 },
+      (_, index) => `line-${index}-${'x'.repeat(20)}`
+    ).join('\n');
+    ctx.registerResult(
+      toolCall('kagi_read', { url: 'https://example.com/article' }),
+      `URL: https://example.com/article\nArticle title\n${body}`
+    );
+
+    const rereadArgs = { sourceId: 'S1', offset: 0, maxCharacters: 4000 };
+    const rereadCall = toolCall('web_source_read', rereadArgs, 'read-1');
+    const rereadRaw = ctx.readSource(rereadArgs);
+    const reread = ctx.registerResult(rereadCall, rereadRaw);
+    expect(reread.progress).toBe(false);
+    expect(reread.result).toContain('新規部分なし');
+    expect(reread.result).toContain('line-0');
+    expect(ctx.cachedCall(rereadCall)).toContain('同一引数');
+    ctx.clearSourceReadExactResults();
+    expect(ctx.cachedCall(rereadCall)).toBeNull();
+
+    const continuationArgs = {
+      sourceId: 'S1',
+      offset: 8500,
+      maxCharacters: 1000,
+    };
+    const continuation = ctx.registerResult(
+      toolCall('web_source_read', continuationArgs, 'read-2'),
+      ctx.readSource(continuationArgs)
+    );
+    expect(continuation.progress).toBe(true);
+    expect(continuation.result).toContain('新規部分およそ1000文字');
+
+    const coveredArgs = {
+      sourceId: 'S1',
+      offset: 8600,
+      maxCharacters: 500,
+    };
+    const covered = ctx.registerResult(
+      toolCall('web_source_read', coveredArgs, 'read-3'),
+      ctx.readSource(coveredArgs)
+    );
+    expect(covered.progress).toBe(false);
+    expect(covered.result).toContain('新規部分なし');
+    expect(covered.result).not.toContain('このツール結果は前回と同じでした');
+  });
 });
 
 describe('compactOldToolMessages', () => {
@@ -271,6 +319,30 @@ describe('compactOldToolMessages', () => {
     expect(compactOldToolMessages(messages)).toBe(1);
     expect(messages[0].content).toContain('sourceId=S1, S2.');
   });
+  it('compacts cache chunk reads while preserving source coordinates', () => {
+    const large = 'x'.repeat(1200);
+    const chunk = `Article title\nURL: https://example.com/article\nsourceId: S1\noffset: 3500 / totalChars: 20000 / nextOffset: 11500\n${large}`;
+    const messages: OpenaiMessage[] = [
+      { role: 'tool', tool_call_id: '1', content: chunk },
+      {
+        role: 'tool',
+        tool_call_id: '2',
+        content: `${large}\n[sourceId: S2 / cachedChars: 1200]`,
+      },
+      {
+        role: 'tool',
+        tool_call_id: '3',
+        content: `${large}\n[sourceId: S3 / cachedChars: 1200]`,
+      },
+    ];
+
+    expect(compactOldToolMessages(messages)).toBe(1);
+    expect(messages[0].content).toContain('[compacted tool result]');
+    expect(messages[0].content).toContain(
+      'sourceId=S1 offset=3500 nextOffset=11500.'
+    );
+  });
+
   it('does not compact tool results the model has not had a chance to read', () => {
     const large = 'x'.repeat(1200);
     const messages: OpenaiMessage[] = [

@@ -179,7 +179,7 @@ export async function genTextByOpenaiDetailed(
   }
   if (allowedTools.has('kagi_search') || allowedTools.has('kagi_read')) {
     systemInstructionText +=
-      '\n\n【Web調査ツール利用指針】\nURLやYouTube動画が提示されたら検索より先に kagi_read で本文/transcriptを読んでください。複数URLは kagi_read の urls にまとめ、深い調査では kagi_search の extractCount を使ってください。同じURL・同じ情報源の再取得や、新規URLがない検索の繰り返しはしないでください。取得済み本文の続きや途中が必要なときは web_source_read を使ってください。';
+      '\n\n【Web調査ツール利用指針】\nURLやYouTube動画が提示されたら検索より先に kagi_read で本文/transcriptを読んでください。複数URLは kagi_read の urls にまとめ、深い調査では kagi_search の extractCount を使ってください。同じURL・同じ情報源の再取得や、新規URLがない検索の繰り返しはしないでください。取得済み本文の続きや途中が必要なときは web_source_read を使いますが、全文を順番に読まず必要な語句・範囲だけに絞り、回答に十分なら追加読込をやめてください。';
   }
 
   const messages: OpenaiMessage[] = buildOpenaiMessages(
@@ -281,6 +281,7 @@ export async function genTextByOpenaiDetailed(
     const isHardLimitRound = round === hardMaxRounds - 1;
     const compactedCount = compactOldToolMessages(messages);
     if (compactedCount > 0) {
+      webToolContext.clearSourceReadExactResults();
       ctx.log(`古いツール結果を${compactedCount}件compactしました`);
     }
 
