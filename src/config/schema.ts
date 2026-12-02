@@ -1089,8 +1089,8 @@ function validateIntegrations(
         kagi.search,
         'timeoutSeconds',
         'integrations.kagi.search',
-        1,
-        60,
+        0.5,
+        4,
         issues
       );
       validateRange(
@@ -1106,8 +1106,8 @@ function validateIntegrations(
         kagi.search,
         'extractTimeoutSeconds',
         'integrations.kagi.search',
-        1,
-        120,
+        0.5,
+        4,
         issues
       );
       const workflow = kagi.search.workflow;
@@ -1143,8 +1143,8 @@ function validateIntegrations(
         kagi.read,
         'timeoutSeconds',
         'integrations.kagi.read',
-        1,
-        120,
+        0.5,
+        10,
         issues
       );
     }
