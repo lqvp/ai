@@ -114,6 +114,28 @@ function toHttpError(err: unknown): {
   return { errorCode: null, errorMessage: null };
 }
 
+function isInputLimitError(err: unknown): boolean {
+  const { errorCode, errorMessage } = toHttpError(err);
+  if (errorCode === 413) return true;
+  if (errorCode !== 400 && errorCode !== 422) return false;
+  let bodyText = '';
+  if (err && typeof err === 'object' && 'response' in err) {
+    const body = (err as { response?: { body?: unknown } }).response?.body;
+    if (typeof body === 'string') {
+      bodyText = body;
+    } else if (body !== undefined) {
+      try {
+        bodyText = JSON.stringify(body);
+      } catch {
+        bodyText = '';
+      }
+    }
+  }
+  return /context(?: length| window)|too many tokens|maximum[^\n]{0,80}tokens|prompt[^\n]{0,80}too long|input[^\n]{0,80}too long|token limit/i.test(
+    `${errorMessage ?? ''}\n${bodyText}`
+  );
+}
+
 export async function genTextByOpenaiDetailed(
   aiChat: AiChat,
   files: Base64File[],
@@ -257,8 +279,10 @@ export async function genTextByOpenaiDetailed(
       return stripToolMarkupFromText(rawText);
     };
 
-    try {
-      let text = await fetchText(undefined, firstReservedOutcome);
+    const requestText = async (
+      reservedOutcome?: LlmOutcomeRecorder
+    ): Promise<string> => {
+      let text = await fetchText(undefined, reservedOutcome);
       if (text === '') {
         ctx.log('最終応答が空のため、文章での応答を明示して再試行します');
         text = await fetchText(
@@ -266,8 +290,27 @@ export async function genTextByOpenaiDetailed(
         );
       }
       return text;
+    };
+
+    try {
+      return await requestText(firstReservedOutcome);
     } catch (err: unknown) {
       if (err instanceof LlmBudgetBlockedError) throw err;
+      if (isInputLimitError(err)) {
+        const compactedCount = compactOldToolMessages(messages);
+        if (compactedCount > 0) {
+          webToolContext.clearSourceReadExactResults();
+          ctx.log(
+            `最終応答が入力上限を超えたため、古いツール結果を${compactedCount}件compactして再試行します`
+          );
+          try {
+            return await requestText();
+          } catch (retryErr: unknown) {
+            if (retryErr instanceof LlmBudgetBlockedError) throw retryErr;
+            err = retryErr;
+          }
+        }
+      }
       if (err instanceof Error) {
         ctx.log(`最終応答取得エラー: ${err.name} ${err.message}`);
       }

@@ -51,11 +51,16 @@ beforeAll(async () => {
       openaiRequestBodies.push(
         JSON.parse(Buffer.concat(chunks).toString('utf8'))
       );
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      const next = openaiResponseMessages.shift() ?? {};
+      const { __status, __error, ...message } = next;
+      const status = typeof __status === 'number' ? __status : 200;
+      res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(
-        JSON.stringify({
-          choices: [{ message: openaiResponseMessages.shift() }],
-        })
+        JSON.stringify(
+          status === 200
+            ? { choices: [{ message }] }
+            : { error: { message: __error ?? 'mock llm error' } }
+        )
       );
     });
   });
@@ -230,4 +235,86 @@ it('does not compact tool evidence immediately before the final answer', async (
   const finalMessages = JSON.stringify(openaiRequestBodies[2].messages);
   expect(finalMessages).toContain('EVIDENCE-alpha');
   expect(finalMessages).not.toContain('[compacted tool result]');
+});
+
+it('compacts old evidence and retries when the final answer exceeds the input limit', async () => {
+  initConfig(
+    resolveTestConfig({
+      host: baseUrl,
+      i: 'token',
+      memoryDir,
+      aiProvider: {
+        provider: 'openai',
+        openai: { baseUrl, model: 'test-model' },
+      },
+      aichat: { tools: { maxRounds: 2 } },
+      kagi: {
+        enabled: true,
+        apiKey: 'kagi-key',
+        search: { maxResults: 1 },
+      },
+    })
+  );
+  const queries = ['alpha', 'beta', 'gamma'];
+  const makeCalls = (round: string) =>
+    queries.map((query) => ({
+      id: `call_retry_${round}_${query}`,
+      type: 'function',
+      function: {
+        name: 'kagi_search',
+        arguments: JSON.stringify({ query }),
+      },
+    }));
+  openaiResponseMessages = [
+    { content: '', tool_calls: makeCalls('first') },
+    { content: '', tool_calls: makeCalls('second') },
+    { __status: 413, __error: 'context length exceeded' },
+    { content: '圧縮した根拠で回答します' },
+  ];
+  kagiMocks.searchResponseForQuery = (query) => ({
+    data: {
+      search: [
+        {
+          title: `Title ${query}`,
+          url: `https://example.com/${query}`,
+          snippet: `${'x'.repeat(1200)} EVIDENCE-${query}`,
+        },
+      ],
+    },
+  });
+
+  const res = await genTextByOpenaiDetailed(
+    {
+      question: '調べて',
+      prompt: 'sys',
+      api: baseUrl,
+      key: '',
+      fromMention: true,
+      allowWebTools: true,
+    },
+    [],
+    undefined,
+    {
+      log: () => {},
+      isMasterUser: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+    }
+  );
+
+  expect(res).toEqual({
+    text: '圧縮した根拠で回答します',
+    metadataSuffix: '',
+  });
+  expect(openaiRequestBodies).toHaveLength(4);
+  const failedFinalMessages = JSON.stringify(openaiRequestBodies[2].messages);
+  expect(failedFinalMessages).toContain('EVIDENCE-alpha');
+  const retriedFinalMessages = JSON.stringify(openaiRequestBodies[3].messages);
+  expect(retriedFinalMessages).toContain('[compacted tool result]');
+  expect(retriedFinalMessages).not.toContain('EVIDENCE-alpha');
 });
