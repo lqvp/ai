@@ -12,6 +12,8 @@ const KAGI_MIN_RESULTS_LIMIT = 1;
 const KAGI_DEFAULT_READ_MAX_CHARACTERS = 4000;
 const KAGI_DEFAULT_READ_TOTAL_MAX_CHARACTERS = 8000;
 const KAGI_MAX_READ_CHARACTERS = 100_000;
+export const KAGI_EXTRACT_PAGE_SEPARATOR =
+  '\n\n<!-- kagi-extract-page-break -->\n\n';
 const KAGI_DEFAULT_SEARCH_EXTRACT_MAX_CHARACTERS = 4000;
 const KAGI_DEFAULT_FASTGPT_MAX_CHARACTERS = 8000;
 
@@ -425,7 +427,7 @@ export async function kagiExtract(
       return `URL: ${pageUrl}\n${truncate(body, perPageMaxCharacters)}`;
     });
 
-    return pages.join('\n\n---\n\n');
+    return pages.join(KAGI_EXTRACT_PAGE_SEPARATOR);
   } catch (err: unknown) {
     log('Error in kagiExtract');
     if (err instanceof Error) log(`${err.name}\n${err.message}\n${err.stack}`);

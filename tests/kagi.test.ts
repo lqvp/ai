@@ -202,7 +202,7 @@ describe('kagi utils', () => {
       })
     );
     expect(result).toBe(
-      'URL: https://example.com/1\nfirst\n\n---\n\nURL: https://example.com/2\nsecond'
+      'URL: https://example.com/1\nfirst\n\n<!-- kagi-extract-page-break -->\n\nURL: https://example.com/2\nsecond'
     );
   });
 
@@ -220,7 +220,7 @@ describe('kagi utils', () => {
     );
 
     expect(result).toBe(
-      'URL: https://example.com/1\nabcdefghij...\n\n---\n\nURL: https://example.com/2\nabcdefghij...'
+      'URL: https://example.com/1\nabcdefghij...\n\n<!-- kagi-extract-page-break -->\n\nURL: https://example.com/2\nabcdefghij...'
     );
   });
 

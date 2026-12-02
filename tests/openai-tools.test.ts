@@ -33,6 +33,7 @@ describe('buildOpenaiTools', () => {
     expect(runtime.tools.map((t) => t.function.name)).toEqual([
       'exa_search',
       'exa_read',
+      'web_source_read',
     ]);
     expect(runtime.hasAnyTool).toBe(true);
     expect(runtime.maxRounds).toBe(6);
@@ -50,7 +51,10 @@ describe('buildOpenaiTools', () => {
     const runtime = buildOpenaiTools(
       integrations({ exa: exa({ read: { enabled: false } }) })
     );
-    expect(runtime.tools.map((t) => t.function.name)).toEqual(['exa_search']);
+    expect(runtime.tools.map((t) => t.function.name)).toEqual([
+      'exa_search',
+      'web_source_read',
+    ]);
   });
 
   it('returns no tools when exa is disabled', () => {
@@ -66,6 +70,7 @@ describe('buildOpenaiTools', () => {
     expect(runtime.tools.map((t) => t.function.name)).toEqual([
       'kagi_search',
       'kagi_read',
+      'web_source_read',
     ]);
   });
 
@@ -81,6 +86,7 @@ describe('buildOpenaiTools', () => {
     expect(runtime.tools.map((t) => t.function.name)).toEqual([
       'kagi_search',
       'kagi_read',
+      'web_source_read',
       'kagi_fastgpt',
       'kagi_summarize',
     ]);
@@ -112,6 +118,7 @@ describe('buildOpenaiTools', () => {
       'exa_read',
       'kagi_search',
       'kagi_read',
+      'web_source_read',
     ]);
   });
 

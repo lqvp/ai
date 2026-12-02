@@ -13,6 +13,7 @@ import {
   KAGI_TOOL_READ,
   KAGI_TOOL_SEARCH,
   KAGI_TOOL_SUMMARIZE,
+  WEB_SOURCE_READ,
 } from './constants.js';
 import {
   buildMisskeyToolSpecs,
@@ -24,6 +25,7 @@ import {
   MISSKEY_TOOL_USER_NOTES,
   type MisskeyToolContext,
 } from './misskey-tools.js';
+import type { WebToolContext } from './tool-context.js';
 import type { OpenaiFunctionTool, OpenaiToolCall } from './types.js';
 
 /** OpenAI 互換 API に送るツール定義と実行条件。 */
@@ -132,7 +134,7 @@ export function buildOpenaiTools(
     tools.push(
       objectTool(
         KAGI_TOOL_SEARCH,
-        'Kagi Search APIで高品質なWeb検索を行います。従量課金されるため、Exa等で不足なときや検索品質が重要なときに限定して使ってください。複数サイトを比較する長めの調査では extractCount を指定すると上位結果の本文も同時に取得できます（追加課金）。',
+        'Kagi Search APIで高品質なWeb検索を行います。外部情報や最新情報が必要なときの第一選択です。複数サイトを比較する長めの調査では extractCount を1〜3指定して上位結果の本文も同時に取得してください（追加課金）。同じ情報源を何度も検索しないでください。',
         {
           query: {
             type: 'string',
@@ -159,7 +161,7 @@ export function buildOpenaiTools(
     tools.push(
       objectTool(
         KAGI_TOOL_READ,
-        '指定したURLをKagi Extract APIでMarkdown本文へ変換します。urlsには最大10件まとめて指定でき、複数サイト比較ではこちらを優先してください。従量課金されるため、本文が必要なURLに限定して使ってください。',
+        '指定したURLをKagi Extract APIでMarkdown本文へ変換します。ユーザーがURLやYouTube動画を提示したときは検索より先にこれを使ってください。urlsには最大10件まとめて指定でき、複数サイト比較では必ず1回にまとめてください。従量課金されるため、本文が必要なURLに限定して使ってください。',
         {
           url: {
             type: 'string',
@@ -177,6 +179,43 @@ export function buildOpenaiTools(
       )
     );
   }
+  if (
+    includeKagiReadTool ||
+    includeExaReadTool ||
+    includeKagiSearchTool ||
+    includeExaSearchTool
+  ) {
+    tools.push(
+      objectTool(
+        WEB_SOURCE_READ,
+        'この調査セッション内で取得済みの本文cacheを追加料金なしで読みます。記事・transcriptの続きや特定語句の周辺が必要なときは、同じURLを再取得/再検索せず必ずこれを使ってください。',
+        {
+          sourceId: {
+            type: 'string',
+            description: 'Webツール結果に表示されたsourceId（例: S1）',
+          },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            description: '読み始める文字位置。続きを読む場合に指定',
+          },
+          maxCharacters: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 8000,
+            description: '取得する最大文字数（省略時4000）',
+          },
+          query: {
+            type: 'string',
+            description:
+              '本文内で探したい語句。指定時は最初に一致した周辺を返す',
+          },
+        },
+        ['sourceId']
+      )
+    );
+  }
+
   if (includeKagiFastGptTool) {
     tools.push(
       objectTool(
@@ -246,7 +285,8 @@ export async function executeToolCall(
   call: OpenaiToolCall,
   integrations: WebIntegrationConfigs | undefined,
   misskeyTools?: MisskeyToolContext | null,
-  allowedTools?: ReadonlySet<string>
+  allowedTools?: ReadonlySet<string>,
+  webContext?: WebToolContext
 ): Promise<string> {
   if (allowedTools && !allowedTools.has(call.function.name)) {
     return `Error: tool "${call.function.name}" is not allowed.`;
@@ -255,13 +295,20 @@ export async function executeToolCall(
     return executeExaSearchCall(call, integrations?.exa);
   }
   if (call.function.name === EXA_TOOL_READ) {
-    return executeExaReadCall(call, integrations?.exa);
+    return executeExaReadCall(call, integrations?.exa, webContext);
   }
   if (call.function.name === KAGI_TOOL_SEARCH) {
-    return executeKagiSearchCall(call, integrations?.kagi);
+    return executeKagiSearchCall(call, integrations?.kagi, webContext);
   }
   if (call.function.name === KAGI_TOOL_READ) {
-    return executeKagiReadCall(call, integrations?.kagi);
+    return executeKagiReadCall(call, integrations?.kagi, webContext);
+  }
+  if (call.function.name === WEB_SOURCE_READ) {
+    if (!webContext)
+      return 'Error: web_source_read is not available in this context.';
+    const args = parseObjectArguments(call, WEB_SOURCE_READ);
+    if (typeof args === 'string') return args;
+    return webContext.readSource(args);
   }
   if (call.function.name === KAGI_TOOL_FASTGPT) {
     return executeKagiFastGptCall(call, integrations?.kagi);
@@ -307,7 +354,8 @@ async function executeExaSearchCall(
 
 async function executeExaReadCall(
   call: OpenaiToolCall,
-  exaConfig: Config['integrations']['exa']
+  exaConfig: Config['integrations']['exa'],
+  webContext?: WebToolContext
 ): Promise<string> {
   const args = parseObjectArguments(call, EXA_TOOL_READ);
   if (typeof args === 'string') return args;
@@ -322,7 +370,7 @@ async function executeExaReadCall(
 
   return await exaContents(args.url, {
     apiKey: exaConfig.apiKey,
-    maxCharacters: exaConfig.read?.maxCharacters,
+    maxCharacters: webContext ? 100_000 : exaConfig.read?.maxCharacters,
   });
 }
 
@@ -353,7 +401,8 @@ function optionalKagiWorkflow(
 
 async function executeKagiSearchCall(
   call: OpenaiToolCall,
-  kagiConfig: Config['integrations']['kagi']
+  kagiConfig: Config['integrations']['kagi'],
+  webContext?: WebToolContext
 ): Promise<string> {
   const args = parseObjectArguments(call, KAGI_TOOL_SEARCH);
   if (typeof args === 'string') return args;
@@ -380,13 +429,16 @@ async function executeKagiSearchCall(
         ? args.extractCount
         : kagiConfig?.search?.extractCount,
     extractTimeoutSeconds: kagiConfig?.search?.extractTimeoutSeconds,
-    extractMaxCharacters: kagiConfig?.search?.extractMaxCharacters,
+    extractMaxCharacters: webContext
+      ? 20_000
+      : kagiConfig?.search?.extractMaxCharacters,
   });
 }
 
 async function executeKagiReadCall(
   call: OpenaiToolCall,
-  kagiConfig: Config['integrations']['kagi']
+  kagiConfig: Config['integrations']['kagi'],
+  webContext?: WebToolContext
 ): Promise<string> {
   const args = parseObjectArguments(call, KAGI_TOOL_READ);
   if (typeof args === 'string') return args;
@@ -407,8 +459,10 @@ async function executeKagiReadCall(
 
   return await kagiExtract(urls, {
     apiKey: kagiConfig?.apiKey,
-    maxCharacters: kagiConfig?.read?.maxCharacters,
-    maxTotalCharacters: kagiConfig?.read?.maxTotalCharacters,
+    maxCharacters: webContext ? 100_000 : kagiConfig?.read?.maxCharacters,
+    maxTotalCharacters: webContext
+      ? 100_000
+      : kagiConfig?.read?.maxTotalCharacters,
     timeoutSeconds: kagiConfig?.read?.timeoutSeconds,
   });
 }
