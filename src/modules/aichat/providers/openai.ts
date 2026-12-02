@@ -22,6 +22,11 @@ import {
   ensureUniqueToolCallIds,
   parseToolCallsFromContent,
 } from '../tool-call-parser.js';
+import {
+  canonicalToolCallKey,
+  compactOldToolMessages,
+  WebToolContext,
+} from '../tool-context.js';
 import { buildOpenaiTools, executeToolCall } from '../tools.js';
 import type {
   AiChat,
@@ -172,6 +177,10 @@ export async function genTextByOpenaiDetailed(
     systemInstructionText +=
       '\n\n【Misskeyツール利用指針】\n返信チェーンや相手の最近のノートなど、文脈が不足していると感じたら misskey_show_note / misskey_user_notes / misskey_search_notes を積極的に使って確認してください。ツール呼び出しのJSON・XML・擬似マークアップは返信本文に出さず、最終的には自然な文章だけを返してください。';
   }
+  if (allowedTools.has('kagi_search') || allowedTools.has('kagi_read')) {
+    systemInstructionText +=
+      '\n\n【Web調査ツール利用指針】\nURLやYouTube動画が提示されたら検索より先に kagi_read で本文/transcriptを読んでください。複数URLは kagi_read の urls にまとめ、深い調査では kagi_search の extractCount を使ってください。同じURL・同じ情報源の再取得や、新規URLがない検索の繰り返しはしないでください。取得済み本文の続きや途中が必要なときは web_source_read を使ってください。';
+  }
 
   const messages: OpenaiMessage[] = buildOpenaiMessages(
     aiChat,
@@ -181,11 +190,18 @@ export async function genTextByOpenaiDetailed(
 
   if (allowWebTools) {
     ctx.log(
-      `OpenAI互換プロバイダーツール設定: exa_search=${allowedTools.has('exa_search')}, exa_read=${allowedTools.has('exa_read')}, kagi_search=${allowedTools.has('kagi_search')}, kagi_read=${allowedTools.has('kagi_read')}, kagi_fastgpt=${allowedTools.has('kagi_fastgpt')}, kagi_summarize=${allowedTools.has('kagi_summarize')}`
+      `OpenAI互換プロバイダーツール設定: exa_search=${allowedTools.has('exa_search')}, exa_read=${allowedTools.has('exa_read')}, kagi_search=${allowedTools.has('kagi_search')}, kagi_read=${allowedTools.has('kagi_read')}, kagi_fastgpt=${allowedTools.has('kagi_fastgpt')}, kagi_summarize=${allowedTools.has('kagi_summarize')}, web_source_read=${allowedTools.has('web_source_read')}`
     );
   }
 
-  const maxRounds = toolRuntime.maxRounds;
+  const webToolContext = new WebToolContext();
+  const hasWebToolRuntime = toolRuntime.tools.some((tool) =>
+    webToolContext.isWebTool(tool.function.name)
+  );
+  const softMaxRounds = toolRuntime.maxRounds;
+  const hardMaxRounds = hasWebToolRuntime
+    ? Math.max(softMaxRounds, Math.min(10, softMaxRounds + 4))
+    : softMaxRounds;
 
   const baseOptions: OpenaiOptions = {
     model: settings.model,
@@ -260,9 +276,14 @@ export async function genTextByOpenaiDetailed(
   };
 
   let reservedNextRequest: LlmOutcomeRecorder | undefined;
+  let webResearchActive = false;
 
-  for (let round = 0; round < maxRounds; round++) {
-    const isLastRound = round === maxRounds - 1;
+  for (let round = 0; round < hardMaxRounds; round++) {
+    const isHardLimitRound = round === hardMaxRounds - 1;
+    const compactedCount = compactOldToolMessages(messages);
+    if (compactedCount > 0) {
+      ctx.log(`古いツール結果を${compactedCount}件compactしました`);
+    }
 
     const openaiOptions: OpenaiOptions = {
       ...baseOptions,
@@ -396,18 +417,51 @@ export async function genTextByOpenaiDetailed(
       throw err;
     }
 
+    const batchKeys = new Set<string>();
+    const duplicateInBatch = new Set<string>();
+    for (const call of effectiveToolCalls) {
+      if (!webToolContext.isWebTool(call.function.name)) continue;
+      const key = canonicalToolCallKey(call);
+      if (batchKeys.has(key)) duplicateInBatch.add(call.id);
+      batchKeys.add(key);
+    }
+
     const results = await Promise.all(
       effectiveToolCalls.map(async (call) => {
-        const toolResult = await executeToolCall(
+        if (duplicateInBatch.has(call.id)) {
+          ctx.log(
+            `同一round内の重複ツール呼び出しを抑制(${call.function.name}, id=${call.id})`
+          );
+          return {
+            call,
+            content:
+              '同一round内で同じツール呼び出しが既に実行されています。その結果を参照し、別方針に切り替えるか最終回答してください。',
+            progress: false,
+          };
+        }
+        const duplicateResult = webToolContext.cachedCall(call);
+        if (duplicateResult != null) {
+          ctx.log(
+            `重複ツール呼び出しを抑制(${call.function.name}, id=${call.id})`
+          );
+          return { call, content: duplicateResult, progress: false };
+        }
+        const rawToolResult = await executeToolCall(
           call,
           webIntegrations,
           misskeyTools,
-          allowedTools
+          allowedTools,
+          webToolContext
         );
+        const registered = webToolContext.registerResult(call, rawToolResult);
         ctx.log(
-          `ツール結果(${call.function.name}, id=${call.id}): ${toolResult.slice(0, 200)}`
+          `ツール結果(${call.function.name}, id=${call.id}): ${registered.result.slice(0, 200)}`
         );
-        return { call, content: toolResult };
+        return {
+          call,
+          content: registered.result,
+          progress: registered.progress,
+        };
       })
     );
 
@@ -419,13 +473,48 @@ export async function genTextByOpenaiDetailed(
       });
     }
 
-    if (isLastRound) {
-      ctx.log('最終ラウンドに到達したため、ツールなしで最終応答を取得します');
+    const usedWebTool = effectiveToolCalls.some((call) =>
+      webToolContext.isWebTool(call.function.name)
+    );
+    let noProgressRounds = webToolContext.noProgressRounds;
+    if (usedWebTool) {
+      webResearchActive = true;
+      const roundProgress = results.some(
+        (result) =>
+          webToolContext.isWebTool(result.call.function.name) && result.progress
+      );
+      noProgressRounds = webToolContext.finishRound(roundProgress);
+    }
+    if (noProgressRounds === 1 && !isHardLimitRound) {
+      messages.push({
+        role: 'user',
+        content:
+          '（システム通知: 直近の調査では新しい情報が得られていません。同じ検索・同一URLの再取得を繰り返さず、cacheの未読部分を確認するか、方針を変えるか、十分なら最終回答してください。）',
+      });
+    }
+
+    const pastSoftLimit = round + 1 >= softMaxRounds;
+    const shouldStopForStagnation =
+      pastSoftLimit && (!webResearchActive || noProgressRounds > 0);
+    if (isHardLimitRound || shouldStopForStagnation) {
+      ctx.log(
+        isHardLimitRound
+          ? 'hard round上限に到達したため、ツールなしで最終応答を取得します'
+          : '調査停滞のため、ツールなしで最終応答を取得します'
+      );
+      compactOldToolMessages(messages);
       responseText = await requestFinalText(reservedNextRequest, {
         toolLimitReached: true,
       });
       reservedNextRequest = undefined;
       break;
+    }
+    if (round + 1 === softMaxRounds) {
+      messages.push({
+        role: 'user',
+        content:
+          '（システム通知: 通常の調査ラウンド上限に達しました。追加のツール呼び出しは新しい情報源や未読本文が明確に必要な場合だけにして、十分なら次は最終回答してください。）',
+      });
     }
   }
 
