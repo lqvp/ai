@@ -397,10 +397,16 @@ export async function kagiExtract(
     const items = data.data ?? [];
     if (items.length === 0) return 'kagi extract returned no content.';
 
-    const perPageMaxCharacters = Math.max(
-      1,
-      Math.min(maxCharacters, Math.floor(maxTotalCharacters / items.length))
-    );
+    const perPageMaxCharacters =
+      items.length === 1
+        ? maxCharacters
+        : Math.max(
+            1,
+            Math.min(
+              maxCharacters,
+              Math.floor(maxTotalCharacters / items.length)
+            )
+          );
     const pages = items.map((item, index) => {
       const pageUrl = item.url || urls[index] || '(no url)';
       if (item.error) {

@@ -134,6 +134,25 @@ describe('kagi utils', () => {
     expect(result).toBe('URL: https://example.com/article\nabcde...');
   });
 
+  it('lets a single URL use maxCharacters beyond the batch total budget', async () => {
+    mockJson({
+      data: [
+        {
+          url: 'https://example.com/article',
+          markdown: 'abcdefghijklmnopqrst',
+        },
+      ],
+    });
+
+    const result = await kagiExtract('https://example.com/article', {
+      apiKey: 'kagi-key',
+      maxCharacters: 12,
+      maxTotalCharacters: 4,
+    });
+
+    expect(result).toBe('URL: https://example.com/article\nabcdefghijkl...');
+  });
+
   it('extracts multiple URLs in one batch request', async () => {
     mockJson({
       data: [
