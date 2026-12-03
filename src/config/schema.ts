@@ -676,6 +676,18 @@ function validateStringRecord(
   }
 }
 
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+    .toLowerCase();
+  return (
+    normalized === 'localhost' ||
+    normalized === '::1' ||
+    normalized.startsWith('127.')
+  );
+}
+
 function validateMcpServers(
   value: unknown,
   path: string,
@@ -767,6 +779,13 @@ function validateMcpServers(
         if (url.protocol !== 'https:' && url.protocol !== 'http:') {
           issues.push(
             `${serverPath}.url は http:// または https:// で指定してください`
+          );
+        } else if (
+          url.protocol === 'http:' &&
+          !isLoopbackHostname(url.hostname)
+        ) {
+          issues.push(
+            `${serverPath}.url の平文 http:// は loopback だけで指定してください`
           );
         }
       } catch {

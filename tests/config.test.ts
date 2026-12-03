@@ -321,6 +321,20 @@ describe('resolveConfig', () => {
           tools: {
             mcpServers: {
               invalid: {
+                url: 'http://mcp.example.com/mcp',
+              },
+            },
+          },
+        },
+      })
+    ).toThrow(/平文 http:\/\/ は loopback/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              invalid: {
                 command: 'npx',
                 ...({ unknownKey: true } as Record<string, unknown>),
               },
