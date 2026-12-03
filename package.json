@@ -46,7 +46,7 @@
     "@types/twemoji-parser": "13.1.4",
     "@types/ws": "8.18.2",
     "chokidar-cli": "3.0.0",
-    "concurrently": "10.0.7",
+    "concurrently": "10.1.0",
     "nodemon": "3.1.14",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
