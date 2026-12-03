@@ -337,6 +337,16 @@ export async function genTextByOpenaiDetailed(
     }
   };
 
+  const buildSuccessResponse = (text: string) => {
+    const attachments = moduleCapabilityRuntime?.getArtifacts() ?? [];
+    const attributions = moduleCapabilityRuntime?.getAttributions() ?? [];
+    return {
+      text: stripThinkingTags(text),
+      metadataSuffix: attributions.join('\n'),
+      ...(attachments.length > 0 ? { attachments } : {}),
+    };
+  };
+
   let reservedNextRequest: LlmOutcomeRecorder | undefined;
 
   for (let round = 0; round < hardMaxRounds; round++) {
@@ -471,10 +481,9 @@ export async function genTextByOpenaiDetailed(
         err instanceof LlmBudgetBlockedError &&
         messages.some((message) => message.role === 'tool')
       ) {
-        return {
-          text: 'LLM予算上限のため、追加のツール操作は実行せず、結果の要約も生成できませんでした。',
-          metadataSuffix: '',
-        };
+        return buildSuccessResponse(
+          'LLM予算上限のため、追加のツール操作は実行せず、結果の要約も生成できませんでした。'
+        );
       }
       throw err;
     }
@@ -579,12 +588,7 @@ export async function genTextByOpenaiDetailed(
     }
   }
 
-  const attachments = moduleCapabilityRuntime?.getArtifacts() ?? [];
-  return {
-    text: stripThinkingTags(responseText),
-    metadataSuffix: '',
-    ...(attachments.length > 0 ? { attachments } : {}),
-  };
+  return buildSuccessResponse(responseText);
 }
 
 export async function genTextByOpenai(

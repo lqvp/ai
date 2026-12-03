@@ -43,6 +43,9 @@ function formatResult(result: CapabilityResult): string {
     summary: result.summary,
     ...(result.data !== undefined ? { data: result.data } : {}),
     ...(result.artifacts?.length ? { artifacts: result.artifacts } : {}),
+    ...(result.attributions?.length
+      ? { attributions: result.attributions }
+      : {}),
     ...(result.createdNoteIds?.length
       ? { createdNoteIds: result.createdNoteIds }
       : {}),
@@ -97,6 +100,7 @@ export class ModuleCapabilityRuntime {
   private actionCount = 0;
   private readonly executedKeys = new Set<string>();
   private readonly artifacts: CapabilityArtifact[] = [];
+  private readonly attributions: string[] = [];
 
   constructor(
     private readonly capabilities: ReadonlyMap<string, ModuleCapability>,
@@ -146,6 +150,10 @@ export class ModuleCapabilityRuntime {
 
   public getArtifacts(): CapabilityArtifact[] {
     return [...this.artifacts];
+  }
+
+  public getAttributions(): string[] {
+    return [...this.attributions];
   }
 
   public async execute(call: OpenaiToolCall): Promise<string> {
@@ -205,6 +213,11 @@ export class ModuleCapabilityRuntime {
       for (const artifact of result.artifacts ?? []) {
         if (!this.artifacts.some((item) => item.id === artifact.id)) {
           this.artifacts.push(artifact);
+        }
+      }
+      for (const attribution of result.attributions ?? []) {
+        if (!this.attributions.includes(attribution)) {
+          this.attributions.push(attribution);
         }
       }
       this.baseCtx.log(

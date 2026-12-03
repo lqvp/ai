@@ -72,6 +72,9 @@ it('executes a module capability through the OpenAI tool loop and returns attach
             status: 'ok' as const,
             summary: 'test file generated',
             artifacts: [{ id: 'drive-file-1', filename: 'test.png' }],
+            attributions: [
+              '[Weather data by Open-Meteo.com](https://open-meteo.com/)',
+            ],
           }),
         },
       ],
@@ -125,7 +128,7 @@ it('executes a module capability through the OpenAI tool loop and returns attach
 
   expect(result).toMatchObject({
     text: 'ファイルを作成しました',
-    metadataSuffix: '',
+    metadataSuffix: '[Weather data by Open-Meteo.com](https://open-meteo.com/)',
     attachments: [{ id: 'drive-file-1', filename: 'test.png' }],
   });
   expect(openaiRequestBodies).toHaveLength(2);
@@ -154,4 +157,100 @@ it('executes a module capability through the OpenAI tool loop and returns attach
     ).find((message) => message.role === 'system')?.content
   );
   expect(systemMessage).toContain('モジュール実行ツール利用指針');
+});
+
+it('keeps generated artifacts when the budget stops a later tool round', async () => {
+  const budgetDir = mkdtempSync(join(memoryDir, 'budget-'));
+  initConfig(
+    resolveTestConfig({
+      host: baseUrl,
+      i: 'token',
+      memoryDir: budgetDir,
+      aiProvider: {
+        provider: 'openai',
+        openai: { baseUrl, model: 'test-model' },
+      },
+      aichat: { llmBudget: { maxCallsPerDay: 2 } },
+    })
+  );
+
+  const msg = { userId: 'user1' } as Message;
+  const runtime = new ModuleCapabilityRegistry([
+    {
+      getModuleCapabilities: () => [
+        {
+          name: 'test_generate_file',
+          moduleName: 'test',
+          description: 'generate a test file',
+          parameters: { type: 'object', properties: {}, required: [] },
+          risk: 'read',
+          execute: async () => ({
+            status: 'ok' as const,
+            summary: 'test file generated',
+            artifacts: [{ id: 'drive-file-1', filename: 'test.png' }],
+          }),
+        },
+      ],
+    },
+  ]).createRuntime({
+    ai: {} as never,
+    msg,
+    isMaster: false,
+    log: () => {},
+  });
+
+  openaiResponseMessages = [
+    {
+      content: '',
+      tool_calls: [
+        {
+          id: 'call_generate',
+          type: 'function',
+          function: { name: 'test_generate_file', arguments: '{}' },
+        },
+      ],
+    },
+    {
+      content: '',
+      tool_calls: [
+        {
+          id: 'call_generate_again',
+          type: 'function',
+          function: { name: 'test_generate_file', arguments: '{}' },
+        },
+      ],
+    },
+  ];
+
+  const result = await genTextByOpenaiDetailed(
+    {
+      question: 'ファイルを作って',
+      prompt: 'system',
+      api: baseUrl,
+      key: '',
+      fromMention: true,
+      allowWebTools: false,
+    },
+    [],
+    msg,
+    {
+      log: () => {},
+      isMasterUser: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getModuleCapabilityRuntime: () => runtime,
+    }
+  );
+
+  expect(result).toMatchObject({
+    text: 'LLM予算上限のため、追加のツール操作は実行せず、結果の要約も生成できませんでした。',
+    metadataSuffix: '',
+    attachments: [{ id: 'drive-file-1', filename: 'test.png' }],
+  });
+  expect(openaiRequestBodies).toHaveLength(2);
 });

@@ -128,6 +128,9 @@ export default class WeatherModule extends Module {
           return {
             status: 'ok',
             summary: summarizeForecast(lookup.location.name, lookup.forecast),
+            attributions: [
+              '[Weather data by Open-Meteo.com](https://open-meteo.com/)',
+            ],
             data: {
               location: lookup.location.name,
               date: lookup.forecast.date,

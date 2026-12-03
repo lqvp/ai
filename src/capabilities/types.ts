@@ -21,6 +21,8 @@ export type CapabilityResult = {
   summary: string;
   data?: unknown;
   artifacts?: CapabilityArtifact[];
+  /** ライセンス表示など、最終返信へ必ず付けるべき出典。 */
+  attributions?: string[];
   createdNoteIds?: string[];
   reaction?: string | null;
 };
