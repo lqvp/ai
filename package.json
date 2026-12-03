@@ -2,7 +2,7 @@
   "_v": "3.9.0-lqvp",
   "type": "module",
   "main": "./built/index.js",
-  "packageManager": "pnpm@12.25.1",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=22"
   },
