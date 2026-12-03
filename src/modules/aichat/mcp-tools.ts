@@ -160,6 +160,25 @@ function shouldExposeTool(config: McpServerConfig, toolName: string): boolean {
   return allowed && !denied;
 }
 
+function uniquifyExposedToolNames(
+  tools: ConnectedMcpTool[]
+): ConnectedMcpTool[] {
+  const usedNames = new Set<string>();
+  return tools.map((tool) => {
+    if (!usedNames.has(tool.exposedName)) {
+      usedNames.add(tool.exposedName);
+      return tool;
+    }
+    const exposedName = exposeMcpToolName(
+      tool.serverName,
+      tool.originalName,
+      (name) => usedNames.has(name)
+    );
+    usedNames.add(exposedName);
+    return { ...tool, exposedName };
+  });
+}
+
 function sanitizeSchemaNode(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((entry) => sanitizeSchemaNode(entry));
@@ -386,14 +405,14 @@ class ConnectedMcpToolRuntime implements McpToolRuntime {
     const tool = this.toolsByExposedName.get(call.function.name);
     if (!tool) return `Error: unknown tool "${call.function.name}".`;
 
+    const args = parseObjectArguments(call, call.function.name);
+    if (typeof args === 'string') return args;
+
     const callCount = this.callsPerServer.get(tool.serverName) ?? 0;
     if (callCount >= tool.maxCallsPerTurn) {
       return `Error: MCP server "${tool.serverName}" call limit (${tool.maxCallsPerTurn}) reached for this turn.`;
     }
     this.callsPerServer.set(tool.serverName, callCount + 1);
-
-    const args = parseObjectArguments(call, call.function.name);
-    if (typeof args === 'string') return args;
 
     try {
       const result = await tool.client.callTool(
@@ -424,6 +443,7 @@ export class McpClientManager implements McpToolRuntimeProvider {
     Promise<ConnectedMcpServer | null>
   >();
   private readonly failures = new Map<string, { until: number }>();
+  private readonly invalidationGenerations = new Map<string, number>();
   private closed = false;
 
   constructor(
@@ -452,9 +472,11 @@ export class McpClientManager implements McpToolRuntimeProvider {
         this.ensureServer(name, serverConfig)
       )
     );
-    const tools = connected
-      .filter((server): server is ConnectedMcpServer => server != null)
-      .flatMap((server) => server.tools);
+    const tools = uniquifyExposedToolNames(
+      connected
+        .filter((server): server is ConnectedMcpServer => server != null)
+        .flatMap((server) => server.tools)
+    );
     if (tools.length === 0) return new EmptyMcpToolRuntime();
 
     return new ConnectedMcpToolRuntime(
@@ -465,6 +487,10 @@ export class McpClientManager implements McpToolRuntimeProvider {
   }
 
   public invalidateServer(serverName: string): void {
+    this.invalidationGenerations.set(
+      serverName,
+      (this.invalidationGenerations.get(serverName) ?? 0) + 1
+    );
     const server = this.connectedServers.get(serverName);
     this.connectedServers.delete(serverName);
     this.connectPromises.delete(serverName);
@@ -501,17 +527,25 @@ export class McpClientManager implements McpToolRuntimeProvider {
     const existingPromise = this.connectPromises.get(name);
     if (existingPromise) return existingPromise;
 
-    const promise = this.connectServer(name, config)
+    const generation = this.invalidationGenerations.get(name) ?? 0;
+    let promise: Promise<ConnectedMcpServer | null>;
+    promise = this.connectServer(name, config)
       .then((server) => {
-        this.failures.delete(name);
-        if (this.closed) {
+        if (
+          this.closed ||
+          (this.invalidationGenerations.get(name) ?? 0) !== generation
+        ) {
           void server.client.close().catch(() => {});
           return null;
         }
+        this.failures.delete(name);
         this.connectedServers.set(name, server);
         return server;
       })
       .catch((err: unknown) => {
+        if ((this.invalidationGenerations.get(name) ?? 0) !== generation) {
+          return null;
+        }
         this.failures.set(name, {
           until: Date.now() + CONNECT_FAILURE_RETRY_MS,
         });
@@ -521,7 +555,9 @@ export class McpClientManager implements McpToolRuntimeProvider {
         return null;
       })
       .finally(() => {
-        this.connectPromises.delete(name);
+        if (this.connectPromises.get(name) === promise) {
+          this.connectPromises.delete(name);
+        }
       });
     this.connectPromises.set(name, promise);
     return promise;

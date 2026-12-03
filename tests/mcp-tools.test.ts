@@ -149,6 +149,30 @@ describe('McpClientManager', () => {
     });
   });
 
+  it('deduplicates exposed tool names across servers', async () => {
+    const serverConfig = {
+      command: process.execPath,
+      args: [serverPath],
+      timeoutMs: 5000,
+      allowTools: ['echo'],
+    };
+    const manager = new McpClientManager(
+      {
+        'fake.one': serverConfig,
+        'fake one': serverConfig,
+      },
+      { log: () => {}, clientName: 'test-client', clientVersion: '1.0.0' }
+    );
+    managers.push(manager);
+
+    const runtime = await manager.createRuntime({ isMaster: true });
+    const names = runtime.getToolSpecs().map((tool) => tool.function.name);
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+    expect(names[0]).toBe('mcp__fake_one__echo');
+    expect(names[1]).toMatch(/^mcp__fake_one__echo__[0-9a-f]{10}$/);
+  });
+
   it('applies tool allow and deny patterns using original MCP tool names', async () => {
     const manager = createManager({
       allowTools: ['echo*'],
