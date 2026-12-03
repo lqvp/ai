@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import {
   Client,
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
   SSEClientTransport,
   StreamableHTTPClientTransport,
   type CallToolResult,
@@ -179,7 +182,15 @@ function uniquifyExposedToolNames(
   });
 }
 
-function sanitizeSchemaNode(value: unknown): unknown {
+const SCHEMA_NAME_MAP_KEYS = new Set([
+  'properties',
+  'patternProperties',
+  'dependentSchemas',
+  '$defs',
+  'definitions',
+]);
+
+function sanitizeSchemaNode(value: unknown, preserveKeys = false): unknown {
   if (Array.isArray(value)) {
     return value.map((entry) => sanitizeSchemaNode(entry));
   }
@@ -188,8 +199,9 @@ function sanitizeSchemaNode(value: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     // `$schema` や MCP 独自の x-* hint はLLMプロバイダへ送らない。
-    if (key === '$schema' || key.startsWith('x-')) continue;
-    out[key] = sanitizeSchemaNode(entry);
+    // ただし properties 等の中では x-* も引数名・schema名なので残す。
+    if (!preserveKeys && (key === '$schema' || key.startsWith('x-'))) continue;
+    out[key] = sanitizeSchemaNode(entry, SCHEMA_NAME_MAP_KEYS.has(key));
   }
   return out;
 }
@@ -363,6 +375,17 @@ class EmptyMcpToolRuntime implements McpToolRuntime {
   }
 }
 
+function shouldInvalidateAfterCallError(err: unknown): boolean {
+  if (err instanceof ProtocolError) return false;
+  if (!(err instanceof SdkError)) return true;
+  return ![
+    SdkErrorCode.RequestTimeout,
+    SdkErrorCode.InvalidResult,
+    SdkErrorCode.UnsupportedResultType,
+    SdkErrorCode.InputRequiredRoundsExceeded,
+  ].includes(err.code);
+}
+
 class ConnectedMcpToolRuntime implements McpToolRuntime {
   private readonly toolsByExposedName = new Map<string, ConnectedMcpTool>();
   private readonly serverNames: string[];
@@ -427,7 +450,9 @@ class ConnectedMcpToolRuntime implements McpToolRuntime {
       );
       return formatMcpToolResult(result);
     } catch (err: unknown) {
-      this.invalidateServer(tool.serverName);
+      if (shouldInvalidateAfterCallError(err)) {
+        this.invalidateServer(tool.serverName);
+      }
       this.log(
         `MCP tool実行エラー(${tool.serverName}/${tool.originalName}): ${err instanceof Error ? err.message : String(err)}`
       );
@@ -603,12 +628,26 @@ export class McpClientManager implements McpToolRuntimeProvider {
     timeoutMs: number
   ): Promise<Client> {
     const client = this.createClient();
+    let timeout: NodeJS.Timeout | undefined;
     try {
-      await client.connect(transport, { timeout: timeoutMs });
+      await Promise.race([
+        client.connect(transport, { timeout: timeoutMs }),
+        new Promise<never>((_resolve, reject) => {
+          timeout = setTimeout(() => {
+            reject(
+              new Error(
+                `MCP transport connection timed out after ${timeoutMs}ms`
+              )
+            );
+          }, timeoutMs);
+        }),
+      ]);
       return client;
     } catch (err) {
       await client.close().catch(() => {});
       throw err;
+    } finally {
+      if (timeout) clearTimeout(timeout);
     }
   }
 

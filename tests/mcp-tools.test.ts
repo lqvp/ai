@@ -1,4 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -28,11 +30,16 @@ rl.on('line', (line) => {
     send({ jsonrpc: '2.0', id: msg.id, result: { tools: [
       { name: 'echo', description: 'Echo text', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
       { name: 'echoAdmin', description: 'Admin echo', inputSchema: { type: 'object', properties: {} } },
-      { name: 'hidden', description: 'Hidden', inputSchema: { type: 'object', properties: {} } }
+      { name: 'hidden', description: 'Hidden', inputSchema: { type: 'object', properties: {} } },
+      { name: 'protocolError', description: 'Protocol error', inputSchema: { type: 'object', properties: {} } }
     ] } });
     return;
   }
   if (msg.method === 'tools/call') {
+    if (msg.params?.name === 'protocolError') {
+      send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid params' } });
+      return;
+    }
     send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: msg.params?.name + ':' + (msg.params?.arguments?.text ?? 'ok') }], isError: false } });
     return;
   }
@@ -100,8 +107,12 @@ describe('MCP tool name and schema adaptation', () => {
             'x-internal': true,
             description: 'query',
           },
+          'x-user-id': {
+            type: 'string',
+            description: 'user id',
+          },
         },
-        required: ['query'],
+        required: ['query', 'x-user-id'],
       })
     ).toEqual({
       type: 'object',
@@ -110,8 +121,12 @@ describe('MCP tool name and schema adaptation', () => {
           type: 'string',
           description: 'query',
         },
+        'x-user-id': {
+          type: 'string',
+          description: 'user id',
+        },
       },
-      required: ['query'],
+      required: ['query', 'x-user-id'],
     });
     expect(sanitizeMcpInputSchema({ type: 'string' })).toEqual({
       type: 'object',
@@ -147,6 +162,22 @@ describe('McpClientManager', () => {
       status: 'ok',
       content: [{ type: 'text', text: 'echo:hello' }],
     });
+  });
+
+  it('keeps the shared connection after a server protocol error', async () => {
+    const manager = createManager({ allowTools: ['echo', 'protocolError'] });
+    const runtime = await manager.createRuntime({ isMaster: true });
+    const makeCall = (name: string, id: string) => ({
+      id,
+      type: 'function' as const,
+      function: { name, arguments: '{}' },
+    });
+
+    expect(
+      await runtime.execute(makeCall('mcp__fake__protocolError', 'call1'))
+    ).toContain('execution failed');
+    const result = await runtime.execute(makeCall('mcp__fake__echo', 'call2'));
+    expect(JSON.parse(result).status).toBe('ok');
   });
 
   it('deduplicates exposed tool names across servers', async () => {
@@ -218,6 +249,35 @@ describe('McpClientManager', () => {
         })
       ).getToolCount()
     ).toBeGreaterThan(0);
+  });
+
+  it('times out an SSE server that never sends an endpoint event', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(': open\n\n');
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve)
+    );
+    const { port } = server.address() as AddressInfo;
+    const manager = new McpClientManager(
+      {
+        sse: {
+          url: `http://127.0.0.1:${port}/sse`,
+          transport: 'sse',
+          timeoutMs: 50,
+        },
+      },
+      { log: () => {}, clientName: 'test-client', clientVersion: '1.0.0' }
+    );
+    managers.push(manager);
+
+    const startedAt = Date.now();
+    const runtime = await manager.createRuntime({ isMaster: true });
+    expect(runtime.getToolCount()).toBe(0);
+    expect(Date.now() - startedAt).toBeLessThan(1000);
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
   it('enforces the per-turn call limit for each server', async () => {
