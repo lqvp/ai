@@ -122,6 +122,28 @@ describe('buildOpenaiTools', () => {
     ]);
   });
 
+  it('caps the combined tool list at the OpenAI tool limit', () => {
+    const specs = Array.from({ length: 130 }, (_, index) => ({
+      type: 'function' as const,
+      function: {
+        name: `mcp__fake__tool${index}`,
+        parameters: { type: 'object' as const, properties: {} },
+      },
+    }));
+    const runtime = buildOpenaiTools(undefined, null, {
+      mcpRuntime: {
+        getToolSpecs: () => specs,
+        hasTool: () => true,
+        execute: async () => '{}',
+        getToolCount: () => specs.length,
+        getServerNames: () => ['fake'],
+      },
+    });
+
+    expect(runtime.tools).toHaveLength(128);
+    expect(runtime.tools[127].function.name).toBe('mcp__fake__tool127');
+  });
+
   it('honors maxRounds from shared aichat tool options and clamps invalid values', () => {
     expect(
       buildOpenaiTools(integrations({ exa: exa() }), undefined, {

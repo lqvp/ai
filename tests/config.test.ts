@@ -234,6 +234,160 @@ describe('resolveConfig', () => {
     ).toThrow(/不明な設定キー/);
   });
 
+  it('accepts MCP server settings and preserves them', () => {
+    const config = resolveConfig({
+      ...base,
+      aichat: {
+        tools: {
+          mcpServers: {
+            localdocs: {
+              command: 'npx',
+              args: ['-y', 'example-mcp-server'],
+              env: { API_KEY: '${env:MCP_API_KEY}' },
+              cwd: '/tmp',
+              timeoutMs: 5000,
+              allowTools: ['search*'],
+              denyTools: ['searchAdmin'],
+              allowNonMaster: true,
+              allowInThirdPartyContext: true,
+              maxCallsPerTurn: 3,
+              maxTools: 20,
+            },
+            remote: {
+              url: 'https://mcp.example.com/mcp',
+              transport: 'streamable-http',
+              headers: { Authorization: 'Bearer ${env:MCP_TOKEN}' },
+            },
+          },
+        },
+      },
+    });
+
+    const servers = config.aichat.tools?.mcpServers;
+    expect(servers?.localdocs.command).toBe('npx');
+    expect(servers?.localdocs.allowTools).toEqual(['search*']);
+    expect(servers?.remote.transport).toBe('streamable-http');
+    expect(servers?.remote.headers?.Authorization).toBe(
+      'Bearer ${env:MCP_TOKEN}'
+    );
+  });
+
+  it('rejects invalid MCP server settings with setting paths', () => {
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              invalid: {},
+            },
+          },
+        },
+      })
+    ).toThrow(/command または url/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              invalid: {
+                command: 'npx',
+                url: 'https://mcp.example.com/mcp',
+              },
+            },
+          },
+        },
+      })
+    ).toThrow(/command または url/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              invalid: {
+                url: 'file:///tmp/mcp',
+              },
+            },
+          },
+        },
+      })
+    ).toThrow(/mcpServers\.invalid\.url/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              invalid: {
+                url: 'http://mcp.example.com/mcp',
+              },
+            },
+          },
+        },
+      })
+    ).toThrow(/平文 http:\/\/ は loopback/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              invalid: {
+                url: 'http://127.example.com/mcp',
+              },
+            },
+          },
+        },
+      })
+    ).toThrow(/平文 http:\/\/ は loopback/);
+    expect(
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              local: {
+                url: 'http://127.0.0.1:3000/mcp',
+              },
+            },
+          },
+        },
+      }).aichat.tools?.mcpServers?.local.url
+    ).toBe('http://127.0.0.1:3000/mcp');
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              invalid: {
+                command: 'npx',
+                ...({ unknownKey: true } as Record<string, unknown>),
+              },
+            },
+          },
+        },
+      })
+    ).toThrow(/mcpServers\.invalid\.unknownKey/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              invalid: {
+                command: 'npx',
+                maxCallsPerTurn: 21,
+              },
+            },
+          },
+        },
+      })
+    ).toThrow(/mcpServers\.invalid\.maxCallsPerTurn/);
+  });
+
   it('rejects invalid kagi ranges and enum values with setting paths', () => {
     expect(() =>
       resolveConfig({

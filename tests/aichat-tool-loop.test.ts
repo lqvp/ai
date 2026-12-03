@@ -318,3 +318,127 @@ it('compacts old evidence and retries when the final answer exceeds the input li
   expect(retriedFinalMessages).toContain('[compacted tool result]');
   expect(retriedFinalMessages).not.toContain('EVIDENCE-alpha');
 });
+
+it('exposes MCP tools to the OpenAI tool loop and routes their execution', async () => {
+  initConfig(
+    resolveTestConfig({
+      host: baseUrl,
+      i: 'token',
+      memoryDir,
+      aiProvider: {
+        provider: 'openai',
+        openai: { baseUrl, model: 'test-model' },
+      },
+      aichat: { tools: { maxRounds: 2 } },
+    })
+  );
+
+  const execute = vi.fn(
+    async () =>
+      '{"status":"ok","content":[{"type":"text","text":"mcp result"}]}'
+  );
+  const mcpRuntime = {
+    getToolSpecs: () => [
+      {
+        type: 'function' as const,
+        function: {
+          name: 'mcp__fake__echo',
+          description: 'fake echo',
+          parameters: {
+            type: 'object' as const,
+            properties: { text: { type: 'string' } },
+            required: ['text'],
+          },
+        },
+      },
+    ],
+    hasTool: (name: string) => name === 'mcp__fake__echo',
+    execute,
+    getToolCount: () => 1,
+    getServerNames: () => ['fake'],
+  };
+  const createRuntime = vi.fn(async () => mcpRuntime);
+  const toolCall = {
+    id: 'mcp_call_1',
+    type: 'function',
+    function: {
+      name: 'mcp__fake__echo',
+      arguments: '{"text":"hello"}',
+    },
+  };
+  openaiResponseMessages = [
+    { content: '', tool_calls: [toolCall] },
+    { content: 'MCPの結果を返します' },
+  ];
+
+  const res = await genTextByOpenaiDetailed(
+    {
+      question: 'echoして',
+      prompt: 'sys',
+      api: baseUrl,
+      key: '',
+      fromMention: true,
+    },
+    [],
+    undefined,
+    {
+      log: () => {},
+      isMasterUser: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMcpToolRuntimeProvider: () => ({ createRuntime }),
+    }
+  );
+
+  expect(res).toEqual({
+    text: 'MCPの結果を返します',
+    metadataSuffix: '',
+  });
+  expect(createRuntime).toHaveBeenCalledWith({
+    isMaster: false,
+    hasThirdPartyContext: false,
+  });
+  expect(execute).toHaveBeenCalledWith(toolCall);
+  const firstTools = openaiRequestBodies[0].tools as Array<{
+    function: { name: string };
+  }>;
+  expect(firstTools.map((tool) => tool.function.name)).toContain(
+    'mcp__fake__echo'
+  );
+  const secondMessages = JSON.stringify(openaiRequestBodies[1].messages);
+  expect(secondMessages).toContain('mcp result');
+
+  openaiResponseMessages = [{ content: 'quoted' }];
+  await genTextByOpenaiDetailed(
+    {
+      question: '画像だけの引用です',
+      prompt: 'sys',
+      api: baseUrl,
+      key: '',
+      fromMention: true,
+    },
+    [],
+    { quoteId: 'image-only-quote' } as never,
+    {
+      log: () => {},
+      isMasterUser: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMcpToolRuntimeProvider: () => ({ createRuntime }),
+    }
+  );
+  expect(createRuntime).toHaveBeenLastCalledWith({
+    isMaster: false,
+    hasThirdPartyContext: true,
+  });
+});

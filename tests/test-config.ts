@@ -94,6 +94,7 @@ export function resolveTestConfig(raw: Obj = {}) {
       tools: {
         maxRounds: aichatTools.maxRounds ?? exaTool.maxRounds,
         misskey: objOrUndefined(aichatInput.misskeyTools),
+        mcpServers: objOrUndefined(aichatTools.mcpServers),
       },
     },
     integrations: {

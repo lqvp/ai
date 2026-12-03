@@ -33,6 +33,7 @@ export default abstract class Module<
   private doc!: ModuleDoc<TData>;
   private readonly disposers = new Set<() => void>();
   private disposed = false;
+  private disposePromise?: Promise<void>;
   private installState: ModuleInstallState = 'not_run';
 
   public init(ai: 藍): void {
@@ -201,8 +202,8 @@ export default abstract class Module<
    * モジュールが保持しているタイマーをすべて停止する。
    */
   @bindThis
-  public dispose(): void {
-    if (this.disposed) return;
+  public dispose(): void | Promise<void> {
+    if (this.disposed) return this.disposePromise;
     this.disposed = true;
 
     for (const dispose of this.disposers) {
@@ -210,13 +211,15 @@ export default abstract class Module<
     }
     this.disposers.clear();
 
-    this.onDispose();
+    const result = this.onDispose();
+    if (result instanceof Promise) this.disposePromise = result;
+    return result;
   }
 
   /**
    * サブクラスが追加の解放処理を行うためのフック。
    */
-  protected onDispose(): void {
+  protected onDispose(): void | Promise<void> {
     // 既定では何もしない
   }
 

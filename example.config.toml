@@ -104,6 +104,40 @@ maxRounds = 6 # 1回の生成で許可するツール呼び出しラウンド数
 enabled = true  # デフォルト: true
 allowReaction = true  # リアクションツールを有効にするか (デフォルト: true)
 
+# 外部MCPサーバーのtoolsをOpenAI互換tool callingへ公開する
+# サーバー名ごとに [aichat.tools.mcpServers.<名前>] を追加します。
+# 公開名は mcp__<サーバー名>__<tool名> に名前空間化されます。
+#
+# 既定の安全性:
+# - マスター専用（allowNonMaster = true で全ユーザーへ公開可能）
+# - 返信チェーン・引用など第三者文脈があるターンでは非公開
+#   （allowInThirdPartyContext = true で公開可能）
+# - allowTools 省略時はそのサーバーの全toolを公開。必要なものだけに絞る方が安全です。
+# - denyTools は allowTools より優先。`*` または `prefix*` を使えます。
+# - 値中の `${env:NAME}` は bot プロセスの環境変数から解決します。
+#
+# remote MCP（streamable HTTPを優先し、autoではSSEへfallback）:
+# 平文 http:// は loopback だけに制限されます。外部サーバーには https:// を使ってください。
+# [aichat.tools.mcpServers.context7]
+# url = "https://mcp.context7.com/mcp"
+# transport = "auto" # auto / streamable-http / sse
+# headers = { Authorization = "Bearer ${env:CONTEXT7_MCP_TOKEN}" }
+# timeoutMs = 10000
+# allowTools = ["*"]
+# denyTools = []
+# allowNonMaster = false
+# allowInThirdPartyContext = false
+# maxCallsPerTurn = 4
+# maxTools = 50
+#
+# local MCP（commandはshell経由ではなく直接spawn）:
+# [aichat.tools.mcpServers.localtools]
+# command = "npx"
+# args = ["-y", "example-mcp-server"]
+# env = { API_KEY = "${env:LOCAL_MCP_API_KEY}" }
+# cwd = "/home/ai"
+# allowTools = ["search*"]
+
 # ユーザー単位の応答制御（ユーザー自身は「aichatオプトアウト」「aichat再開」でも切替可能）
 [aichat.engagement]
 blockedUsers = [] # 応答しないユーザーIDまたは acct（例: "@user@example.host"）

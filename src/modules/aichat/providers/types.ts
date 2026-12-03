@@ -1,6 +1,7 @@
 import type { ModuleCapabilityRuntimeOptions } from '@/capabilities/types.js';
 import type { ModuleCapabilityRuntime } from '@/capabilities/runtime.js';
 import type Message from '@/message.js';
+import type { McpToolRuntimeProvider } from '../mcp-tools.js';
 import type { MisskeyToolContext } from '../misskey-tools.js';
 import type { AiChat, TimelineContext } from '../types.js';
 
@@ -25,4 +26,6 @@ export type ProviderContext = {
     msg: Message,
     options?: ModuleCapabilityRuntimeOptions
   ) => ModuleCapabilityRuntime | null;
+  /** 外部MCPサーバーへの接続 manager を返す。未設定時は null。 */
+  getMcpToolRuntimeProvider?: () => McpToolRuntimeProvider | null;
 };
