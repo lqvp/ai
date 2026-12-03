@@ -189,6 +189,9 @@ describe('info command parser', () => {
     expect(parseInfoCommand('info modules')).toBe('modules');
     expect(parseInfoCommand('info module')).toBe('modules');
     expect(parseInfoCommand('info 教えて')).toBe('summary');
+    expect(parseInfoCommand('info教えて')).toBe('summary');
+    expect(parseInfoCommand('info！')).toBe('summary');
+    expect(parseInfoCommand('info?')).toBe('summary');
   });
 
   it('URL中のinfoqやinformationには反応しない', () => {
