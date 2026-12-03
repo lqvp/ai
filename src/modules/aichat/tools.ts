@@ -188,7 +188,7 @@ export function buildOpenaiTools(
     tools.push(
       objectTool(
         WEB_SOURCE_READ,
-        'この調査セッション内で取得済みの本文cacheを追加料金なしで読みます。記事・transcriptの続きや特定語句の周辺が必要なときは、同じURLを再取得/再検索せず必ずこれを使ってください。',
+        'この調査セッション内で取得済みの本文cacheを追加料金なしで読みます。記事・transcriptの続きや特定語句の周辺が必要なときは、同じURLを再取得/再検索せずこれを使ってください。全文を順番に読まず、queryや必要なoffsetだけを指定し、回答に十分なら追加読込をやめてください。',
         {
           sourceId: {
             type: 'string',

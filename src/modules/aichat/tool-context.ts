@@ -64,6 +64,36 @@ function shortHash(text: string): string {
   return hash.toString(36);
 }
 
+type SourceReadSpan = {
+  sourceId: string;
+  start: number;
+  end: number;
+};
+
+function parseSourceReadSpan(text: string): SourceReadSpan | null {
+  const match = text.match(
+    /(?:^|\n)sourceId:\s*(S\d+)\s*\noffset:\s*(\d+)\s+\/ totalChars:\s*\d+\s+\/ nextOffset:\s*(\d+)/
+  );
+  if (!match) return null;
+  const start = Number(match[2]);
+  const end = Math.max(start, Number(match[3]));
+  return { sourceId: match[1], start, end };
+}
+
+function readDisplaySectionLengths(
+  rawResult: string,
+  totalMaxCharacters: number
+): number[] {
+  const sections = rawResult.split(KAGI_EXTRACT_PAGE_SEPARATOR);
+  const perSectionMaxCharacters = Math.max(
+    800,
+    Math.ceil(totalMaxCharacters / sections.length)
+  );
+  return sections.map((section) =>
+    Math.min(section.length, perSectionMaxCharacters)
+  );
+}
+
 function firstLine(text: string): string {
   return (
     text
@@ -108,6 +138,10 @@ export class WebToolContext {
   private readonly resultHashes = new Map<string, number>();
   private readonly seenUrls = new Set<string>();
   private readonly sources = new Map<string, CachedSource>();
+  private readonly sourceCoverage = new Map<
+    string,
+    { start: number; end: number }[]
+  >();
   private sourceCounter = 0;
   noProgressRounds = 0;
 
@@ -118,7 +152,54 @@ export class WebToolContext {
   cachedCall(call: OpenaiToolCall): string | null {
     if (!this.isWebTool(call.function.name)) return null;
     if (!this.exactResults.has(canonicalToolCallKey(call))) return null;
+    if (call.function.name === 'web_source_read') {
+      return '同一引数のcache読込は実行済みです。会話内の前回結果を参照し、別範囲を読むか最終回答してください。';
+    }
     return '同一引数のツール呼び出しは実行済みです。外部APIは再実行していません。会話内の前回結果やsourceIdを参照し、別方針に切り替えるか最終回答してください。';
+  }
+
+  clearSourceReadExactResults(): void {
+    for (const key of [...this.exactResults.keys()]) {
+      if (key.startsWith('web_source_read:')) this.exactResults.delete(key);
+    }
+  }
+
+  private addSourceCoverage(
+    sourceId: string,
+    start: number,
+    end: number
+  ): void {
+    if (end <= start) return;
+    const intervals = [
+      ...(this.sourceCoverage.get(sourceId) ?? []),
+      { start, end },
+    ].sort((a, b) => a.start - b.start);
+    const merged: { start: number; end: number }[] = [];
+    for (const interval of intervals) {
+      const last = merged.at(-1);
+      if (last && interval.start <= last.end) {
+        last.end = Math.max(last.end, interval.end);
+      } else {
+        merged.push({ ...interval });
+      }
+    }
+    this.sourceCoverage.set(sourceId, merged);
+  }
+
+  private uncoveredSourceLength(
+    sourceId: string,
+    start: number,
+    end: number
+  ): number {
+    if (end <= start) return 0;
+    let covered = 0;
+    for (const interval of this.sourceCoverage.get(sourceId) ?? []) {
+      covered += Math.max(
+        0,
+        Math.min(end, interval.end) - Math.max(start, interval.start)
+      );
+    }
+    return Math.max(0, end - start - covered);
   }
 
   cacheSource(content: string): CachedSource {
@@ -168,8 +249,24 @@ export class WebToolContext {
 
     const isError = rawResult.startsWith('Error:');
     const isSearch = call.function.name.endsWith('_search');
+    const isSourceRead = call.function.name === 'web_source_read';
     let progress = !isError && repeatCount === 1;
     let result = rawResult;
+    let sourceReadSpan: SourceReadSpan | null = null;
+    let sourceReadNewChars = 0;
+
+    if (!isError && isSourceRead) {
+      progress = false;
+      sourceReadSpan = parseSourceReadSpan(rawResult);
+      if (sourceReadSpan) {
+        sourceReadNewChars = this.uncoveredSourceLength(
+          sourceReadSpan.sourceId,
+          sourceReadSpan.start,
+          sourceReadSpan.end
+        );
+        progress = sourceReadNewChars > 0;
+      }
+    }
 
     if (
       !isError &&
@@ -181,11 +278,11 @@ export class WebToolContext {
       progress = false;
       result =
         '検索結果はすべて既出でした。同じ方針の検索を繰り返さず、既読ソースの続きを読むか、検索語/対象を変えるか、十分なら最終回答してください。';
-    } else if (!isError && repeatCount > 1) {
+    } else if (!isError && !isSourceRead && repeatCount > 1) {
       progress = false;
       result =
         'このツール結果は前回と同じでした。同じ操作を繰り返さず、別方針に切り替えるか最終回答してください。';
-    } else if (!isError && call.function.name !== 'web_source_read') {
+    } else if (!isError && !isSourceRead) {
       const sources = this.cacheSources(rawResult, {
         splitNumberedEntries: isSearch,
       });
@@ -203,6 +300,24 @@ export class WebToolContext {
           ? `${rawResult.slice(0, 4000)}\n...[truncated for context; full text is cached]`
           : rawResult;
       result = `${displayResult}\n\n[${sourceLabel}: ${sourceIds} / cachedChars: ${cachedChars}。続きや別箇所が必要なら sourceId を1件指定して web_source_read を使い、同じURLを再取得しないでください]`;
+
+      if (isRead) {
+        const displayLengths = readDisplaySectionLengths(rawResult, 8000);
+        sources.forEach((source, index) => {
+          this.addSourceCoverage(source.id, 0, displayLengths[index] ?? 0);
+        });
+      }
+    } else if (!isError && isSourceRead && sourceReadSpan) {
+      this.addSourceCoverage(
+        sourceReadSpan.sourceId,
+        sourceReadSpan.start,
+        sourceReadSpan.end
+      );
+      const coverageNote =
+        sourceReadNewChars === 0
+          ? '新規部分なし（既読範囲です）'
+          : `新規部分およそ${sourceReadNewChars}文字`;
+      result = `${rawResult}\n\n[cache読込: ${coverageNote}。十分なら追加のcache読込をせず最終回答してください]`;
     }
 
     for (const url of labeledUrlsIn(result)) {
@@ -277,13 +392,23 @@ export function compactOldToolMessages(
       message.content.startsWith('[compacted tool result]')
     )
       continue;
-    const sourceIds = message.content.match(
+    const cachedSourceIds = message.content.match(
       /\[sourceIds?: ([^\]/]+) \/ cachedChars:/
     )?.[1];
+    const sourceReadSpan = parseSourceReadSpan(message.content);
+    const sourceIds = cachedSourceIds ?? sourceReadSpan?.sourceId;
     if (!sourceIds) continue;
+    const sourceLocation = sourceReadSpan
+      ? ` offset=${sourceReadSpan.start} nextOffset=${sourceReadSpan.end}`
+      : '';
     const urls = urlsIn(message.content).slice(0, 3).join(', ');
-    const excerpt = message.content.slice(0, 500).replace(/\s+/g, ' ').trim();
-    message.content = `[compacted tool result] sourceId=${sourceIds}.${urls ? ` URLs: ${urls}.` : ''}\n要点が必要なら sourceId 付きの cache か直近結果を参照してください。冒頭: ${excerpt}...`;
+    const excerptInput =
+      sourceReadSpan !== null
+        ? (message.content.match(/nextOffset:\s*\d+\n([\s\S]*)$/)?.[1] ??
+          message.content)
+        : message.content;
+    const excerpt = excerptInput.slice(0, 500).replace(/\s+/g, ' ').trim();
+    message.content = `[compacted tool result] sourceId=${sourceIds}${sourceLocation}.${urls ? ` URLs: ${urls}.` : ''}\n要点が必要なら sourceId 付きの cache を query または offset 指定で読み直すか、直近結果を参照してください。冒頭: ${excerpt}...`;
     compacted++;
   }
   return compacted;
