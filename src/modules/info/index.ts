@@ -3,14 +3,17 @@ import config from '@/config/index.js';
 import { bindThis } from '@/decorators.js';
 import type Message from '@/message.js';
 import Module from '@/module.js';
+import { parseInfoCommand } from './format.js';
 import {
-  formatMasterInfo,
-  formatPublicInfo,
-  type InfoDatabaseStats,
-  type InfoModuleStates,
-  type InfoSnapshot,
-  isInfoCommandText,
-} from './format.js';
+  renderInfoError,
+  renderMasterInfo,
+  renderPublicInfo,
+} from './render.js';
+import type {
+  InfoDatabaseStats,
+  InfoModuleStates,
+  InfoSnapshot,
+} from './types.js';
 import {
   getGcStats,
   getVersion,
@@ -75,22 +78,26 @@ export default class InfoModule extends Module {
 
   @bindThis
   private async mentionHook(msg: Message) {
-    if (!isInfoCommandText(msg.extractedText)) return false;
+    const command = parseInfoCommand(msg.extractedText);
+    if (!command) return false;
 
     try {
       const isMaster =
         msg.user.username === config.bot.master && msg.user.host === null;
       const snapshot = this.collectSnapshot();
+      const body = isMaster
+        ? renderMasterInfo(snapshot, command)
+        : renderPublicInfo(snapshot);
       if (isMaster && !msg.isChat && msg.channelId) {
         await this.ai.post({
-          text: `@${msg.user.username}\n${formatMasterInfo(snapshot)}`,
+          text: `@${msg.user.username}\n${body}`,
           visibility: 'specified',
           visibleUserIds: [msg.userId],
         });
         msg.reply('詳細な診断情報は指定公開ノートで送信しました。');
       } else {
         msg.reply(
-          isMaster ? formatMasterInfo(snapshot) : formatPublicInfo(snapshot),
+          body,
           isMaster && !msg.isChat
             ? { visibility: 'specified', visibleUserIds: [msg.userId] }
             : undefined
@@ -102,7 +109,7 @@ export default class InfoModule extends Module {
         'Error in info mentionHook:',
         error instanceof Error ? error.message : String(error)
       );
-      msg.reply('⚠️ 情報の取得中にエラーが発生しました。');
+      msg.reply(renderInfoError());
       return { reaction: '❌' };
     }
   }

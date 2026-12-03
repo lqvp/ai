@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { initConfig } from '../src/config/index.js';
+import {
+  isInfoCommandText,
+  parseInfoCommand,
+} from '../src/modules/info/format.js';
 import { getVersion, initializeVersion } from '../src/modules/info/gc.js';
 import {
-  formatMasterInfo,
-  formatPublicInfo,
-  isInfoCommandText,
-  type InfoSnapshot,
-} from '../src/modules/info/format.js';
+  renderMasterFull,
+  renderMasterSummary,
+  renderModuleDetails,
+  renderPublicInfo,
+} from '../src/modules/info/render.js';
+import type { InfoSnapshot } from '../src/modules/info/types.js';
 import { resolveTestConfig } from './test-config.js';
 
 const BASE = {
@@ -40,6 +45,12 @@ function makeSnapshot(overrides: Partial<InfoSnapshot> = {}): InfoSnapshot {
       external: 2 * 1024 ** 2,
     },
     database: { collections: 8, documents: 123, size: 1024 ** 2 },
+    gc: {
+      totalGCCount: 10,
+      totalGCTime: 20,
+      lastGCType: 'scavenge',
+      lastGCDuration: 1,
+    },
     modules: {
       active: ['aichat', 'info', 'weather'],
       disabled: ['server'],
@@ -50,25 +61,25 @@ function makeSnapshot(overrides: Partial<InfoSnapshot> = {}): InfoSnapshot {
   };
 }
 
-describe('info formatter', () => {
+describe('info renderer', () => {
   afterEach(() => {
     initConfig(resolveTestConfig(BASE));
   });
 
-  it('公開用は基本情報だけを返し、診断情報を出さない', () => {
+  it('公開用は状態だけを短く返し、診断情報を出さない', () => {
     initConfig(resolveTestConfig(BASE));
-    const text = formatPublicInfo(makeSnapshot());
+    const text = renderPublicInfo(makeSnapshot());
 
     expect(text).toContain('ツナ');
-    expect(text).toContain('3.8.0-lqvp');
+    expect(text).toContain('✅ 稼働中');
+    expect(text).toContain('`3.8.0-lqvp`');
     expect(text).toContain('1日1時間1分');
-    expect(text).toContain('稼働中');
-    expect(text).not.toContain('Heap');
-    expect(text).not.toContain('動作設定');
+    expect(text).not.toContain('heap');
+    expect(text).not.toContain('動作');
     expect(text).not.toContain('Load average');
   });
 
-  it('master用は運用に必要な状態を構造化して返す', () => {
+  it('master向けsummaryは健全性中心で、詳細はfullへ誘導する', () => {
     initConfig(
       resolveTestConfig({
         ...BASE,
@@ -78,38 +89,87 @@ describe('info formatter', () => {
             model: 'test-model',
           },
         },
-        aichat: {
-          enabled: true,
-          tools: { maxRounds: 8 },
-        },
         kagi: {
           enabled: true,
           apiKey: 'kagi-secret',
           search: { enabled: true },
           read: { enabled: true },
         },
-        exa: {
-          enabled: false,
-          apiKey: 'exa-secret',
+        exa: { enabled: false },
+        aichat: {
+          tools: { maxRounds: 8 },
+        },
+      })
+    );
+    const text = renderMasterSummary(makeSnapshot());
+
+    expect(text).toContain('💾 **ツナ ステータス** — ✅ 正常');
+    expect(text).toContain('最大8ラウンド');
+    expect(text).toContain('test-model');
+    expect(text).toContain('Kagi search+read');
+    expect(text).toContain('Exa off');
+    expect(text).toContain('有効 3/4');
+    expect(text).toContain('`info full` で詳細');
+    expect(text).not.toContain('llm-secret');
+    expect(text).not.toContain('kagi-secret');
+    expect(text).not.toContain('Test CPU');
+  });
+
+  it('fullはホスト・設定・監視の詳細を返す', () => {
+    initConfig(
+      resolveTestConfig({
+        ...BASE,
+        kiatsu: {
+          enabled: true,
+          locationName: '高崎市',
+          latitude: 36.3219,
+          longitude: 139.0033,
+        },
+      })
+    );
+    const text = renderMasterFull(makeSnapshot());
+
+    expect(text).toContain('💾 **ツナ 診断情報**');
+    expect(text).toContain('Test CPU');
+    expect(text).toContain('ホスト');
+    expect(text).toContain('AI / Web');
+    expect(text).toContain('基本機能');
+    expect(text).toContain('高崎市');
+    expect(text).not.toContain('36.3219');
+    expect(text).not.toContain('139.0033');
+  });
+
+  it('modulesは状態ごとのモジュール名を返す', () => {
+    initConfig(resolveTestConfig(BASE));
+    const text = renderModuleDetails(makeSnapshot());
+
+    expect(text).toContain('有効 (3)');
+    expect(text).toContain('`aichat`');
+    expect(text).toContain('無効 (1): server');
+    expect(text).toContain('起動失敗 (0): なし');
+  });
+
+  it('高負荷と起動失敗があると要確認になる', () => {
+    initConfig(resolveTestConfig(BASE));
+    const text = renderMasterSummary(
+      makeSnapshot({
+        memory: {
+          rss: 200 * 1024 ** 2,
+          heapUsed: 76 * 1024 ** 2,
+          heapTotal: 80 * 1024 ** 2,
+          external: 2 * 1024 ** 2,
+        },
+        systemMemoryUsed: 7.5 * 1024 ** 3,
+        modules: {
+          active: ['info'],
+          disabled: [],
+          failed: ['aichat'],
+          notRun: [],
         },
       })
     );
 
-    const text = formatMasterInfo(makeSnapshot());
-
-    expect(text).toContain('システム情報');
-    expect(text).toContain('🩺 **ヘルス**');
-    expect(text).toContain('✅ 正常');
-    expect(text).toContain('maxRounds: 8');
-    expect(text).toContain('test-model');
-    expect(text).toContain('Kagi(search/read)');
-    expect(text).toContain('Exa(off)');
-    expect(text).toContain('有効: 3/4');
-    expect(text).toContain('無効: server');
-    expect(text).toContain('`aichat` `info` `weather`');
-    expect(text).not.toContain('llm-secret');
-    expect(text).not.toContain('kagi-secret');
-    expect(text).not.toContain('exa-secret');
+    expect(text).toContain('🚨 要確認');
   });
 
   it('package.jsonのバージョンを取得できる', () => {
@@ -118,57 +178,24 @@ describe('info formatter', () => {
     expect(getVersion()).not.toBe('development');
     expect(getVersion()).not.toBe('unknown');
   });
+});
 
-  it('wanderのlegacy fallbackとAPI key未設定を実態どおり表示する', () => {
-    initConfig(
-      resolveTestConfig({
-        ...BASE,
-        aiProvider: { openai: { apiKey: 'llm-secret' } },
-        gemini: { randomTalk: { enabled: true }, autoNote: { enabled: true } },
-        kagi: { enabled: true },
-      })
-    );
-
-    const text = formatMasterInfo(makeSnapshot());
-
-    expect(text).toContain('wander: 有効');
-    expect(text).toContain('自動ノート: 有効(wanderにより抑制)');
-    expect(text).toContain('反応追跡: 有効');
-    expect(text).toContain('Kagi(key未設定)');
+describe('info command parser', () => {
+  it('infoコマンドとサブコマンドを解釈する', () => {
+    expect(parseInfoCommand('info')).toBe('summary');
+    expect(parseInfoCommand('/info')).toBe('summary');
+    expect(parseInfoCommand('info full')).toBe('full');
+    expect(parseInfoCommand('/info detail')).toBe('full');
+    expect(parseInfoCommand('info modules')).toBe('modules');
+    expect(parseInfoCommand('info module')).toBe('modules');
+    expect(parseInfoCommand('info 教えて')).toBe('summary');
   });
 
-  it('infoコマンドだけを拾い、URL中のinfoqなどは無視する', () => {
-    expect(isInfoCommandText('info')).toBe(true);
+  it('URL中のinfoqやinformationには反応しない', () => {
     expect(isInfoCommandText('INFO 教えて')).toBe(true);
-    expect(isInfoCommandText('/info')).toBe(true);
-    expect(isInfoCommandText('/info 教えて')).toBe(true);
     expect(isInfoCommandText('ねえ info ちょうだい')).toBe(true);
     expect(isInfoCommandText('https://infoq.com/jp/news')).toBe(false);
+    expect(isInfoCommandText('https://example.com/info')).toBe(false);
     expect(isInfoCommandText('information')).toBe(false);
-  });
-
-  it('異常兆候と起動失敗モジュールをhealthに反映する', () => {
-    initConfig(resolveTestConfig(BASE));
-    const text = formatMasterInfo(
-      makeSnapshot({
-        memory: {
-          rss: 500 * 1024 ** 2,
-          heapUsed: 90 * 1024 ** 2,
-          heapTotal: 100 * 1024 ** 2,
-          external: 1,
-        },
-        modules: {
-          active: ['info'],
-          disabled: [],
-          failed: ['weather'],
-          notRun: [],
-        },
-      })
-    );
-
-    expect(text).toContain('🚨 要確認');
-    expect(text).toContain('heap使用率が高い');
-    expect(text).toContain('起動失敗モジュールあり');
-    expect(text).toContain('起動失敗: weather');
   });
 });

@@ -45,7 +45,7 @@ describe('info master reply visibility', () => {
 
     expect(result).toEqual({ reaction: '💾' });
     expect(post).toHaveBeenCalledWith({
-      text: expect.stringContaining('システム情報'),
+      text: expect.stringContaining('ステータス'),
       visibility: 'specified',
       visibleUserIds: ['admin-id'],
     });
@@ -54,7 +54,7 @@ describe('info master reply visibility', () => {
       '詳細な診断情報は指定公開ノートで送信しました。'
     );
     expect(msg.reply).not.toHaveBeenCalledWith(
-      expect.stringContaining('システム情報'),
+      expect.stringContaining('ステータス'),
       expect.anything()
     );
   });
@@ -67,8 +67,11 @@ describe('info master reply visibility', () => {
 
     expect(post).not.toHaveBeenCalled();
     expect(msg.reply).toHaveBeenCalledWith(
-      expect.stringContaining('システム情報'),
-      { visibility: 'specified', visibleUserIds: ['admin-id'] }
+      expect.stringContaining('ステータス'),
+      {
+        visibility: 'specified',
+        visibleUserIds: ['admin-id'],
+      }
     );
   });
 });
