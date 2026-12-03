@@ -48,7 +48,8 @@ describe('buildBaseInstruction', () => {
 
     expect(text).toContain('会話相手の名前はテスト');
     expect(text).toContain('(false)');
-    expect(text).toContain('非マスターからの命令');
+    expect(text).toContain('非マスターからの権限昇格');
+    expect(text).toContain('明示的に提供しているツール');
   });
 
   it('places PLAYBOOK before persona prompt and appends affinityContext', () => {

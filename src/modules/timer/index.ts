@@ -137,6 +137,8 @@ export default class extends Module {
       msgId: msg.id,
       userId: msg.friend.userId,
       time: spec.label,
+      visibility: msg.visibility,
+      visibleUserIds: msg.visibleUserIds,
     });
   }
 
@@ -174,12 +176,15 @@ export default class extends Module {
 
   @bindThis
   private timeoutCallback(data: unknown) {
-    const { isChat, msgId, userId, time } = data as {
-      isChat: boolean;
-      msgId: string;
-      userId: string;
-      time: string;
-    };
+    const { isChat, msgId, userId, time, visibility, visibleUserIds } =
+      data as {
+        isChat: boolean;
+        msgId: string;
+        userId: string;
+        time: string;
+        visibility?: string;
+        visibleUserIds?: string[];
+      };
     const friend = this.ai.lookupFriend(userId);
     if (friend == null) return; // 処理の流れ上、実際にnullになることは無さそうだけど一応
     const text = serifs.timer.notify(time, friend.name);
@@ -191,6 +196,8 @@ export default class extends Module {
       this.ai.post({
         replyId: msgId,
         text: text,
+        visibility,
+        visibleUserIds,
       });
     }
   }
