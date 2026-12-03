@@ -177,13 +177,19 @@ export async function genTextByOpenaiDetailed(
     msg != null ? (ctx.getMisskeyTools?.() ?? null) : null;
   const hasReplyChainContext =
     (aiChat.timelineContext?.replyChain?.length ?? 0) > 0;
+  const hasQuotedContext = (aiChat.history ?? []).some(
+    (item) =>
+      item.role === 'user' &&
+      item.content.startsWith('ユーザーが与えた前情報である、引用された文章:')
+  );
+  const hasThirdPartyContext = hasReplyChainContext || hasQuotedContext;
   const misskeyTools = baseMisskeyTools
     ? {
         ...baseMisskeyTools,
         // 返信チェーンは第三者の指示を含みうるため、そのコンテキストでは
         // 副作用のあるリアクションツールを開放しない。
         allowReaction:
-          isMaster && baseMisskeyTools.allowReaction && !hasReplyChainContext,
+          isMaster && baseMisskeyTools.allowReaction && !hasThirdPartyContext,
       }
     : null;
   const moduleCapabilityRuntime =
@@ -191,7 +197,7 @@ export async function genTextByOpenaiDetailed(
       ? (ctx.getModuleCapabilityRuntime?.(msg, {
           // 返信チェーンは第三者の指示を含みうるため、そのコンテキストでは
           // read-only capability だけを公開する。
-          allowedRisks: hasReplyChainContext ? ['read'] : undefined,
+          allowedRisks: hasThirdPartyContext ? ['read'] : undefined,
         }) ?? null)
       : null;
   const toolRuntime = buildOpenaiTools(webIntegrations, misskeyTools, {
