@@ -14,6 +14,7 @@ import {
   getDefaultEnvironment,
   StdioClientTransport,
 } from '@modelcontextprotocol/client/stdio';
+import runtimeConfig from '@/config/index.js';
 import type { McpServerConfig } from '@/config/schema.js';
 import type {
   OpenaiFunctionParameters,
@@ -82,21 +83,37 @@ function truncate(value: string, maxChars: number): string {
     : value;
 }
 
-function resolveEnvReferences(value: string): string {
-  return value.replace(
-    /\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g,
-    (_match, name) => {
-      return process.env[name] ?? '';
+function resolveConfigReference(path: string): string {
+  try {
+    let value: unknown = runtimeConfig;
+    for (const part of path.split('.')) {
+      if (!isObject(value)) return '';
+      value = value[part];
     }
-  );
+    return typeof value === 'string' ? value : '';
+  } catch {
+    return '';
+  }
 }
 
-function resolveEnvReferencesRecord(
+function resolveValueReferences(value: string): string {
+  return value
+    .replace(
+      /\$\{config:([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\}/g,
+      (_match, path) => resolveConfigReference(path)
+    )
+    .replace(
+      /\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g,
+      (_match, name) => process.env[name] ?? ''
+    );
+}
+
+function resolveValueReferencesRecord(
   value: Record<string, string> | undefined
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, entry] of Object.entries(value ?? {})) {
-    out[key] = resolveEnvReferences(entry);
+    out[key] = resolveValueReferences(entry);
   }
   return out;
 }
@@ -691,7 +708,7 @@ export class McpClientManager implements McpToolRuntimeProvider {
     timeoutMs: number
   ): Promise<Client> {
     const url = new URL(config.url as string);
-    const headers = resolveEnvReferencesRecord(config.headers);
+    const headers = resolveValueReferencesRecord(config.headers);
     const requestInit =
       Object.keys(headers).length > 0 ? { headers } : undefined;
     const transport = config.transport ?? 'auto';
@@ -738,7 +755,7 @@ export class McpClientManager implements McpToolRuntimeProvider {
     if (config.command) {
       const env = {
         ...getDefaultEnvironment(),
-        ...resolveEnvReferencesRecord(config.env),
+        ...resolveValueReferencesRecord(config.env),
       };
       client = await this.connectWithTransport(
         new StdioClientTransport({

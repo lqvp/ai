@@ -10,6 +10,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { initConfig } from '../src/config/index.js';
+import { resolveTestConfig } from './test-config.js';
 import {
   exposeMcpToolName,
   McpClientManager,
@@ -34,7 +36,7 @@ rl.on('line', (line) => {
   }
   if (msg.method === 'tools/list') {
     send({ jsonrpc: '2.0', id: msg.id, result: { tools: [
-      { name: 'echo', description: 'Echo text', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+      { name: 'echo', description: 'Echo text' + (process.env.MCP_CONFIG_REF_VALUE ? ' ' + process.env.MCP_CONFIG_REF_VALUE : ''), inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
       { name: 'echoAdmin', description: 'Admin echo', inputSchema: { type: 'object', properties: {} } },
       { name: 'hidden', description: 'Hidden', inputSchema: { type: 'object', properties: {} } },
       { name: 'protocolError', description: 'Protocol error', inputSchema: { type: 'object', properties: {} } }
@@ -284,6 +286,73 @@ describe('McpClientManager', () => {
     expect(Date.now() - startedAt).toBeLessThan(1000);
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('resolves config references in stdio env values', async () => {
+    initConfig(
+      resolveTestConfig({ kagi: { apiKey: 'config-reference-secret' } })
+    );
+    const manager = createManager({
+      allowTools: ['echo'],
+      env: {
+        MCP_CONFIG_REF_VALUE: '${config:integrations.kagi.apiKey}',
+      },
+    });
+    const runtime = await manager.createRuntime({ isMaster: true });
+    expect(runtime.getToolSpecs()[0]?.function.description).toContain(
+      'config-reference-secret'
+    );
+  });
+
+  it('resolves config references through hyphenated key segments', async () => {
+    initConfig(
+      resolveTestConfig({
+        aichat: {
+          tools: {
+            mcpServers: {
+              'shared-server': {
+                command: process.execPath,
+                env: { API_KEY: 'hyphenated-config-secret' },
+              },
+            },
+          },
+        },
+      })
+    );
+    const manager = createManager({
+      allowTools: ['echo'],
+      env: {
+        MCP_CONFIG_REF_VALUE:
+          '${config:aichat.tools.mcpServers.shared-server.env.API_KEY}',
+      },
+    });
+    const runtime = await manager.createRuntime({ isMaster: true });
+    expect(runtime.getToolSpecs()[0]?.function.description).toContain(
+      'hyphenated-config-secret'
+    );
+  });
+
+  it('resolves env references nested inside config references', async () => {
+    process.env.MCP_NESTED_TOKEN = 'nested-env-secret';
+    try {
+      initConfig(
+        resolveTestConfig({
+          kagi: { apiKey: '${env:MCP_NESTED_TOKEN}' },
+        })
+      );
+      const manager = createManager({
+        allowTools: ['echo'],
+        env: {
+          MCP_CONFIG_REF_VALUE: '${config:integrations.kagi.apiKey}',
+        },
+      });
+      const runtime = await manager.createRuntime({ isMaster: true });
+      expect(runtime.getToolSpecs()[0]?.function.description).toContain(
+        'nested-env-secret'
+      );
+    } finally {
+      delete process.env.MCP_NESTED_TOKEN;
+    }
   });
 
   it('does not wait for a pending SSE connection during close', async () => {

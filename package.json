@@ -1,5 +1,5 @@
 {
-  "_v": "3.9.0-lqvp",
+  "_v": "3.10.0-lqvp",
   "type": "module",
   "main": "./built/index.js",
   "packageManager": "pnpm@12.26.0",

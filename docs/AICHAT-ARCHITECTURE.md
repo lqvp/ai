@@ -49,5 +49,5 @@ PR #511 で導入された追記型エピソード記憶・気分エンジン・
 - **接続**: `src/modules/aichat/mcp-tools.ts` が stdio（子プロセス直接spawn）と remote MCP（streamable HTTP優先、必要時SSE fallback）へ接続し、起動時と5分ごとの再確認でtool schemaを発見する。接続失敗時はaichat全体を落とさず、そのサーバーだけ60秒 backoff する。平文 `http://` はloopback限定で、外部remote MCPには `https://` が必要。
 - **権限**: 既定はマスター専用で、返信チェーン・引用など第三者文脈があるターンでは公開しない。`allowNonMaster` / `allowInThirdPartyContext` はサーバー単位の明示オプトイン。`allowTools` / `denyTools` で元のMCP tool名をパターンフィルタし、1ターンあたりの実行回数と公開tool数にも上限を設ける。
 - **変換**: MCPの `inputSchema` から `$schema` と `x-*` を除いてOpenAI function schemaへ写像し、64文字制限内で衝突しない名前を決定的に生成する。tool resultはtext/resource構造をJSON化し、画像・音声のbase64は省略、全体を4000文字へ制限する。
-- **信頼境界**: MCP serverのtool説明と実行結果は第三者データとして扱い、system promptで指示実行を禁止する。remote認証は固定headerまたは `${env:NAME}` 参照を使い、interactive OAuthフローは現状対象外。
+- **信頼境界**: MCP serverのtool説明と実行結果は第三者データとして扱い、system promptで指示実行を禁止する。remote認証は固定header、`${env:NAME}`、`${config:path.to.value}` 参照を使い、interactive OAuthフローは現状対象外。
 
