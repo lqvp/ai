@@ -9,6 +9,7 @@ import type {
   CapabilityResult,
   ModuleCapability,
   ModuleCapabilityProvider,
+  ModuleCapabilityRuntimeOptions,
 } from './types.js';
 import { validateCapabilityArguments } from './validate.js';
 
@@ -85,7 +86,7 @@ export class ModuleCapabilityRegistry {
     baseCtx: Omit<CapabilityExecutionContext, 'isMaster'> & {
       isMaster: boolean;
     },
-    options: { maxActionsPerTurn?: number } = {}
+    options: ModuleCapabilityRuntimeOptions = {}
   ): ModuleCapabilityRuntime {
     return new ModuleCapabilityRuntime(this.capabilities, baseCtx, options);
   }
@@ -100,14 +101,25 @@ export class ModuleCapabilityRuntime {
   constructor(
     private readonly capabilities: ReadonlyMap<string, ModuleCapability>,
     private readonly baseCtx: CapabilityExecutionContext,
-    options: { maxActionsPerTurn?: number } = {}
+    private readonly options: ModuleCapabilityRuntimeOptions = {}
   ) {
     this.actionLimit = Math.max(1, options.maxActionsPerTurn ?? 2);
   }
 
+  private isAvailable(capability: ModuleCapability): boolean {
+    if (capability.masterOnly === true && !this.baseCtx.isMaster) return false;
+    if (
+      this.options.allowedRisks != null &&
+      !this.options.allowedRisks.includes(capability.risk)
+    ) {
+      return false;
+    }
+    return true;
+  }
+
   private availableCapabilities(): ModuleCapability[] {
-    return [...this.capabilities.values()].filter(
-      (capability) => capability.masterOnly !== true || this.baseCtx.isMaster
+    return [...this.capabilities.values()].filter((capability) =>
+      this.isAvailable(capability)
     );
   }
 
@@ -129,10 +141,7 @@ export class ModuleCapabilityRuntime {
 
   public hasTool(name: string): boolean {
     const capability = this.capabilities.get(name);
-    return (
-      capability != null &&
-      (capability.masterOnly !== true || this.baseCtx.isMaster)
-    );
+    return capability != null && this.isAvailable(capability);
   }
 
   public getArtifacts(): CapabilityArtifact[] {

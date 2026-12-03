@@ -162,6 +162,25 @@ describe('ModuleCapabilityRuntime', () => {
     ]);
   });
 
+  it('filters exposed capabilities by allowed risks', async () => {
+    const cap = capability({ risk: 'private-write' });
+    const registry = new ModuleCapabilityRegistry([
+      { getModuleCapabilities: () => [cap] },
+    ]);
+    const readOnlyRuntime = registry.createRuntime(executionContext(), {
+      allowedRisks: ['read'],
+    });
+
+    expect(readOnlyRuntime.getToolSpecs()).toEqual([]);
+    expect(
+      await readOnlyRuntime.execute(call('test_capability', { value: 2 }))
+    ).toContain('not available');
+    expect(cap.execute).not.toHaveBeenCalled();
+    expect(
+      registry.createRuntime(executionContext()).getToolSpecs()
+    ).toHaveLength(1);
+  });
+
   it('hides master-only capabilities from non-master users', async () => {
     const cap = capability({ masterOnly: true });
     const registry = new ModuleCapabilityRegistry([

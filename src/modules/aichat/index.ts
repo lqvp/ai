@@ -243,7 +243,7 @@ export default class extends Module {
           allowReaction: toolsConfig?.allowReaction !== false,
         };
       },
-      getModuleCapabilityRuntime: (msg) => {
+      getModuleCapabilityRuntime: (msg, runtimeOptions) => {
         if (config.aichat.orchestrator?.enabled !== true) return null;
         return this.capabilityRegistry.createRuntime(
           {
@@ -255,6 +255,7 @@ export default class extends Module {
           {
             maxActionsPerTurn:
               config.aichat.orchestrator.maxActionsPerTurn ?? 2,
+            allowedRisks: runtimeOptions?.allowedRisks,
           }
         );
       },

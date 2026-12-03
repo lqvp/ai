@@ -32,6 +32,12 @@ export type CapabilityExecutionContext = {
   log: (message: string) => void;
 };
 
+export type ModuleCapabilityRuntimeOptions = {
+  maxActionsPerTurn?: number;
+  /** 指定時はこのriskのcapabilityだけを公開する。 */
+  allowedRisks?: CapabilityRisk[];
+};
+
 export type ModuleCapability = {
   /** OpenAI tool 名。module_action 形式を推奨する。 */
   name: string;

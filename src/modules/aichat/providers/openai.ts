@@ -187,7 +187,13 @@ export async function genTextByOpenaiDetailed(
       }
     : null;
   const moduleCapabilityRuntime =
-    msg != null ? (ctx.getModuleCapabilityRuntime?.(msg) ?? null) : null;
+    msg != null
+      ? (ctx.getModuleCapabilityRuntime?.(msg, {
+          // 返信チェーンは第三者の指示を含みうるため、そのコンテキストでは
+          // read-only capability だけを公開する。
+          allowedRisks: hasReplyChainContext ? ['read'] : undefined,
+        }) ?? null)
+      : null;
   const toolRuntime = buildOpenaiTools(webIntegrations, misskeyTools, {
     allowWebTools,
     allowMisskeyTools: misskeyTools != null,
