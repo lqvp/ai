@@ -681,10 +681,15 @@ function isLoopbackHostname(hostname: string): boolean {
     .replace(/^\[|\]$/g, '')
     .replace(/\.$/, '')
     .toLowerCase();
+  if (normalized === 'localhost' || normalized === '::1') return true;
+  const parts = normalized.split('.');
   return (
-    normalized === 'localhost' ||
-    normalized === '::1' ||
-    normalized.startsWith('127.')
+    parts.length === 4 &&
+    parts[0] === '127' &&
+    parts.every((part) => {
+      if (!/^\d{1,3}$/.test(part)) return false;
+      return Number(part) <= 255;
+    })
   );
 }
 

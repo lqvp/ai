@@ -335,6 +335,34 @@ describe('resolveConfig', () => {
           tools: {
             mcpServers: {
               invalid: {
+                url: 'http://127.example.com/mcp',
+              },
+            },
+          },
+        },
+      })
+    ).toThrow(/平文 http:\/\/ は loopback/);
+    expect(
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              local: {
+                url: 'http://127.0.0.1:3000/mcp',
+              },
+            },
+          },
+        },
+      }).aichat.tools?.mcpServers?.local.url
+    ).toBe('http://127.0.0.1:3000/mcp');
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: {
+          tools: {
+            mcpServers: {
+              invalid: {
                 command: 'npx',
                 ...({ unknownKey: true } as Record<string, unknown>),
               },
