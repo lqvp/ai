@@ -280,6 +280,35 @@ describe('McpClientManager', () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
+  it('does not wait for a pending SSE connection during close', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(': open\n\n');
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve)
+    );
+    const { port } = server.address() as AddressInfo;
+    const manager = new McpClientManager(
+      {
+        sse: {
+          url: `http://127.0.0.1:${port}/sse`,
+          transport: 'sse',
+          timeoutMs: 10_000,
+        },
+      },
+      { log: () => {}, clientName: 'test-client', clientVersion: '1.0.0' }
+    );
+    managers.push(manager);
+
+    void manager.createRuntime({ isMaster: true });
+    const startedAt = Date.now();
+    await manager.close();
+    expect(Date.now() - startedAt).toBeLessThan(1000);
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
   it('enforces the per-turn call limit for each server', async () => {
     const manager = createManager({ allowTools: ['echo'], maxCallsPerTurn: 1 });
     const runtime = await manager.createRuntime({ isMaster: true });

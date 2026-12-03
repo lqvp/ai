@@ -544,7 +544,6 @@ export class McpClientManager implements McpToolRuntimeProvider {
 
   public async close(): Promise<void> {
     this.closed = true;
-    const pending = [...this.connectPromises.values()];
     const servers = [...this.connectedServers.values()];
     const connectingTransports = [...this.connectingTransports];
     this.connectedServers.clear();
@@ -558,10 +557,7 @@ export class McpClientManager implements McpToolRuntimeProvider {
     ];
     // shutdown中にMCP接続待ちでDB保存へ到達しない事態を避けるため、
     // 終了処理全体を強制終了猶予より短く制限する。
-    await settleWithTimeout(
-      Promise.allSettled([...pending, ...closeOperations]),
-      3_000
-    );
+    await settleWithTimeout(Promise.allSettled(closeOperations), 3_000);
   }
 
   private async ensureServer(
