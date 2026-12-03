@@ -45,7 +45,7 @@ function isPromise(p: unknown): p is Promise<unknown> {
 
 export function initializeVersion(): void {
   try {
-    const pkg = require('../../package.json');
+    const pkg = require('../../../package.json');
     version = pkg._v || pkg.version || 'development';
   } catch {
     version = 'development';
