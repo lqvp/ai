@@ -73,20 +73,29 @@ export function safeConfigValue<T>(
  * URL中の `infoq` や `information` には反応しない。
  */
 export function parseInfoCommand(text: string): InfoCommandKind | null {
-  const match = /(?:^|\s)\/?info/i.exec(text);
-  if (!match) return null;
+  const tokens = text.trim().split(/\s+/).filter(Boolean);
 
-  const commandEnd = match.index + match[0].length;
-  const nextChar = text[commandEnd];
-  // `information` や `info.example.com` はコマンドではない。
-  // 日本語や句読点が直後に続く場合はコマンドとして扱う。
-  if (nextChar && /[A-Za-z0-9_./-]/.test(nextChar)) return null;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    const lower = token.toLowerCase();
+    let suffix: string | null = null;
+    if (lower.startsWith('/info')) suffix = token.slice('/info'.length);
+    else if (lower.startsWith('info')) suffix = token.slice('info'.length);
+    if (suffix == null) continue;
 
-  const rest = text.slice(commandEnd).trimStart();
-  const subcommand = rest.split(/\s+/)[0]?.toLowerCase();
-  if (subcommand === 'full' || subcommand === 'detail') return 'full';
-  if (subcommand === 'modules' || subcommand === 'module') return 'modules';
-  return 'summary';
+    // `information` / `info.example.com` / `info@example.com` はコマンドではない。
+    // 日本語や句読点が直後に続く場合はコマンドとして扱う。
+    if (suffix && /[A-Za-z0-9_.@/-]/.test(suffix[0])) continue;
+
+    if (suffix === '') {
+      const subcommand = tokens[i + 1]?.toLowerCase();
+      if (subcommand === 'full' || subcommand === 'detail') return 'full';
+      if (subcommand === 'modules' || subcommand === 'module') return 'modules';
+    }
+    return 'summary';
+  }
+
+  return null;
 }
 
 export function isInfoCommandText(text: string): boolean {

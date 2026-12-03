@@ -201,5 +201,7 @@ describe('info command parser', () => {
     expect(isInfoCommandText('https://example.com/info')).toBe(false);
     expect(isInfoCommandText('information')).toBe(false);
     expect(isInfoCommandText('info.example.com について教えて')).toBe(false);
+    expect(isInfoCommandText('info@example.com について教えて')).toBe(false);
+    expect(parseInfoCommand('info.example.com /info full')).toBe('full');
   });
 });
