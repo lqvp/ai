@@ -304,6 +304,57 @@ describe('McpClientManager', () => {
     );
   });
 
+  it('resolves config references through hyphenated key segments', async () => {
+    initConfig(
+      resolveTestConfig({
+        aichat: {
+          tools: {
+            mcpServers: {
+              'shared-server': {
+                command: process.execPath,
+                env: { API_KEY: 'hyphenated-config-secret' },
+              },
+            },
+          },
+        },
+      })
+    );
+    const manager = createManager({
+      allowTools: ['echo'],
+      env: {
+        MCP_CONFIG_REF_VALUE:
+          '${config:aichat.tools.mcpServers.shared-server.env.API_KEY}',
+      },
+    });
+    const runtime = await manager.createRuntime({ isMaster: true });
+    expect(runtime.getToolSpecs()[0]?.function.description).toContain(
+      'hyphenated-config-secret'
+    );
+  });
+
+  it('resolves env references nested inside config references', async () => {
+    process.env.MCP_NESTED_TOKEN = 'nested-env-secret';
+    try {
+      initConfig(
+        resolveTestConfig({
+          kagi: { apiKey: '${env:MCP_NESTED_TOKEN}' },
+        })
+      );
+      const manager = createManager({
+        allowTools: ['echo'],
+        env: {
+          MCP_CONFIG_REF_VALUE: '${config:integrations.kagi.apiKey}',
+        },
+      });
+      const runtime = await manager.createRuntime({ isMaster: true });
+      expect(runtime.getToolSpecs()[0]?.function.description).toContain(
+        'nested-env-secret'
+      );
+    } finally {
+      delete process.env.MCP_NESTED_TOKEN;
+    }
+  });
+
   it('does not wait for a pending SSE connection during close', async () => {
     const server = createServer((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });

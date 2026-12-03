@@ -99,12 +99,12 @@ function resolveConfigReference(path: string): string {
 function resolveValueReferences(value: string): string {
   return value
     .replace(
-      /\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g,
-      (_match, name) => process.env[name] ?? ''
+      /\$\{config:([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\}/g,
+      (_match, path) => resolveConfigReference(path)
     )
     .replace(
-      /\$\{config:([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\}/g,
-      (_match, path) => resolveConfigReference(path)
+      /\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g,
+      (_match, name) => process.env[name] ?? ''
     );
 }
 
