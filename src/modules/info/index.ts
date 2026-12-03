@@ -82,10 +82,12 @@ export default class InfoModule extends Module {
         msg.user.username === config.bot.master && msg.user.host === null;
       const snapshot = this.collectSnapshot();
       if (isMaster && !msg.isChat && msg.channelId) {
-        await this.ai.sendMessage(msg.userId, {
-          text: formatMasterInfo(snapshot),
+        await this.ai.post({
+          text: `@${msg.user.username}\n${formatMasterInfo(snapshot)}`,
+          visibility: 'specified',
+          visibleUserIds: [msg.userId],
         });
-        msg.reply('詳細な診断情報はチャットに送信しました。');
+        msg.reply('詳細な診断情報は指定公開ノートで送信しました。');
       } else {
         msg.reply(
           isMaster ? formatMasterInfo(snapshot) : formatPublicInfo(snapshot),

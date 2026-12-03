@@ -13,16 +13,16 @@ function setup() {
     })
   );
 
-  const sendMessage = vi.fn().mockResolvedValue({});
+  const post = vi.fn().mockResolvedValue({});
   const module = new InfoModule();
   (module as any).ai = {
     account: { name: 'ツナ' },
     modules: [],
     getDatabaseStats: () => ({ collections: 1, documents: 2, size: 3 }),
-    sendMessage,
+    post,
   };
 
-  return { module, sendMessage };
+  return { module, post };
 }
 
 function masterMessage(channelId: string | null) {
@@ -37,18 +37,21 @@ function masterMessage(channelId: string | null) {
 }
 
 describe('info master reply visibility', () => {
-  it('チャンネル内では診断をチャットへ送り、公開返信には出さない', async () => {
-    const { module, sendMessage } = setup();
+  it('チャンネル内では診断を指定公開ノートへ送り、公開返信には出さない', async () => {
+    const { module, post } = setup();
     const msg = masterMessage('channel-1');
 
     const result = await (module as any).mentionHook(msg);
 
     expect(result).toEqual({ reaction: '💾' });
-    expect(sendMessage).toHaveBeenCalledWith('admin-id', {
+    expect(post).toHaveBeenCalledWith({
       text: expect.stringContaining('システム情報'),
+      visibility: 'specified',
+      visibleUserIds: ['admin-id'],
     });
+    expect(post.mock.calls[0][0].text).toMatch(/^@admin\n/);
     expect(msg.reply).toHaveBeenCalledWith(
-      '詳細な診断情報はチャットに送信しました。'
+      '詳細な診断情報は指定公開ノートで送信しました。'
     );
     expect(msg.reply).not.toHaveBeenCalledWith(
       expect.stringContaining('システム情報'),
@@ -57,12 +60,12 @@ describe('info master reply visibility', () => {
   });
 
   it('チャンネル外では診断を指定公開で返す', async () => {
-    const { module, sendMessage } = setup();
+    const { module, post } = setup();
     const msg = masterMessage(null);
 
     await (module as any).mentionHook(msg);
 
-    expect(sendMessage).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
     expect(msg.reply).toHaveBeenCalledWith(
       expect.stringContaining('システム情報'),
       { visibility: 'specified', visibleUserIds: ['admin-id'] }
