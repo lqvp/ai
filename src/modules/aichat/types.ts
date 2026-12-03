@@ -54,6 +54,8 @@ export type ApiErrorResponse = {
 export type ProviderTextSuccess = {
   text: string;
   metadataSuffix: string;
+  /** module capability が生成した Drive file 等の返信添付物 */
+  attachments?: { id: string; filename?: string; role?: string }[];
 };
 
 export type ProviderDetailedResponse =

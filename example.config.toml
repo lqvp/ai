@@ -88,6 +88,16 @@ allowNonMasterWebTools = false # 非マスターユーザーに Web 検索・URL
 [aichat.tools]
 maxRounds = 6 # 1回の生成で許可するツール呼び出しラウンド数
 
+# 自然言語モジュール実行オーケストレータ
+# enabled=true の場合、既存keywordに一致しなかった自然文メンションをaichat fallbackへ通し、
+# 対応モジュールをOpenAI互換tool calling経由で実行します。hybrid は既存exact keywordを優先し、
+# full はcapability化済みモジュールの旧keyword hookを止めて完全一致語もLLM経由にします。
+# 現在のcapability対象: fortune / dice / weather / timer
+# [aichat.orchestrator]
+# enabled = false
+# mode = "hybrid"
+# maxActionsPerTurn = 2
+
 # Misskey操作ツール - LLMがノート検索・ユーザー検索・リアクションを自律的に使う
 # 読み取り系は全ユーザー / リアクションはマスター専用だが返信チェーン文脈では無効 / OpenAI互換プロバイダー
 [aichat.tools.misskey]

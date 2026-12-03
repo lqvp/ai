@@ -100,6 +100,8 @@ describe('weather format', () => {
     expect(text).toContain('$[fg.color=4169e1 12℃]');
     expect(text).toContain('12-18時');
     expect(text).toContain('おはよう');
+    expect(text).toContain('https://open-meteo.com/');
+    expect(text).toContain('https://creativecommons.org/licenses/by/4.0/');
   });
 
   it('omits rain section when absent and shows noTemp for missing temperatures', () => {

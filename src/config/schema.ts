@@ -69,6 +69,13 @@ export type AichatConfig = {
     maxRounds?: number;
     misskey?: MisskeyToolsConfig;
   };
+  /** モジュール機能をLLM toolとして自然言語実行するオーケストレータ */
+  orchestrator?: {
+    enabled?: boolean;
+    /** hybrid: 既存exact keyword優先 / full: capability化済み旧keywordもLLM経由 */
+    mode?: 'hybrid' | 'full';
+    maxActionsPerTurn?: number;
+  };
   autoNote?: AutoNoteConfig;
   randomTalk?: RandomTalkConfig;
   chat?: AichatChatConfig;
@@ -400,6 +407,11 @@ const CONFIG_SCHEMA: SchemaNode = {
         enabled: 'boolean',
         allowReaction: 'boolean',
       },
+    },
+    orchestrator: {
+      enabled: 'boolean',
+      mode: 'string',
+      maxActionsPerTurn: 'integer',
     },
     autoNote: {
       enabled: 'boolean',
@@ -866,6 +878,28 @@ function validateAichatFeatureSection(
 
   if (isObject(aichat.tools)) {
     validatePositive(aichat.tools, 'maxRounds', 'aichat.tools', issues);
+  }
+
+  if (isObject(aichat.orchestrator)) {
+    const orchestrator = aichat.orchestrator;
+    if (
+      orchestrator.mode !== undefined &&
+      orchestrator.mode !== 'hybrid' &&
+      orchestrator.mode !== 'full'
+    ) {
+      issues.push(
+        'aichat.orchestrator.mode は hybrid または full で指定してください'
+      );
+    }
+    validateRange(
+      orchestrator,
+      'maxActionsPerTurn',
+      'aichat.orchestrator',
+      1,
+      5,
+      issues,
+      true
+    );
   }
 
   if (isObject(aichat.engagement)) {

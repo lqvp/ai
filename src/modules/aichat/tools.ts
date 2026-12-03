@@ -1,3 +1,4 @@
+import type { ModuleCapabilityRuntime } from '@/capabilities/runtime.js';
 import type { Config } from '@/config/index.js';
 import { exaContents, exaSearch } from '@/utils/exa.js';
 import {
@@ -44,6 +45,7 @@ export type BuildOpenaiToolsOptions = {
   allowWebTools?: boolean;
   allowMisskeyTools?: boolean;
   maxRounds?: number;
+  moduleRuntime?: ModuleCapabilityRuntime | null;
 };
 
 function objectTool(
@@ -252,6 +254,10 @@ export function buildOpenaiTools(
     tools.push(...buildMisskeyToolSpecs(misskeyTools));
   }
 
+  if (options.moduleRuntime) {
+    tools.push(...options.moduleRuntime.getToolSpecs());
+  }
+
   const maxRoundsRaw = options.maxRounds;
   const parsedMaxRounds =
     typeof maxRoundsRaw === 'number' && !Number.isNaN(maxRoundsRaw)
@@ -286,7 +292,8 @@ export async function executeToolCall(
   integrations: WebIntegrationConfigs | undefined,
   misskeyTools?: MisskeyToolContext | null,
   allowedTools?: ReadonlySet<string>,
-  webContext?: WebToolContext
+  webContext?: WebToolContext,
+  moduleRuntime?: ModuleCapabilityRuntime | null
 ): Promise<string> {
   if (allowedTools && !allowedTools.has(call.function.name)) {
     return `Error: tool "${call.function.name}" is not allowed.`;
@@ -327,6 +334,9 @@ export async function executeToolCall(
   ];
   if (misskeyTools && misskeyToolNames.includes(call.function.name)) {
     return executeMisskeyToolCall(call.function.name, call, misskeyTools);
+  }
+  if (moduleRuntime?.hasTool(call.function.name)) {
+    return moduleRuntime.execute(call);
   }
   return `Error: unknown tool "${call.function.name}".`;
 }
