@@ -42,6 +42,8 @@ export type WebIntegrationConfigs = {
   kagi?: Config['integrations']['kagi'];
 };
 
+const MAX_OPENAI_TOOLS = 128;
+
 export type BuildOpenaiToolsOptions = {
   allowWebTools?: boolean;
   allowMisskeyTools?: boolean;
@@ -269,9 +271,10 @@ export function buildOpenaiTools(
       ? Math.floor(maxRoundsRaw)
       : 6;
 
+  const cappedTools = tools.slice(0, MAX_OPENAI_TOOLS);
   return {
-    tools,
-    hasAnyTool: tools.length > 0,
+    tools: cappedTools,
+    hasAnyTool: cappedTools.length > 0,
     maxRounds: Math.max(1, parsedMaxRounds),
   };
 }
