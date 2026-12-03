@@ -656,7 +656,7 @@ export default class 藍 {
 
     for (const module of this.modules) {
       try {
-        module.dispose();
+        await module.dispose();
       } catch (err) {
         this.log(`Failed to dispose module "${module.name}": ${String(err)}`);
       }

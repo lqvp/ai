@@ -433,13 +433,13 @@ export default class extends Module {
     };
   }
 
-  protected onDispose(): void {
+  protected async onDispose(): Promise<void> {
     this.mainStream?.dispose();
     this.mainStream = undefined;
     this.reactionFollowUp?.dispose();
     const manager = this.mcpClientManager;
     this.mcpClientManager = undefined;
-    if (manager) void manager.close();
+    if (manager) await manager.close();
   }
 
   @bindThis
