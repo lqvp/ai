@@ -30,6 +30,8 @@ export type ReplyOptions = {
   cw?: string;
   renote?: string;
   immediate?: boolean;
+  visibility?: string;
+  visibleUserIds?: string[];
 };
 
 const USER_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -196,15 +198,15 @@ export default class Message {
     const note = this.note;
     const postData = {
       replyId: note.id,
-      visibility: note.visibility,
-      visibleUserIds: note.visibleUserIds,
+      visibility: opts?.visibility ?? note.visibility,
+      visibleUserIds: opts?.visibleUserIds ?? note.visibleUserIds,
       text: text,
       fileIds: opts?.file ? [opts.file.id] : undefined,
       cw: opts?.cw,
       renoteId: opts?.renote,
     };
 
-    // 元の投稿の公開範囲を維持して返信する
+    // 既定では元の投稿の公開範囲を維持して返信する
     return await this.ai.post(postData);
   }
 

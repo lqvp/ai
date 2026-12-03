@@ -82,7 +82,10 @@ export default class InfoModule extends Module {
         msg.user.username === config.bot.master && msg.user.host === null;
       const snapshot = this.collectSnapshot();
       msg.reply(
-        isMaster ? formatMasterInfo(snapshot) : formatPublicInfo(snapshot)
+        isMaster ? formatMasterInfo(snapshot) : formatPublicInfo(snapshot),
+        isMaster && !msg.isChat
+          ? { visibility: 'specified', visibleUserIds: [msg.userId] }
+          : undefined
       );
       return { reaction: '💾' };
     } catch (error) {
