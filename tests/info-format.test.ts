@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { initConfig } from '../src/config/index.js';
+import { getVersion, initializeVersion } from '../src/modules/info/gc.js';
 import {
   formatMasterInfo,
   formatPublicInfo,
@@ -109,6 +110,13 @@ describe('info formatter', () => {
     expect(text).not.toContain('llm-secret');
     expect(text).not.toContain('kagi-secret');
     expect(text).not.toContain('exa-secret');
+  });
+
+  it('package.jsonのバージョンを取得できる', () => {
+    initializeVersion();
+
+    expect(getVersion()).not.toBe('development');
+    expect(getVersion()).not.toBe('unknown');
   });
 
   it('wanderのlegacy fallbackとAPI key未設定を実態どおり表示する', () => {
