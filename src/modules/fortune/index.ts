@@ -54,7 +54,8 @@ const CANONICAL_FORTUNE_COMMANDS = new Set([
 ]);
 
 export function isCanonicalFortuneCommand(text: string): boolean {
-  return CANONICAL_FORTUNE_COMMANDS.has(text.trim());
+  const normalized = text.trim().replace(/[！!。.〜ー?？]+$/u, '');
+  return CANONICAL_FORTUNE_COMMANDS.has(normalized);
 }
 
 export type FortuneResult = {

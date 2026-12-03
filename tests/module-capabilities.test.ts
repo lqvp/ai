@@ -293,10 +293,12 @@ describe('pilot module helpers', () => {
 
     expect(isCanonicalDiceCommand('2d6')).toBe(true);
     expect(isCanonicalDiceCommand('2d6振って')).toBe(true);
+    expect(isCanonicalDiceCommand('2d6 振って！')).toBe(true);
     expect(
       isCanonicalDiceCommand('2d6を振って、明日の高崎の天気も教えて')
     ).toBe(false);
     expect(isCanonicalFortuneCommand('おみくじ')).toBe(true);
+    expect(isCanonicalFortuneCommand('占い！')).toBe(true);
     expect(isCanonicalFortuneCommand('おみくじを引いて、天気も教えて')).toBe(
       false
     );

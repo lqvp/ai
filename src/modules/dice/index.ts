@@ -24,7 +24,7 @@ export function parseDiceSpec(text: string): DiceSpec | null {
 }
 
 export function isCanonicalDiceCommand(text: string): boolean {
-  return /^[0-9]+[dD][0-9]+(?:を?振って)?$/.test(text.trim());
+  return /^[0-9]+[dD][0-9]+\s*(?:を?振って)?[！!。.〜ー]*$/.test(text.trim());
 }
 
 export function rollDice(spec: DiceSpec): number[] {
