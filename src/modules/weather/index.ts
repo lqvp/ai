@@ -1,4 +1,7 @@
-import { isFullOrchestratorMode } from '@/capabilities/mode.js';
+import {
+  isFullOrchestratorMode,
+  isOrchestratorEnabled,
+} from '@/capabilities/mode.js';
 import type { ModuleCapability } from '@/capabilities/types.js';
 import config from '@/config/index.js';
 import { bindThis } from '@/decorators.js';
@@ -25,6 +28,15 @@ export function normalizeDateLabel(dayInput?: string): string {
   if (['明日', 'あした'].includes(dayInput)) return '明日';
   if (['明後日', 'あさって'].includes(dayInput)) return '明後日';
   return '今日';
+}
+
+const CANONICAL_WEATHER_COMMAND_PATTERN =
+  /^(?:天気予報|天気|てんき)(?:[\s　]+(今日|明日|明後日|あした|あさって))?(?:[\s　]+([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}a-zA-Z0-9]+))?$/u;
+
+export function parseCanonicalWeatherCommand(
+  text: string
+): RegExpMatchArray | null {
+  return text.trim().match(CANONICAL_WEATHER_COMMAND_PATTERN);
 }
 
 type WeatherLookup =
@@ -211,9 +223,11 @@ export default class WeatherModule extends Module {
     if (isFullOrchestratorMode()) return false;
     if (!msg.text) return false;
 
-    const match = msg.text.match(
-      /(?:天気予報|天気|てんき)[\s　]*(今日|明日|明後日|あした|あさって)?[\s　]*([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}a-zA-Z0-9]+)?/u
-    );
+    const match = isOrchestratorEnabled()
+      ? parseCanonicalWeatherCommand(msg.extractedText)
+      : msg.text.match(
+          /(?:天気予報|天気|てんき)[\s　]*(今日|明日|明後日|あした|あさって)?[\s　]*([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}a-zA-Z0-9]+)?/u
+        );
     if (!match) return false;
 
     const dateLabel = normalizeDateLabel(match[1]?.trim());

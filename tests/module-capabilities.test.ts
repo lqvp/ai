@@ -12,8 +12,15 @@ import {
 } from '../src/modules/aichat/tools.js';
 import { parseDiceSpec, rollDice } from '../src/modules/dice/index.js';
 import { drawFortune } from '../src/modules/fortune/index.js';
-import { createTimerSpec, parseTimerText } from '../src/modules/timer/index.js';
-import { summarizeForecast } from '../src/modules/weather/index.js';
+import {
+  createTimerSpec,
+  isCanonicalTimerCommand,
+  parseTimerText,
+} from '../src/modules/timer/index.js';
+import {
+  parseCanonicalWeatherCommand,
+  summarizeForecast,
+} from '../src/modules/weather/index.js';
 
 function capability(
   overrides: Partial<ModuleCapability> = {}
@@ -229,6 +236,18 @@ describe('pilot module helpers', () => {
     expect(second).toEqual(first);
     expect(first.text).toContain(first.omikuji);
     expect(first.text).toContain(first.luckyItem);
+  });
+
+  it('distinguishes canonical legacy commands from natural weather and timer phrasing', () => {
+    expect(parseCanonicalWeatherCommand('天気')).not.toBeNull();
+    expect(parseCanonicalWeatherCommand('天気 明日 高崎')).not.toBeNull();
+    expect(parseCanonicalWeatherCommand('明日の高崎の天気を教えて')).toBeNull();
+    expect(parseCanonicalWeatherCommand('天気を教えて')).toBeNull();
+
+    expect(isCanonicalTimerCommand('10分')).toBe(true);
+    expect(isCanonicalTimerCommand('1時間30分')).toBe(true);
+    expect(isCanonicalTimerCommand('あと1分経ったら教えて')).toBe(false);
+    expect(isCanonicalTimerCommand('1分後に教えて')).toBe(false);
   });
 
   it('normalizes timer text and rejects invalid durations', () => {

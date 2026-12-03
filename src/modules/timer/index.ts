@@ -1,4 +1,7 @@
-import { isFullOrchestratorMode } from '@/capabilities/mode.js';
+import {
+  isFullOrchestratorMode,
+  isOrchestratorEnabled,
+} from '@/capabilities/mode.js';
 import type { ModuleCapability } from '@/capabilities/types.js';
 import { bindThis } from '@/decorators.js';
 import Message from '@/message.js';
@@ -31,6 +34,12 @@ export function createTimerSpec(parts: TimerParts): TimerSpec | null {
   const normalized = { seconds, minutes, hours };
   const label = `${hours ? `${hours}時間` : ''}${minutes ? `${minutes}分` : ''}${seconds ? `${seconds}秒` : ''}`;
   return { ms, label, parts: normalized };
+}
+
+export function isCanonicalTimerCommand(text: string): boolean {
+  return /^(?=.*[0-9])(?:[0-9]+時間)?(?:[0-9]+分)?(?:[0-9]+秒)?$/.test(
+    text.trim()
+  );
 }
 
 export function parseTimerText(text: string): TimerSpec | 'invalid' | null {
@@ -134,6 +143,12 @@ export default class extends Module {
   @bindThis
   private async mentionHook(msg: Message) {
     if (isFullOrchestratorMode()) return false;
+    if (
+      isOrchestratorEnabled() &&
+      !isCanonicalTimerCommand(msg.extractedText)
+    ) {
+      return false;
+    }
     const parsed = parseTimerText(msg.text || '');
     if (parsed == null) return false;
 
