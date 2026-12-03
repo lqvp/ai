@@ -1,9 +1,15 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   exposeMcpToolName,
   McpClientManager,
@@ -308,6 +314,42 @@ describe('McpClientManager', () => {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
+
+  it('kills a stdio server that ignores stdin close and SIGTERM', async () => {
+    const pidPath = join(tempDir, 'stubborn.pid');
+    const script = [
+      "process.on('SIGTERM', () => {});",
+      'process.stdin.resume();',
+      "require('fs').writeFileSync(process.argv[1], String(process.pid));",
+      'setInterval(() => {}, 1000);',
+    ].join('\n');
+    const manager = createManager(
+      { args: ['-e', script, pidPath], timeoutMs: 1000 },
+      'stubborn'
+    );
+
+    void manager.createRuntime({ isMaster: true });
+    await vi.waitFor(
+      () => {
+        expect(existsSync(pidPath)).toBe(true);
+      },
+      { timeout: 1000, interval: 20 }
+    );
+    const pid = Number(readFileSync(pidPath, 'utf8'));
+
+    await manager.close();
+    await vi.waitFor(
+      () => {
+        let alive = false;
+        try {
+          process.kill(pid, 0);
+          alive = true;
+        } catch {}
+        expect(alive).toBe(false);
+      },
+      { timeout: 1000, interval: 20 }
+    );
+  }, 7000);
 
   it('enforces the per-turn call limit for each server', async () => {
     const manager = createManager({ allowTools: ['echo'], maxCallsPerTurn: 1 });

@@ -544,6 +544,11 @@ export class McpClientManager implements McpToolRuntimeProvider {
 
   public async close(): Promise<void> {
     this.closed = true;
+    // stdioは negotiation probe の子プロセス後始末を待つ必要があるが、
+    // remote transportはcloseしてもconnect promiseが残ることがあるため待たない。
+    const pending = [...this.connectPromises.entries()]
+      .filter(([name]) => this.servers?.[name]?.command != null)
+      .map(([, promise]) => promise);
     const servers = [...this.connectedServers.values()];
     const connectingTransports = [...this.connectingTransports];
     this.connectedServers.clear();
@@ -555,9 +560,13 @@ export class McpClientManager implements McpToolRuntimeProvider {
       ),
       ...servers.map((server) => server.client.close().catch(() => {})),
     ];
-    // shutdown中にMCP接続待ちでDB保存へ到達しない事態を避けるため、
-    // 終了処理全体を強制終了猶予より短く制限する。
-    await settleWithTimeout(Promise.allSettled(closeOperations), 3_000);
+    // SDKはstdio serverへstdin close後2秒、SIGTERM後2秒でSIGKILLする。
+    // その処理を確実に発火させつつ、shutdownの強制終了猶予(8秒)より前に
+    // DB保存へ進めるよう上限を設ける。
+    await settleWithTimeout(
+      Promise.allSettled([...pending, ...closeOperations]),
+      5_000
+    );
   }
 
   private async ensureServer(
