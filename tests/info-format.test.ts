@@ -197,5 +197,6 @@ describe('info command parser', () => {
     expect(isInfoCommandText('https://infoq.com/jp/news')).toBe(false);
     expect(isInfoCommandText('https://example.com/info')).toBe(false);
     expect(isInfoCommandText('information')).toBe(false);
+    expect(isInfoCommandText('info.example.com について教えて')).toBe(false);
   });
 });

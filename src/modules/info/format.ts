@@ -73,7 +73,7 @@ export function safeConfigValue<T>(
  * URL中の `infoq` や `information` には反応しない。
  */
 export function parseInfoCommand(text: string): InfoCommandKind | null {
-  const match = /(?:^|\s)\/?info\b/i.exec(text);
+  const match = /(?:^|\s)\/?info(?=\s|$)/i.exec(text);
   if (!match) return null;
 
   const rest = text.slice(match.index + match[0].length).trimStart();
