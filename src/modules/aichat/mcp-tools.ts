@@ -353,6 +353,23 @@ function serverAllowedForPolicy(
   return true;
 }
 
+async function settleWithTimeout(
+  promise: Promise<unknown>,
+  timeoutMs: number
+): Promise<void> {
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
 class EmptyMcpToolRuntime implements McpToolRuntime {
   public getToolSpecs(): OpenaiFunctionTool[] {
     return [];
@@ -469,6 +486,7 @@ export class McpClientManager implements McpToolRuntimeProvider {
   >();
   private readonly failures = new Map<string, { until: number }>();
   private readonly invalidationGenerations = new Map<string, number>();
+  private readonly connectingTransports = new Set<Transport>();
   private closed = false;
 
   constructor(
@@ -527,12 +545,22 @@ export class McpClientManager implements McpToolRuntimeProvider {
   public async close(): Promise<void> {
     this.closed = true;
     const pending = [...this.connectPromises.values()];
-    await Promise.allSettled(pending);
     const servers = [...this.connectedServers.values()];
+    const connectingTransports = [...this.connectingTransports];
     this.connectedServers.clear();
     this.connectPromises.clear();
-    await Promise.all(
-      servers.map((server) => server.client.close().catch(() => {}))
+
+    const closeOperations = [
+      ...connectingTransports.map((transport) =>
+        transport.close().catch(() => {})
+      ),
+      ...servers.map((server) => server.client.close().catch(() => {})),
+    ];
+    // shutdown中にMCP接続待ちでDB保存へ到達しない事態を避けるため、
+    // 終了処理全体を強制終了猶予より短く制限する。
+    await settleWithTimeout(
+      Promise.allSettled([...pending, ...closeOperations]),
+      3_000
     );
   }
 
@@ -629,6 +657,7 @@ export class McpClientManager implements McpToolRuntimeProvider {
   ): Promise<Client> {
     const client = this.createClient();
     let timeout: NodeJS.Timeout | undefined;
+    this.connectingTransports.add(transport);
     try {
       await Promise.race([
         client.connect(transport, { timeout: timeoutMs }),
@@ -647,6 +676,7 @@ export class McpClientManager implements McpToolRuntimeProvider {
       await client.close().catch(() => {});
       throw err;
     } finally {
+      this.connectingTransports.delete(transport);
       if (timeout) clearTimeout(timeout);
     }
   }
