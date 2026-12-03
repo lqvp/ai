@@ -1,5 +1,8 @@
 import seedrandom from 'seedrandom';
-import { isFullOrchestratorMode } from '@/capabilities/mode.js';
+import {
+  isFullOrchestratorMode,
+  isOrchestratorEnabled,
+} from '@/capabilities/mode.js';
 import type { ModuleCapability } from '@/capabilities/types.js';
 import { bindThis } from '@/decorators.js';
 import Message from '@/message.js';
@@ -39,6 +42,20 @@ export const blessing = [
   '凶',
   '大凶',
 ];
+
+const CANONICAL_FORTUNE_COMMANDS = new Set([
+  '占',
+  '占い',
+  'うらな',
+  'うらない',
+  '運勢',
+  '今日の運勢',
+  'おみくじ',
+]);
+
+export function isCanonicalFortuneCommand(text: string): boolean {
+  return CANONICAL_FORTUNE_COMMANDS.has(text.trim());
+}
 
 export type FortuneResult = {
   omikuji: string;
@@ -105,6 +122,12 @@ export default class extends Module {
   @bindThis
   private async mentionHook(msg: Message) {
     if (isFullOrchestratorMode()) return false;
+    if (
+      isOrchestratorEnabled() &&
+      !isCanonicalFortuneCommand(msg.extractedText)
+    ) {
+      return false;
+    }
     if (msg.includes(['占', 'うらな', '運勢', 'おみくじ'])) {
       const result = drawFortune(msg.userId, msg.friend.name);
       msg.reply(result.text, {

@@ -1,4 +1,7 @@
-import { isFullOrchestratorMode } from '@/capabilities/mode.js';
+import {
+  isFullOrchestratorMode,
+  isOrchestratorEnabled,
+} from '@/capabilities/mode.js';
 import type { ModuleCapability } from '@/capabilities/types.js';
 import { bindThis } from '@/decorators.js';
 import Message from '@/message.js';
@@ -18,6 +21,10 @@ export function parseDiceSpec(text: string): DiceSpec | null {
   if (times < 1 || times > 10) return null;
   if (sides < 2 || sides > 1000) return null;
   return { times, sides };
+}
+
+export function isCanonicalDiceCommand(text: string): boolean {
+  return /^[0-9]+[dD][0-9]+(?:を?振って)?$/.test(text.trim());
 }
 
 export function rollDice(spec: DiceSpec): number[] {
@@ -86,6 +93,9 @@ export default class extends Module {
   private async mentionHook(msg: Message) {
     if (isFullOrchestratorMode()) return false;
     if (msg.text == null) return false;
+    if (isOrchestratorEnabled() && !isCanonicalDiceCommand(msg.extractedText)) {
+      return false;
+    }
 
     const spec = parseDiceSpec(msg.text);
     if (spec == null) return false;

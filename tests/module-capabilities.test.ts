@@ -10,8 +10,15 @@ import {
   buildOpenaiTools,
   executeToolCall,
 } from '../src/modules/aichat/tools.js';
-import { parseDiceSpec, rollDice } from '../src/modules/dice/index.js';
-import { drawFortune } from '../src/modules/fortune/index.js';
+import {
+  isCanonicalDiceCommand,
+  parseDiceSpec,
+  rollDice,
+} from '../src/modules/dice/index.js';
+import {
+  drawFortune,
+  isCanonicalFortuneCommand,
+} from '../src/modules/fortune/index.js';
 import {
   createTimerSpec,
   isCanonicalTimerCommand,
@@ -267,6 +274,16 @@ describe('pilot module helpers', () => {
     expect(isCanonicalTimerCommand('1時間30分')).toBe(true);
     expect(isCanonicalTimerCommand('あと1分経ったら教えて')).toBe(false);
     expect(isCanonicalTimerCommand('1分後に教えて')).toBe(false);
+
+    expect(isCanonicalDiceCommand('2d6')).toBe(true);
+    expect(isCanonicalDiceCommand('2d6振って')).toBe(true);
+    expect(
+      isCanonicalDiceCommand('2d6を振って、明日の高崎の天気も教えて')
+    ).toBe(false);
+    expect(isCanonicalFortuneCommand('おみくじ')).toBe(true);
+    expect(isCanonicalFortuneCommand('おみくじを引いて、天気も教えて')).toBe(
+      false
+    );
   });
 
   it('normalizes timer text and rejects invalid durations', () => {
