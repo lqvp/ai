@@ -95,6 +95,14 @@ export default class extends Module {
           required: [],
         },
         risk: 'private-write',
+        getDedupeKey: (args) => {
+          const spec = createTimerSpec({
+            hours: typeof args.hours === 'number' ? args.hours : 0,
+            minutes: typeof args.minutes === 'number' ? args.minutes : 0,
+            seconds: typeof args.seconds === 'number' ? args.seconds : 0,
+          });
+          return spec ? { durationMs: spec.ms } : args;
+        },
         execute: async (args, ctx) => {
           const spec = createTimerSpec({
             hours: typeof args.hours === 'number' ? args.hours : 0,

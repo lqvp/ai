@@ -48,6 +48,8 @@ export type ModuleCapability = {
   risk: CapabilityRisk;
   masterOnly?: boolean;
   publicEffect?: boolean;
+  /** 同義な引数を1ターン重複実行から除くための正規化キー。省略時は引数そのもの。 */
+  getDedupeKey?: (args: Record<string, unknown>) => unknown;
   execute: (
     args: Record<string, unknown>,
     ctx: CapabilityExecutionContext

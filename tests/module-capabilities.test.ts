@@ -151,6 +151,22 @@ describe('ModuleCapabilityRuntime', () => {
     expect(cap.execute).toHaveBeenCalledTimes(1);
   });
 
+  it('uses capability dedupe keys for semantically equivalent arguments', async () => {
+    const cap = capability({
+      getDedupeKey: () => ({ normalized: true }),
+    });
+    const runtime = new ModuleCapabilityRegistry([
+      { getModuleCapabilities: () => [cap] },
+    ]).createRuntime(executionContext());
+
+    await runtime.execute(call('test_capability', { value: 2 }, 'a'));
+    const duplicate = await runtime.execute(
+      call('test_capability', { value: 3 }, 'b')
+    );
+    expect(duplicate).toContain('already executed');
+    expect(cap.execute).toHaveBeenCalledTimes(1);
+  });
+
   it('collects result artifacts without duplicates', async () => {
     const cap = capability({
       execute: async () => ({

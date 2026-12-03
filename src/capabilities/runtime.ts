@@ -181,7 +181,9 @@ export class ModuleCapabilityRuntime {
       return `Error: invalid ${capability.name} arguments: ${validationIssues.join('; ')}`;
     }
 
-    const dedupeKey = `${capability.name}:${canonicalArgs(args)}`;
+    const dedupeKey = `${capability.name}:${canonicalArgs(
+      capability.getDedupeKey?.(args) ?? args
+    )}`;
     if (this.executedKeys.has(dedupeKey)) {
       return 'Error: the same module capability call was already executed in this turn. Use the existing result instead of repeating it.';
     }
