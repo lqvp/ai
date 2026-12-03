@@ -111,7 +111,7 @@ export function formatBooleanSetting(value: boolean | undefined): string {
 }
 
 export function isInfoCommandText(text: string): boolean {
-  return /(?:^|\s)info(?:\s|$)/i.test(text);
+  return /(?:^|\s)\/?info(?:\s|$)/i.test(text);
 }
 
 function formatPercent(ratio: number): string {

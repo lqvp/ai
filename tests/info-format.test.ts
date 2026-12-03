@@ -140,6 +140,8 @@ describe('info formatter', () => {
   it('infoコマンドだけを拾い、URL中のinfoqなどは無視する', () => {
     expect(isInfoCommandText('info')).toBe(true);
     expect(isInfoCommandText('INFO 教えて')).toBe(true);
+    expect(isInfoCommandText('/info')).toBe(true);
+    expect(isInfoCommandText('/info 教えて')).toBe(true);
     expect(isInfoCommandText('ねえ info ちょうだい')).toBe(true);
     expect(isInfoCommandText('https://infoq.com/jp/news')).toBe(false);
     expect(isInfoCommandText('information')).toBe(false);
