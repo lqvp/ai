@@ -58,6 +58,28 @@ describe('resolveConfig', () => {
     expect(config.llm.budget?.maxCallsPerDay).toBe(123);
   });
 
+  it('accepts and validates aichat orchestrator settings', () => {
+    const config = resolveConfig({
+      ...base,
+      aichat: {
+        orchestrator: { enabled: true, mode: 'hybrid', maxActionsPerTurn: 2 },
+      },
+    });
+    expect(config.aichat.orchestrator?.mode).toBe('hybrid');
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: { orchestrator: { mode: 'router' as never } },
+      })
+    ).toThrow(/aichat\.orchestrator\.mode/);
+    expect(() =>
+      resolveConfig({
+        ...base,
+        aichat: { orchestrator: { maxActionsPerTurn: 6 } },
+      })
+    ).toThrow(/aichat\.orchestrator\.maxActionsPerTurn/);
+  });
+
   it('rejects missing host/token', () => {
     expect(() => resolveConfig({})).toThrow(ConfigError);
     expect(() =>

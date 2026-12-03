@@ -1,0 +1,53 @@
+import type 藍 from '@/ai.js';
+import type Message from '@/message.js';
+import type { OpenaiFunctionParameters } from '@/modules/aichat/types.js';
+
+export type CapabilityRisk =
+  | 'read'
+  | 'user-state'
+  | 'private-write'
+  | 'public-write'
+  | 'privileged';
+
+export type CapabilityArtifact = {
+  id: string;
+  filename?: string;
+  role?: string;
+};
+
+export type CapabilityResult = {
+  status: 'ok' | 'error' | 'denied' | 'needs_confirmation' | 'cancelled';
+  /** LLMへ返す事実。装飾済みの最終返信文ではなく、結果の正確な内容を書く。 */
+  summary: string;
+  data?: unknown;
+  artifacts?: CapabilityArtifact[];
+  createdNoteIds?: string[];
+  reaction?: string | null;
+};
+
+export type CapabilityExecutionContext = {
+  ai: 藍;
+  msg: Message;
+  isMaster: boolean;
+  log: (message: string) => void;
+};
+
+export type ModuleCapability = {
+  /** OpenAI tool 名。module_action 形式を推奨する。 */
+  name: string;
+  moduleName: string;
+  description: string;
+  examples?: string[];
+  parameters: OpenaiFunctionParameters;
+  risk: CapabilityRisk;
+  masterOnly?: boolean;
+  publicEffect?: boolean;
+  execute: (
+    args: Record<string, unknown>,
+    ctx: CapabilityExecutionContext
+  ) => Promise<CapabilityResult>;
+};
+
+export type ModuleCapabilityProvider = {
+  getModuleCapabilities?: () => ModuleCapability[];
+};

@@ -31,3 +31,14 @@ PR #511 で導入された追記型エピソード記憶・気分エンジン・
 6. **セッションライフサイクル修正 (`history-repository.ts` / `chat-handler.ts` / `ai.ts`)**
    - 旧 `setTimeoutWithPersistence` による会話途中強制終了や `context` の先行削除バグを廃止し、`sessionId` + `expiresAt` + 60秒スイーパ + セッションロック + 最大3件スライディングウィンドウ + 返信分岐フォークへ刷新。
    - 拒否/無視/失敗時は `{ reaction: null, immediate: true }` を返し、`ai.ts` のデフォルト `'love'` リアクションや `TalkModule` へのフォールバックを確実に抑止する。
+
+## 自然言語モジュール実行オーケストレータ
+
+`aichat.orchestrator.enabled = true` の場合、既存 keyword module に一致しなかったメンションを aichat fallback へ通し、OpenAI 互換 tool calling から module capability を実行できる。目的は「LLMが自然言語で発火を判断し、モジュールの決定論的処理を実行し、その結果を同じ会話の自然文へ流し込む」ことである。
+
+- **Capability分離**: 各モジュールは `getModuleCapabilities()` で tool schema・説明・実行関数を公開する。capability は `msg.reply()` せず、`status/summary/data/artifacts` の構造化結果だけを返す。最終的な言い換えと返信投稿は従来どおり aichat が担当する。
+- **Registry/Runtime**: `src/capabilities/runtime.ts` が module instance から capability を集約し、OpenAI tool spec 生成・JSON Schema subset 検証・masterOnly フィルタ・1ターン実行数上限・同一ターン内の重複実行抑制・artifact 収集・機械可読ログを行う。LLMの判断は権限根拠にせず、実行直前にruntimeが再検証する。
+- **hybrid/full**: `mode = "hybrid"` では既存 exact keyword hook を優先し、自然文や言い換えだけをLLM経路で補う。`mode = "full"` では capability 化済みモジュールの legacy mentionHook が無効化され、完全一致コマンドもLLM tool loopへ入る。現行の capability 対象は `fortune` / `dice` / `weather` / `timer` で、それ以外のモジュールは full でも従来 hook を継続する。
+- **結果の返し方**: tool result には装飾済みの最終返信ではなく事実を入れる。例えば天気なら地点・対象日・天気・気温・降水確率を返し、LLMがPLAYBOOKの人格で自然に言い換える。画像などの artifact は runtime が収集し、`ChatHandler` が最終返信へ添付する。
+- **副作用の扱い**: `timer_set` のような状態変更も LLM 本文生成で模倣せず、必ず capability 内で永続化タイマーを登録する。公開投稿・権限操作・複数ターン継続ゲームは現行のpilot対象外であり、capability化する前に confirmation token / capability session / rate limit を追加する。
+

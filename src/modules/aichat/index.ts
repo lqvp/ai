@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type * as Misskey from 'misskey-js';
 import type { HandlerResult } from '@/ai.js';
+import { ModuleCapabilityRegistry } from '@/capabilities/runtime.js';
 import config from '@/config/index.js';
 import { bindThis } from '@/decorators.js';
 import type Message from '@/message.js';
@@ -115,6 +116,7 @@ export default class extends Module {
   public readonly name = 'aichat';
   private history!: ChatHistoryRepository;
   private generator!: TextGenerator;
+  private capabilityRegistry!: ModuleCapabilityRegistry;
   private chatHandler!: ChatHandler;
   private playbookLoader!: PlaybookLoader;
   private promptTemplateLoader!: PromptTemplateLoader;
@@ -213,6 +215,11 @@ export default class extends Module {
       log: (m) => this.log(m),
     });
 
+    this.capabilityRegistry = new ModuleCapabilityRegistry(
+      this.ai.modules,
+      (m) => this.log(m)
+    );
+
     this.generator = new TextGenerator({
       log: (message) => this.log(message),
       isMasterUser: (msg) => this.isMasterUser(msg),
@@ -235,6 +242,21 @@ export default class extends Module {
           },
           allowReaction: toolsConfig?.allowReaction !== false,
         };
+      },
+      getModuleCapabilityRuntime: (msg) => {
+        if (config.aichat.orchestrator?.enabled !== true) return null;
+        return this.capabilityRegistry.createRuntime(
+          {
+            ai: this.ai,
+            msg,
+            isMaster: this.isMasterUser(msg),
+            log: (m) => this.log(m),
+          },
+          {
+            maxActionsPerTurn:
+              config.aichat.orchestrator.maxActionsPerTurn ?? 2,
+          }
+        );
       },
     });
 
@@ -943,10 +965,15 @@ export default class extends Module {
 
   @bindThis
   private async fallbackMentionHook(msg: Message) {
-    if (config.aichat?.respondToAllMentions !== true) {
+    const orchestratorEnabled = config.aichat.orchestrator?.enabled === true;
+    if (config.aichat?.respondToAllMentions !== true && !orchestratorEnabled) {
       return false;
     }
-    this.log('AiChat fallback mention requested');
+    this.log(
+      orchestratorEnabled
+        ? 'AiChat fallback/orchestrator mention requested'
+        : 'AiChat fallback mention requested'
+    );
     return this.startNewConversation(msg, { isFallbackMention: true });
   }
 

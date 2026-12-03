@@ -27,6 +27,8 @@ export type MessageSource =
 
 export type ReplyOptions = {
   file?: { id: string } | null;
+  /** 複数ファイル添付。chat はMisskey APIの制約上、先頭1件だけ送信する。 */
+  files?: { id: string }[];
   cw?: string;
   renote?: string;
   immediate?: boolean;
@@ -192,10 +194,16 @@ export default class Message {
       await sleep(2000);
     }
 
+    const fileIds = opts?.files?.length
+      ? opts.files.map((file) => file.id)
+      : opts?.file
+        ? [opts.file.id]
+        : undefined;
+
     if (this.source.kind === 'chat') {
       return await this.ai.sendMessage(this.chat.fromUserId, {
         text: text,
-        fileId: opts?.file?.id,
+        fileId: fileIds?.[0],
       });
     }
 
@@ -205,7 +213,7 @@ export default class Message {
       visibility: opts?.visibility ?? note.visibility,
       visibleUserIds: opts?.visibleUserIds ?? note.visibleUserIds,
       text: text,
-      fileIds: opts?.file ? [opts.file.id] : undefined,
+      fileIds,
       cw: opts?.cw,
       renoteId: opts?.renote,
     };

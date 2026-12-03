@@ -243,7 +243,13 @@ export class ChatHandler {
 
     let replyNote: { id: string } | undefined;
     try {
-      replyNote = (await msg.reply(outgoingText)) as { id: string } | undefined;
+      const attachments = result.attachments ?? [];
+      replyNote = (await msg.reply(
+        outgoingText,
+        attachments.length > 0
+          ? { files: attachments.map((artifact) => ({ id: artifact.id })) }
+          : undefined
+      )) as { id: string } | undefined;
     } catch (err: unknown) {
       log(
         `返信投稿に失敗しました（履歴は保持します）: ${err instanceof Error ? err.message : String(err)}`

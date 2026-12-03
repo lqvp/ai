@@ -1,4 +1,6 @@
 import seedrandom from 'seedrandom';
+import { isFullOrchestratorMode } from '@/capabilities/mode.js';
+import type { ModuleCapability } from '@/capabilities/types.js';
 import { bindThis } from '@/decorators.js';
 import Message from '@/message.js';
 import Module from '@/module.js';
@@ -38,8 +40,60 @@ export const blessing = [
   '大凶',
 ];
 
+export type FortuneResult = {
+  omikuji: string;
+  luckyItem: string;
+  text: string;
+  cw: string;
+};
+
+export function drawFortune(
+  userId: string,
+  friendName?: string | null
+): FortuneResult {
+  const seed = `${todayKey()}@${userId}`;
+  const rng = seedrandom(seed);
+  const omikuji = blessing[Math.floor(rng() * blessing.length)];
+  const luckyItem = genItem(rng);
+  return {
+    omikuji,
+    luckyItem,
+    text: `**${omikuji}🎉**\nラッキーアイテム: ${luckyItem}`,
+    cw: serifs.fortune.cw(friendName),
+  };
+}
+
 export default class extends Module {
   public readonly name = 'fortune';
+
+  public getModuleCapabilities(): ModuleCapability[] {
+    return [
+      {
+        name: 'fortune_draw',
+        moduleName: this.name,
+        description:
+          'ユーザーの今日の運勢とラッキーアイテムを決定論的に占います。占い、おみくじ、運勢を求められたときだけ使ってください。',
+        examples: ['今日の運勢を占って', 'おみくじ引きたい'],
+        parameters: {
+          type: 'object',
+          properties: {},
+          required: [],
+        },
+        risk: 'read',
+        execute: async (_args, ctx) => {
+          const result = drawFortune(ctx.msg.userId, ctx.msg.friend.name);
+          return {
+            status: 'ok',
+            summary: `今日の運勢は${result.omikuji}、ラッキーアイテムは${result.luckyItem}です。`,
+            data: {
+              omikuji: result.omikuji,
+              luckyItem: result.luckyItem,
+            },
+          };
+        },
+      },
+    ];
+  }
 
   @bindThis
   public install() {
@@ -50,13 +104,11 @@ export default class extends Module {
 
   @bindThis
   private async mentionHook(msg: Message) {
+    if (isFullOrchestratorMode()) return false;
     if (msg.includes(['占', 'うらな', '運勢', 'おみくじ'])) {
-      const seed = `${todayKey()}@${msg.userId}`;
-      const rng = seedrandom(seed);
-      const omikuji = blessing[Math.floor(rng() * blessing.length)];
-      const item = genItem(rng);
-      msg.reply(`**${omikuji}🎉**\nラッキーアイテム: ${item}`, {
-        cw: serifs.fortune.cw(msg.friend.name),
+      const result = drawFortune(msg.userId, msg.friend.name);
+      msg.reply(result.text, {
+        cw: result.cw,
       });
       return true;
     } else {
