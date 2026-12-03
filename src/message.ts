@@ -120,6 +120,10 @@ export default class Message {
     return this.source.kind === 'chat' ? undefined : this.note.visibility;
   }
 
+  public get channelId(): string | null {
+    return this.source.kind === 'chat' ? null : (this.note.channelId ?? null);
+  }
+
   /**
    * メンション部分を除いたテキスト本文
    */

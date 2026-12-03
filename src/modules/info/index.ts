@@ -81,12 +81,19 @@ export default class InfoModule extends Module {
       const isMaster =
         msg.user.username === config.bot.master && msg.user.host === null;
       const snapshot = this.collectSnapshot();
-      msg.reply(
-        isMaster ? formatMasterInfo(snapshot) : formatPublicInfo(snapshot),
-        isMaster && !msg.isChat
-          ? { visibility: 'specified', visibleUserIds: [msg.userId] }
-          : undefined
-      );
+      if (isMaster && !msg.isChat && msg.channelId) {
+        await this.ai.sendMessage(msg.userId, {
+          text: formatMasterInfo(snapshot),
+        });
+        msg.reply('詳細な診断情報はチャットに送信しました。');
+      } else {
+        msg.reply(
+          isMaster ? formatMasterInfo(snapshot) : formatPublicInfo(snapshot),
+          isMaster && !msg.isChat
+            ? { visibility: 'specified', visibleUserIds: [msg.userId] }
+            : undefined
+        );
+      }
       return { reaction: '💾' };
     } catch (error) {
       console.error(
