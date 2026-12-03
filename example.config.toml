@@ -117,6 +117,7 @@ allowReaction = true  # リアクションツールを有効にするか (デフ
 # - 値中の `${env:NAME}` は bot プロセスの環境変数から解決します。
 #
 # remote MCP（streamable HTTPを優先し、autoではSSEへfallback）:
+# 平文 http:// は loopback だけに制限されます。外部サーバーには https:// を使ってください。
 # [aichat.tools.mcpServers.context7]
 # url = "https://mcp.context7.com/mcp"
 # transport = "auto" # auto / streamable-http / sse
