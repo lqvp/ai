@@ -1,5 +1,6 @@
 import type { ModuleCapabilityRuntime } from '@/capabilities/runtime.js';
 import type { Config } from '@/config/index.js';
+import type { McpToolRuntime } from './mcp-tools.js';
 import { exaContents, exaSearch } from '@/utils/exa.js';
 import {
   kagiExtract,
@@ -46,6 +47,7 @@ export type BuildOpenaiToolsOptions = {
   allowMisskeyTools?: boolean;
   maxRounds?: number;
   moduleRuntime?: ModuleCapabilityRuntime | null;
+  mcpRuntime?: McpToolRuntime | null;
 };
 
 function objectTool(
@@ -257,6 +259,9 @@ export function buildOpenaiTools(
   if (options.moduleRuntime) {
     tools.push(...options.moduleRuntime.getToolSpecs());
   }
+  if (options.mcpRuntime) {
+    tools.push(...options.mcpRuntime.getToolSpecs());
+  }
 
   const maxRoundsRaw = options.maxRounds;
   const parsedMaxRounds =
@@ -293,7 +298,8 @@ export async function executeToolCall(
   misskeyTools?: MisskeyToolContext | null,
   allowedTools?: ReadonlySet<string>,
   webContext?: WebToolContext,
-  moduleRuntime?: ModuleCapabilityRuntime | null
+  moduleRuntime?: ModuleCapabilityRuntime | null,
+  mcpRuntime?: McpToolRuntime | null
 ): Promise<string> {
   if (allowedTools && !allowedTools.has(call.function.name)) {
     return `Error: tool "${call.function.name}" is not allowed.`;
@@ -337,6 +343,9 @@ export async function executeToolCall(
   }
   if (moduleRuntime?.hasTool(call.function.name)) {
     return moduleRuntime.execute(call);
+  }
+  if (mcpRuntime?.hasTool(call.function.name)) {
+    return mcpRuntime.execute(call);
   }
   return `Error: unknown tool "${call.function.name}".`;
 }

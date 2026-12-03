@@ -48,6 +48,33 @@ export type MisskeyToolsConfig = {
   allowReaction?: boolean;
 };
 
+export type McpServerConfig = {
+  /** false の場合は接続しない。省略時は有効。 */
+  enabled?: boolean;
+  /** stdio で起動するローカルMCPサーバーのコマンド。url と排他。 */
+  command?: string;
+  args?: string[];
+  /** 子プロセスへ追加する環境変数。値中の ${env:NAME} はプロセス環境から解決する。 */
+  env?: Record<string, string>;
+  cwd?: string;
+  /** remote MCP endpoint。auto では streamable HTTP を優先し SSE へ fallback する。 */
+  url?: string;
+  transport?: 'auto' | 'streamable-http' | 'sse';
+  /** remote MCPへ送る固定ヘッダ。値中の ${env:NAME} はプロセス環境から解決する。 */
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  /** 公開するtool名。`*` または `prefix*` を使える。省略時は全tool。 */
+  allowTools?: string[];
+  /** allowTools より優先して除外するtool名。 */
+  denyTools?: string[];
+  /** マスター以外にも公開するか。既定 false。 */
+  allowNonMaster?: boolean;
+  /** 返信チェーンや引用など第三者文脈があるターンでも公開するか。既定 false。 */
+  allowInThirdPartyContext?: boolean;
+  maxCallsPerTurn?: number;
+  maxTools?: number;
+};
+
 export type AichatConfig = {
   /** aichat モジュールの明示的な有効化/無効化 */
   enabled?: boolean;
@@ -68,6 +95,8 @@ export type AichatConfig = {
     /** tool calling 全体の最大ラウンド数 */
     maxRounds?: number;
     misskey?: MisskeyToolsConfig;
+    /** 外部MCPサーバー。キーがserver名、値が接続設定。 */
+    mcpServers?: Record<string, McpServerConfig>;
   };
   /** モジュール機能をLLM toolとして自然言語実行するオーケストレータ */
   orchestrator?: {
@@ -321,7 +350,8 @@ type LeafType =
   | 'stringArray'
   | 'visibility'
   | 'jsonMode'
-  | 'timelines';
+  | 'timelines'
+  | 'mcpServers';
 
 type SchemaNode = {
   [key: string]: LeafType | SchemaNode;
@@ -407,6 +437,7 @@ const CONFIG_SCHEMA: SchemaNode = {
         enabled: 'boolean',
         allowReaction: 'boolean',
       },
+      mcpServers: 'mcpServers',
     },
     orchestrator: {
       enabled: 'boolean',
@@ -598,6 +629,186 @@ function deepCopy<T>(value: T): T {
   return value;
 }
 
+const MCP_SERVER_CONFIG_KEYS = new Set([
+  'enabled',
+  'command',
+  'args',
+  'env',
+  'cwd',
+  'url',
+  'transport',
+  'headers',
+  'timeoutMs',
+  'allowTools',
+  'denyTools',
+  'allowNonMaster',
+  'allowInThirdPartyContext',
+  'maxCallsPerTurn',
+  'maxTools',
+]);
+
+function validateStringList(
+  value: unknown,
+  path: string,
+  issues: string[]
+): void {
+  if (
+    !Array.isArray(value) ||
+    value.some((entry) => typeof entry !== 'string')
+  ) {
+    issues.push(`${path} は文字列配列で指定してください`);
+  }
+}
+
+function validateStringRecord(
+  value: unknown,
+  path: string,
+  issues: string[]
+): void {
+  if (!isObject(value)) {
+    issues.push(`${path} は文字列のテーブルで指定してください`);
+    return;
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry !== 'string') {
+      issues.push(`${path}.${key} は文字列で指定してください`);
+    }
+  }
+}
+
+function validateMcpServers(
+  value: unknown,
+  path: string,
+  issues: string[]
+): void {
+  if (!isObject(value)) {
+    issues.push(`${path} はテーブル（[${path}]）として指定してください`);
+    return;
+  }
+
+  for (const [serverName, serverValue] of Object.entries(value)) {
+    const serverPath = `${path}.${serverName}`;
+    if (serverName.trim() === '') {
+      issues.push(`${path} のサーバー名は空にできません`);
+    }
+    if (!isObject(serverValue)) {
+      issues.push(`${serverPath} はテーブルとして指定してください`);
+      continue;
+    }
+
+    for (const key of Object.keys(serverValue)) {
+      if (!MCP_SERVER_CONFIG_KEYS.has(key)) {
+        issues.push(`${serverPath}.${key} は不明な設定キーです`);
+      }
+    }
+
+    for (const key of [
+      'enabled',
+      'allowNonMaster',
+      'allowInThirdPartyContext',
+    ]) {
+      const entry = serverValue[key];
+      if (entry !== undefined && typeof entry !== 'boolean') {
+        issues.push(
+          `${serverPath}.${key} は true または false で指定してください`
+        );
+      }
+    }
+    for (const key of ['command', 'cwd', 'url']) {
+      const entry = serverValue[key];
+      if (
+        entry !== undefined &&
+        (typeof entry !== 'string' || entry.trim() === '')
+      ) {
+        issues.push(`${serverPath}.${key} は空でない文字列で指定してください`);
+      }
+    }
+    if (serverValue.args !== undefined) {
+      validateStringList(serverValue.args, `${serverPath}.args`, issues);
+    }
+    if (serverValue.allowTools !== undefined) {
+      validateStringList(
+        serverValue.allowTools,
+        `${serverPath}.allowTools`,
+        issues
+      );
+    }
+    if (serverValue.denyTools !== undefined) {
+      validateStringList(
+        serverValue.denyTools,
+        `${serverPath}.denyTools`,
+        issues
+      );
+    }
+    if (serverValue.env !== undefined) {
+      validateStringRecord(serverValue.env, `${serverPath}.env`, issues);
+    }
+    if (serverValue.headers !== undefined) {
+      validateStringRecord(
+        serverValue.headers,
+        `${serverPath}.headers`,
+        issues
+      );
+    }
+
+    const hasCommand =
+      typeof serverValue.command === 'string' &&
+      serverValue.command.trim() !== '';
+    const hasUrl =
+      typeof serverValue.url === 'string' && serverValue.url.trim() !== '';
+    if (hasCommand === hasUrl) {
+      issues.push(
+        `${serverPath} には command または url のどちらか一方だけを指定してください`
+      );
+    }
+    if (hasUrl) {
+      try {
+        const url = new URL(serverValue.url as string);
+        if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+          issues.push(
+            `${serverPath}.url は http:// または https:// で指定してください`
+          );
+        }
+      } catch {
+        issues.push(`${serverPath}.url が URL として不正です`);
+      }
+    }
+    if (
+      serverValue.transport !== undefined &&
+      serverValue.transport !== 'auto' &&
+      serverValue.transport !== 'streamable-http' &&
+      serverValue.transport !== 'sse'
+    ) {
+      issues.push(
+        `${serverPath}.transport は auto / streamable-http / sse で指定してください`
+      );
+    }
+    if (serverValue.transport !== undefined && !hasUrl) {
+      issues.push(`${serverPath}.transport は url 指定時だけ使えます`);
+    }
+
+    validateRange(
+      serverValue,
+      'timeoutMs',
+      serverPath,
+      1,
+      120_000,
+      issues,
+      true
+    );
+    validateRange(
+      serverValue,
+      'maxCallsPerTurn',
+      serverPath,
+      1,
+      20,
+      issues,
+      true
+    );
+    validateRange(serverValue, 'maxTools', serverPath, 1, 200, issues, true);
+  }
+}
+
 function leafTypeName(type: LeafType): string {
   switch (type) {
     case 'string':
@@ -616,6 +827,8 @@ function leafTypeName(type: LeafType): string {
       return '"none" または "json_object"';
     case 'timelines':
       return 'home / local / hybrid / global の配列';
+    case 'mcpServers':
+      return 'MCPサーバー設定のテーブル';
   }
 }
 
@@ -625,6 +838,11 @@ function validateLeaf(
   path: string,
   issues: string[]
 ): void {
+  if (type === 'mcpServers') {
+    validateMcpServers(value, path, issues);
+    return;
+  }
+
   const invalid = (() => {
     switch (type) {
       case 'string':

@@ -33,6 +33,7 @@ import {
   ChatHistoryRepository,
 } from './history-repository.js';
 import { auditInteraction } from './interaction-auditor.js';
+import { McpClientManager } from './mcp-tools.js';
 import { PlaybookLoader } from './playbook.js';
 import { PromptTemplateLoader } from './prompt-templates.js';
 import {
@@ -125,6 +126,7 @@ export default class extends Module {
   private wanderStore!: WanderStore;
   private wanderRunner!: WanderRunner;
   private reactionFollowUp!: ReactionFollowUpHandler;
+  private mcpClientManager?: McpClientManager;
   private mainStream?: ReturnType<Stream['useSharedConnection']>;
   /** keyword module 所有の学習済み単語コレクション(作文ノート用に参照) */
   private learnedKeywords?: import('lokijs').Collection<{
@@ -220,6 +222,17 @@ export default class extends Module {
       (m) => this.log(m)
     );
 
+    const mcpServers = config.aichat.tools?.mcpServers;
+    if (mcpServers && Object.keys(mcpServers).length > 0) {
+      this.mcpClientManager = new McpClientManager(mcpServers, {
+        log: (m) => this.log(m),
+        clientName: 'misskey-ai',
+        clientVersion: this.ai.version,
+      });
+      // 接続・tool discovery は起動中に終えておき、最初の会話ターンを待たせない。
+      void this.mcpClientManager.createRuntime({ isMaster: true });
+    }
+
     this.generator = new TextGenerator({
       log: (message) => this.log(message),
       isMasterUser: (msg) => this.isMasterUser(msg),
@@ -259,6 +272,7 @@ export default class extends Module {
           }
         );
       },
+      getMcpToolRuntimeProvider: () => this.mcpClientManager ?? null,
     });
 
     this.chatHandler = new ChatHandler({
@@ -423,6 +437,9 @@ export default class extends Module {
     this.mainStream?.dispose();
     this.mainStream = undefined;
     this.reactionFollowUp?.dispose();
+    const manager = this.mcpClientManager;
+    this.mcpClientManager = undefined;
+    if (manager) void manager.close();
   }
 
   @bindThis

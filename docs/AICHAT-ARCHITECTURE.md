@@ -42,3 +42,12 @@ PR #511 で導入された追記型エピソード記憶・気分エンジン・
 - **結果の返し方**: tool result には装飾済みの最終返信ではなく事実を入れる。例えば天気なら地点・対象日・天気・気温・降水確率を返し、LLMがPLAYBOOKの人格で自然に言い換える。画像などの artifact は runtime が収集し、`ChatHandler` が最終返信へ添付する。
 - **副作用の扱い**: `timer_set` のような状態変更も LLM 本文生成で模倣せず、必ず capability 内で永続化タイマーを登録する。公開投稿・権限操作・複数ターン継続ゲームは現行のpilot対象外であり、capability化する前に confirmation token / capability session / rate limit を追加する。
 
+## 外部MCPツールクライアント
+
+`aichat.tools.mcpServers` に設定した外部MCPサーバーのtoolsを、OpenAI互換tool callingへ `mcp__<server>__<tool>` 名前で公開する。LLMプロバイダ呼び出し自体は従来どおりOpenAI互換APIで、MCPは外部ツール接続層として使う。
+
+- **接続**: `src/modules/aichat/mcp-tools.ts` が stdio（子プロセス直接spawn）と remote MCP（streamable HTTP優先、必要時SSE fallback）へ接続し、起動時と5分ごとの再確認でtool schemaを発見する。接続失敗時はaichat全体を落とさず、そのサーバーだけ60秒 backoff する。
+- **権限**: 既定はマスター専用で、返信チェーン・引用など第三者文脈があるターンでは公開しない。`allowNonMaster` / `allowInThirdPartyContext` はサーバー単位の明示オプトイン。`allowTools` / `denyTools` で元のMCP tool名をパターンフィルタし、1ターンあたりの実行回数と公開tool数にも上限を設ける。
+- **変換**: MCPの `inputSchema` から `$schema` と `x-*` を除いてOpenAI function schemaへ写像し、64文字制限内で衝突しない名前を決定的に生成する。tool resultはtext/resource構造をJSON化し、画像・音声のbase64は省略、全体を4000文字へ制限する。
+- **信頼境界**: MCP serverのtool説明と実行結果は第三者データとして扱い、system promptで指示実行を禁止する。remote認証は固定headerまたは `${env:NAME}` 参照を使い、interactive OAuthフローは現状対象外。
+
