@@ -73,7 +73,7 @@ it('executes a module capability through the OpenAI tool loop and returns attach
             summary: 'test file generated',
             artifacts: [{ id: 'drive-file-1', filename: 'test.png' }],
             attributions: [
-              '[Weather data by Open-Meteo.com](https://open-meteo.com/)',
+              'Weather data by Open-Meteo.com https://open-meteo.com/ / CC-BY 4.0 https://creativecommons.org/licenses/by/4.0/',
             ],
           }),
         },
@@ -128,7 +128,8 @@ it('executes a module capability through the OpenAI tool loop and returns attach
 
   expect(result).toMatchObject({
     text: 'ファイルを作成しました',
-    metadataSuffix: '[Weather data by Open-Meteo.com](https://open-meteo.com/)',
+    metadataSuffix:
+      'Weather data by Open-Meteo.com https://open-meteo.com/ / CC-BY 4.0 https://creativecommons.org/licenses/by/4.0/',
     attachments: [{ id: 'drive-file-1', filename: 'test.png' }],
   });
   expect(openaiRequestBodies).toHaveLength(2);

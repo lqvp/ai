@@ -10,7 +10,7 @@ import Module from '@/module.js';
 import serifs from '@/serifs.js';
 import { msUntilNextHour } from '@/services/clock.js';
 import { WeatherApi } from './api.js';
-import { formatWeatherToMfm } from './format.js';
+import { formatWeatherToMfm, OPEN_METEO_ATTRIBUTION } from './format.js';
 import type { GeocodingResult, WeatherForecast } from './types.js';
 
 const DAILY_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -128,9 +128,7 @@ export default class WeatherModule extends Module {
           return {
             status: 'ok',
             summary: summarizeForecast(lookup.location.name, lookup.forecast),
-            attributions: [
-              '[Weather data by Open-Meteo.com](https://open-meteo.com/)',
-            ],
+            attributions: [OPEN_METEO_ATTRIBUTION],
             data: {
               location: lookup.location.name,
               date: lookup.forecast.date,

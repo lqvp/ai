@@ -2,6 +2,9 @@ import serifs from '@/serifs.js';
 import * as mfm from '@/utils/mfm.js';
 import type { RainChance, WeatherForecast } from './types.js';
 
+export const OPEN_METEO_ATTRIBUTION =
+  'Weather data by Open-Meteo.com https://open-meteo.com/ / CC-BY 4.0 https://creativecommons.org/licenses/by/4.0/';
+
 const CLOSING_MESSAGES = [
   '今日も素敵な一日になりますように♪ ✨',
   '良い一日をお過ごしくださいね！ 😊',
@@ -88,7 +91,7 @@ ${forecast.dateLabel}の天気は「${mfm.bold(forecast.weather.description)}」
   body += CLOSING_MESSAGES[Math.floor(Math.random() * CLOSING_MESSAGES.length)];
 
   // Open-Meteo のライセンスにより出典のクレジットが求められる
-  body += `\n[Weather data by Open-Meteo.com](https://open-meteo.com/)`;
+  body += `\n${OPEN_METEO_ATTRIBUTION}`;
 
   return body;
 }
