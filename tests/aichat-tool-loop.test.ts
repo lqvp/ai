@@ -412,4 +412,33 @@ it('exposes MCP tools to the OpenAI tool loop and routes their execution', async
   );
   const secondMessages = JSON.stringify(openaiRequestBodies[1].messages);
   expect(secondMessages).toContain('mcp result');
+
+  openaiResponseMessages = [{ content: 'quoted' }];
+  await genTextByOpenaiDetailed(
+    {
+      question: '画像だけの引用です',
+      prompt: 'sys',
+      api: baseUrl,
+      key: '',
+      fromMention: true,
+    },
+    [],
+    { quoteId: 'image-only-quote' } as never,
+    {
+      log: () => {},
+      isMasterUser: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMcpToolRuntimeProvider: () => ({ createRuntime }),
+    }
+  );
+  expect(createRuntime).toHaveBeenLastCalledWith({
+    isMaster: false,
+    hasThirdPartyContext: true,
+  });
 });

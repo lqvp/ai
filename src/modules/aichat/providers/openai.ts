@@ -182,7 +182,8 @@ export async function genTextByOpenaiDetailed(
       item.role === 'user' &&
       item.content.startsWith('ユーザーが与えた前情報である、引用された文章:')
   );
-  const hasThirdPartyContext = hasReplyChainContext || hasQuotedContext;
+  const hasThirdPartyContext =
+    hasReplyChainContext || hasQuotedContext || msg?.quoteId != null;
   const misskeyTools = baseMisskeyTools
     ? {
         ...baseMisskeyTools,
