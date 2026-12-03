@@ -54,13 +54,13 @@ export type McpServerConfig = {
   /** stdio で起動するローカルMCPサーバーのコマンド。url と排他。 */
   command?: string;
   args?: string[];
-  /** 子プロセスへ追加する環境変数。値中の ${env:NAME} はプロセス環境から解決する。 */
+  /** 子プロセスへ追加する環境変数。値中の ${env:NAME} / ${config:path.to.value} は実行時に解決する。 */
   env?: Record<string, string>;
   cwd?: string;
   /** remote MCP endpoint。auto では streamable HTTP を優先し SSE へ fallback する。 */
   url?: string;
   transport?: 'auto' | 'streamable-http' | 'sse';
-  /** remote MCPへ送る固定ヘッダ。値中の ${env:NAME} はプロセス環境から解決する。 */
+  /** remote MCPへ送る固定ヘッダ。値中の ${env:NAME} / ${config:path.to.value} は実行時に解決する。 */
   headers?: Record<string, string>;
   timeoutMs?: number;
   /** 公開するtool名。`*` または `prefix*` を使える。省略時は全tool。 */

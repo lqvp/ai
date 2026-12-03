@@ -114,7 +114,7 @@ allowReaction = true  # リアクションツールを有効にするか (デフ
 #   （allowInThirdPartyContext = true で公開可能）
 # - allowTools 省略時はそのサーバーの全toolを公開。必要なものだけに絞る方が安全です。
 # - denyTools は allowTools より優先。`*` または `prefix*` を使えます。
-# - 値中の `${env:NAME}` は bot プロセスの環境変数から解決します。
+# - 値中の `${env:NAME}` は bot プロセスの環境変数、`${config:path.to.value}` はconfig内の文字列から解決します。
 #
 # remote MCP（streamable HTTPを優先し、autoではSSEへfallback）:
 # 平文 http:// は loopback だけに制限されます。外部サーバーには https:// を使ってください。
@@ -129,6 +129,14 @@ allowReaction = true  # リアクションツールを有効にするか (デフ
 # allowInThirdPartyContext = false
 # maxCallsPerTurn = 4
 # maxTools = 50
+#
+# Kagi hosted MCP（integrations.kagi.apiKey を再利用する例）:
+# [aichat.tools.mcpServers.kagi]
+# url = "https://mcp.kagi.com/mcp"
+# transport = "streamable-http"
+# headers = { Authorization = "Bearer ${config:integrations.kagi.apiKey}" }
+# allowTools = ["kagi_search_fetch", "kagi_extract"]
+# allowNonMaster = true
 #
 # local MCP（commandはshell経由ではなく直接spawn）:
 # [aichat.tools.mcpServers.localtools]
