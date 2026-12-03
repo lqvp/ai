@@ -22,6 +22,8 @@ export type ModuleDoc<TData> = {
  * - `dispose()` / `every()` / `later()` でタイマーを確実に解放できる。
  * - `getData()` / `setData()` がモジュールごとの型を持つ。
  */
+export type ModuleInstallState = 'not_run' | 'active' | 'disabled' | 'failed';
+
 export default abstract class Module<
   TData extends Record<string, any> = Record<string, any>,
 > {
@@ -31,11 +33,16 @@ export default abstract class Module<
   private doc!: ModuleDoc<TData>;
   private readonly disposers = new Set<() => void>();
   private disposed = false;
+  private installState: ModuleInstallState = 'not_run';
 
   public init(ai: 藍): void {
     this.ai = ai;
 
     this.doc = this.ai.repos.moduleData.ensure(this.name) as ModuleDoc<TData>;
+  }
+
+  public getInstallState(): ModuleInstallState {
+    return this.installState;
   }
 
   /**
@@ -49,7 +56,14 @@ export default abstract class Module<
    * `install()` の結果と、クラスに定義されたフックメソッドをマージする。
    */
   public getHooks(): InstallerResult {
-    const result = this.install();
+    let result: InstallerResult | false;
+    try {
+      result = this.install();
+    } catch (err) {
+      this.installState = 'failed';
+      throw err;
+    }
+    this.installState = result === false ? 'disabled' : 'active';
     if (result === false) return {};
 
     const hooks: InstallerResult = { ...result };

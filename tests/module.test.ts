@@ -26,16 +26,31 @@ class DisabledModule extends Module {
   }
 }
 
+class FailingModule extends Module {
+  public readonly name = 'failing';
+  public install(): never {
+    throw new Error('install failed');
+  }
+}
+
 describe('Module.getHooks', () => {
   it('auto-registers hooks defined on the class', () => {
     const module = new TestModule();
     const hooks = module.getHooks();
     expect(typeof hooks.mentionHook).toBe('function');
     expect(typeof hooks.timeoutCallback).toBe('function');
+    expect(module.getInstallState()).toBe('active');
   });
 
   it('returns no hooks when install() returns false', () => {
     const module = new DisabledModule();
     expect(module.getHooks()).toEqual({});
+    expect(module.getInstallState()).toBe('disabled');
+  });
+
+  it('records a failed install state and rethrows the original error', () => {
+    const module = new FailingModule();
+    expect(() => module.getHooks()).toThrow('install failed');
+    expect(module.getInstallState()).toBe('failed');
   });
 });

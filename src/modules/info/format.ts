@@ -1,10 +1,69 @@
 import config from '@/config/index.js';
 
+export type InfoDatabaseStats = {
+  collections: number;
+  documents: number;
+  size: number;
+};
+
+export type InfoGcStats = {
+  totalGCCount: number;
+  totalGCTime: number;
+  lastGCType: string;
+  lastGCDuration: number;
+};
+
+export type InfoModuleStates = {
+  active: string[];
+  disabled: string[];
+  failed: string[];
+  notRun: string[];
+};
+
+export type InfoSnapshot = {
+  botName: string;
+  version: string;
+  host: string;
+  serverName?: string;
+  startedAt: Date;
+  uptimeSeconds: number;
+  nodeVersion: string;
+  platform: string;
+  arch: string;
+  osRelease: string;
+  cpuModel?: string;
+  cpuCount: number;
+  loadAverage: [number, number, number];
+  systemMemoryUsed: number;
+  systemMemoryTotal: number;
+  eventLoopDelayMs: number;
+  eventLoopIntervalMs: number;
+  memory: {
+    rss: number;
+    heapUsed: number;
+    heapTotal: number;
+    external: number;
+  };
+  database: InfoDatabaseStats;
+  gc?: InfoGcStats;
+  modules: InfoModuleStates;
+};
+
+export const FORMAT_DEFAULTS = {
+  notSet: '未設定',
+  enabled: '✅',
+  disabled: '❌',
+  precision: 2,
+} as const;
+
 export function formatMemoryUsage(bytes: number): string {
-  if (bytes === 0) return '0 B';
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const k = 1024;
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  const i = Math.min(
+    sizes.length - 1,
+    Math.floor(Math.log(bytes) / Math.log(k))
+  );
   const precision = config.info?.precision ?? FORMAT_DEFAULTS.precision;
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(precision))} ${
     sizes[i]
@@ -21,7 +80,7 @@ export function formatUptime(uptime: number): string {
     days > 0 ? `${days}日` : '',
     hours > 0 ? `${hours}時間` : '',
     minutes > 0 ? `${minutes}分` : '',
-    `${seconds}秒`,
+    days === 0 && hours === 0 && minutes === 0 ? `${seconds}秒` : '',
   ]
     .filter(Boolean)
     .join('');
@@ -39,75 +98,11 @@ export function formatDate(date: Date | null | undefined): string {
   }).format(date);
 }
 
-// 設定表示用の定数とヘルパー関数
-export const CONFIG_LABELS = {
-  sections: {
-    basicFeatures: '**基本機能:**',
-    gameFeatures: '**ゲーム機能:**',
-    postSettings: '**投稿設定:**',
-    aiFeatures: '**AI機能:**',
-    earthquake: '**地震速報:**',
-    pressure: '**気圧監視:**',
-    others: '**その他:**',
-  },
-  basic: {
-    keywordEnabled: 'キーワード検索',
-    reversiEnabled: 'リバーシ',
-    notingEnabled: '自動単語',
-    chartEnabled: 'チャート',
-    timeSignalEnabled: '時刻通知',
-    serverMonitoring: 'サーバー監視',
-    checkEmojisEnabled: '絵文字チェック',
-  },
-  game: {
-    mazeEnable: '迷路',
-    pollEnable: '投票',
-  },
-  post: {
-    postNotPublic: 'パブリック投稿制限',
-    defaultVisibility: 'デフォルト公開範囲',
-  },
-  ai: {
-    model: 'モデル',
-    thinkingBudget: '思考予算',
-    autoNoteEnabled: '自動ノート',
-    autoNoteProbability: '投稿確率',
-    autoNoteInterval: '投稿間隔',
-    autoNoteDisableNight: '夜間投稿無効',
-    randomTalkEnabled: 'ランダムトーク',
-    chatEnabled: 'チャット',
-    webSearch: 'Web検索連携',
-  },
-  earthquake: {
-    enable: '地震速報',
-    minIntensity: '最小震度閾値',
-    minMagnitude: '弱震時の最小規模',
-    earthquakeInfo: '確定地震情報',
-  },
-  pressure: {
-    enabled: '気圧監視',
-    locationName: '地点名',
-    alertThreshold: '投稿閾値 (3時間気圧変化)',
-    updateInterval: '更新間隔',
-  },
-  others: {
-    weatherAutoNoteHour: '天気自動投稿時刻',
-    weatherAutoNotePref: '天気地域設定',
-  },
-} as const;
-
-export const FORMAT_DEFAULTS = {
-  notSet: '未設定',
-  enabled: '✅',
-  disabled: '❌',
-  precision: 2,
-} as const;
-
 function safeConfigValue<T>(
   value: T | null | undefined,
   fallback: string = FORMAT_DEFAULTS.notSet
 ): string {
-  if (value === null || value === undefined) return fallback;
+  if (value === null || value === undefined || value === '') return fallback;
   return String(value);
 }
 
@@ -115,148 +110,118 @@ export function formatBooleanSetting(value: boolean | undefined): string {
   return value ? FORMAT_DEFAULTS.enabled : FORMAT_DEFAULTS.disabled;
 }
 
-export function formatBasicFeatures(): string {
-  const lines: string[] = [
-    CONFIG_LABELS.sections.basicFeatures,
-    `- ${CONFIG_LABELS.basic.keywordEnabled}: ${formatBooleanSetting(
-      config.features.keyword
-    )}`,
-    `- ${CONFIG_LABELS.basic.reversiEnabled}: ${formatBooleanSetting(
-      config.features.reversi
-    )}`,
-    `- ${CONFIG_LABELS.basic.notingEnabled}: ${formatBooleanSetting(
-      config.features.noting
-    )}`,
-    `- ${CONFIG_LABELS.basic.chartEnabled}: ${formatBooleanSetting(
-      config.features.chart
-    )}`,
-    `- ${CONFIG_LABELS.basic.timeSignalEnabled}: ${formatBooleanSetting(
-      config.features.timeSignal
-    )}`,
-    `- ${CONFIG_LABELS.basic.serverMonitoring}: ${formatBooleanSetting(
-      config.features.serverMonitoring
-    )}`,
-    `- ${CONFIG_LABELS.basic.checkEmojisEnabled}: ${formatBooleanSetting(
-      config.features.checkEmojis
-    )}`,
-  ];
-  return lines.join('\n') + '\n';
+export function isInfoCommandText(text: string): boolean {
+  return /(?:^|\s)info(?:\s|$)/i.test(text);
 }
 
-export function formatGameFeatures(): string {
-  const lines: string[] = [
-    CONFIG_LABELS.sections.gameFeatures,
-    `- ${CONFIG_LABELS.game.mazeEnable}: ${formatBooleanSetting(
-      config.features.maze
-    )}`,
-    `- ${CONFIG_LABELS.game.pollEnable}: ${formatBooleanSetting(
-      config.features.poll
-    )}`,
-  ];
-  return lines.join('\n') + '\n';
+function formatPercent(ratio: number): string {
+  return `${(ratio * 100).toFixed(1)}%`;
 }
 
-export function formatPostSettings(): string {
-  const lines: string[] = [
-    CONFIG_LABELS.sections.postSettings,
-    `- ${CONFIG_LABELS.post.postNotPublic}: ${formatBooleanSetting(
-      config.posting.forceNonPublic
-    )}`,
-    `- ${CONFIG_LABELS.post.defaultVisibility}: ${safeConfigValue(
-      config.posting.defaultVisibility
-    )}`,
-  ];
-  return lines.join('\n') + '\n';
+function formatLoadAverage(loadAverage: [number, number, number]): string {
+  return loadAverage.map((value) => value.toFixed(2)).join(' / ');
 }
 
-export function formatAIFeatures(): string {
-  if (
-    !config.aichat.autoNote &&
-    !config.aichat.randomTalk &&
-    !config.aichat.chat
-  ) {
-    return '';
-  }
-
-  const lines: string[] = [CONFIG_LABELS.sections.aiFeatures];
-
-  if (config.aichat.autoNote) {
-    lines.push(
-      `- ${CONFIG_LABELS.ai.autoNoteEnabled}: ${formatBooleanSetting(
-        config.aichat.autoNote.enabled
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.ai.autoNoteProbability}: ${safeConfigValue(
-        config.aichat.autoNote.probability
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.ai.autoNoteInterval}: ${safeConfigValue(
-        config.aichat.autoNote.intervalMinutes
-      )}分`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.ai.autoNoteDisableNight}: ${formatBooleanSetting(
-        config.aichat.autoNote.disableNightPosting
-      )}`
-    );
-  }
-
-  if (config.aichat.randomTalk) {
-    lines.push(
-      `- ${CONFIG_LABELS.ai.randomTalkEnabled}: ${formatBooleanSetting(
-        config.aichat.randomTalk.enabled
-      )}`
-    );
-  }
-
-  if (config.aichat.chat) {
-    lines.push(
-      `- ${CONFIG_LABELS.ai.chatEnabled}: ${formatBooleanSetting(
-        config.aichat.chat.enabled
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.ai.webSearch}: ${formatBooleanSetting(
-        config.aichat.chat.webSearch
-      )}`
-    );
-  }
-
-  return lines.join('\n') + '\n';
+function formatStateNames(names: string[]): string {
+  return names.length > 0 ? names.join(', ') : 'なし';
 }
 
-export function formatEarthquakeSettings(): string {
-  const lines: string[] = [CONFIG_LABELS.sections.earthquake];
+function onOff(value: boolean): string {
+  return value ? '有効' : '無効';
+}
 
-  // 地震速報機能の有効/無効
-  lines.push(
-    `- ${CONFIG_LABELS.earthquake.enable}: ${formatBooleanSetting(
-      config.earthquakeWarning?.enabled
-    )}`
+function describeWebIntegrations(): string {
+  const parts: string[] = [];
+
+  const kagi = config.integrations.kagi;
+  if (kagi?.enabled === true && kagi.apiKey) {
+    const capabilities = [
+      kagi.search?.enabled !== false ? 'search' : null,
+      kagi.read?.enabled !== false ? 'read' : null,
+      kagi.fastgpt?.enabled === true ? 'fastgpt' : null,
+      kagi.summarizer?.enabled === true ? 'summarizer' : null,
+    ].filter((value): value is string => value != null);
+    parts.push(
+      capabilities.length > 0 ? `Kagi(${capabilities.join('/')})` : 'Kagi(off)'
+    );
+  } else if (kagi?.enabled === true) {
+    parts.push('Kagi(key未設定)');
+  } else {
+    parts.push('Kagi(off)');
+  }
+
+  const exa = config.integrations.exa;
+  if (exa?.enabled === true && exa.apiKey) {
+    const capabilities = [
+      exa.search?.enabled !== false ? 'search' : null,
+      exa.read?.enabled !== false ? 'read' : null,
+    ].filter((value): value is string => value != null);
+    parts.push(
+      capabilities.length > 0 ? `Exa(${capabilities.join('/')})` : 'Exa(off)'
+    );
+  } else if (exa?.enabled === true) {
+    parts.push('Exa(key未設定)');
+  } else {
+    parts.push('Exa(off)');
+  }
+
+  return parts.join(', ');
+}
+
+function describeLlmBudget(): string {
+  const budget = config.llm.budget;
+  if (budget?.enabled === false) return '無効';
+  const maxCalls = budget?.maxCallsPerDay ?? 1000;
+  const maxErrors = budget?.maxConsecutiveErrors ?? 5;
+  const backoffMinutes = budget?.errorBackoffMinutes ?? 10;
+  return `${maxCalls}回/日, 連続エラー${maxErrors}回で${backoffMinutes}分停止`;
+}
+
+export function formatOperationalSettings(): string {
+  const openaiConfigured = Boolean(
+    config.llm.openai?.apiKey?.trim() || config.llm.openai?.baseUrl?.trim()
   );
+  const aichatState =
+    config.aichat.enabled === false
+      ? '❌ 無効'
+      : openaiConfigured
+        ? '✅ 有効'
+        : '⚠️ provider未設定';
+  const maxRounds = Math.max(
+    1,
+    Math.floor(config.aichat.tools?.maxRounds ?? 6)
+  );
+  const webPermission = config.aichat.allowNonMasterWebTools
+    ? '全員'
+    : 'masterのみ';
+  const wanderEnabled =
+    config.aichat.wander?.enabled ?? Boolean(config.aichat.randomTalk?.enabled);
+  const autoNoteEnabled = config.aichat.autoNote?.enabled === true;
+  const autoNoteLabel = autoNoteEnabled
+    ? wanderEnabled
+      ? '有効(wanderにより抑制)'
+      : '有効'
+    : '無効';
+  const reactionFollowUpEnabled =
+    config.aichat.reactionFollowUp?.enabled !== false;
 
-  // 地震警報の詳細設定（設定されている場合のみ）
-  if (config.earthquakeWarning) {
-    lines.push(
-      `- ${CONFIG_LABELS.earthquake.minIntensity}: ${safeConfigValue(
-        config.earthquakeWarning.minIntensityThreshold
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.earthquake.minMagnitude}: ${safeConfigValue(
-        config.earthquakeWarning.minMagnitudeForWeak
-      )}`
-    );
-    lines.push(
-      `- ${CONFIG_LABELS.earthquake.earthquakeInfo}: ${formatBooleanSetting(
-        config.earthquakeWarning.earthquakeInfoEnabled ?? true
-      )}`
-    );
-  }
+  const lines = [
+    '⚙️ **動作設定**',
+    `- aichat: ${aichatState} / maxRounds: ${maxRounds} / Webツール: ${webPermission}`,
+    `- LLM: ${safeConfigValue(config.llm.openai?.model)} / budget: ${describeLlmBudget()}`,
+    `- Web検索・抽出: ${describeWebIntegrations()}`,
+    `- 自動ノート: ${autoNoteLabel} / wander: ${onOff(
+      wanderEnabled
+    )} / 反応追跡: ${onOff(reactionFollowUpEnabled)}`,
+    `- 投稿公開範囲: ${safeConfigValue(config.posting.defaultVisibility)} / public投稿制限: ${onOff(
+      config.posting.forceNonPublic === true
+    )}`,
+    `- 地震速報: ${onOff(config.earthquakeWarning?.enabled === true)} / 気圧監視: ${onOff(
+      config.kiatsu?.enabled !== false
+    )} / 更新チェック: ${onOff(config.updateChecker?.enabled === true)}`,
+  ];
 
-  return lines.join('\n') + '\n';
+  return lines.join('\n');
 }
 
 export function formatPressureSettings(): string {
@@ -279,49 +244,147 @@ export function formatPressureSettings(): string {
       : undefined;
 
   const lines: string[] = [
-    CONFIG_LABELS.sections.pressure,
-    // kiatsu モジュールは enabled === false のときだけ停止する（未設定は稼働）。
-    // 既定値の true をここで補い、表示と実行状態を一致させる。
-    `- ${CONFIG_LABELS.pressure.enabled}: ${formatBooleanSetting(
-      config.kiatsu.enabled ?? true
-    )}`,
+    '**気圧監視:**',
+    `- 気圧監視: ${formatBooleanSetting(config.kiatsu.enabled ?? true)}`,
     // 座標は出さない。公開ノートへの返信に設定値が載ると、監視地点が
     // 第三者に特定されてしまう（locationName は利用者が自分で決めた表示名）。
-    `- ${CONFIG_LABELS.pressure.locationName}: ${safeConfigValue(locationName)}`,
-    `- ${CONFIG_LABELS.pressure.alertThreshold}: ${alertThreshold}`,
-    `- ${CONFIG_LABELS.pressure.updateInterval}: ${updateIntervalMinutes}`,
+    `- 地点名: ${safeConfigValue(locationName)}`,
+    `- 投稿閾値 (3時間気圧変化): ${alertThreshold}`,
+    `- 更新間隔: ${updateIntervalMinutes}`,
   ];
 
   return lines.join('\n') + '\n';
 }
 
-export function formatOtherSettings(): string {
-  const lines: string[] = [CONFIG_LABELS.sections.others];
+function healthStatus(snapshot: InfoSnapshot): {
+  icon: string;
+  label: string;
+  reasons: string[];
+} {
+  const reasons: string[] = [];
+  const heapRatio =
+    snapshot.memory.heapUsed / Math.max(1, snapshot.memory.heapTotal);
+  const eventLoopRatio =
+    snapshot.eventLoopDelayMs / Math.max(1, snapshot.eventLoopIntervalMs);
+  const systemMemoryRatio =
+    snapshot.systemMemoryUsed / Math.max(1, snapshot.systemMemoryTotal);
 
-  const weatherHour =
-    config.weather?.postHour !== null && config.weather?.postHour !== undefined
-      ? `${config.weather?.postHour}時`
-      : FORMAT_DEFAULTS.notSet;
-  lines.push(`- ${CONFIG_LABELS.others.weatherAutoNoteHour}: ${weatherHour}`);
-  lines.push(
-    `- ${CONFIG_LABELS.others.weatherAutoNotePref}: ${safeConfigValue(
-      config.weather?.place
-    )}`
-  );
+  if (eventLoopRatio >= 0.2) reasons.push('イベントループ遅延大');
+  if (heapRatio >= 0.85) reasons.push('heap使用率が高い');
+  if (systemMemoryRatio >= 0.9) reasons.push('ホストメモリ残量が少ない');
+  if (snapshot.modules.failed.length > 0)
+    reasons.push('起動失敗モジュールあり');
 
-  return lines.join('\n') + '\n';
+  if (reasons.length === 0) return { icon: '✅', label: '正常', reasons };
+  if (reasons.length === 1) return { icon: '⚠️', label: '注意', reasons };
+  return { icon: '🚨', label: '要確認', reasons };
 }
 
-export function formatSafeConfigInfo(): string {
-  let configInfo = `\n⚙️ **設定情報**\n`;
+export function formatPublicInfo(snapshot: InfoSnapshot): string {
+  const serverLabel = snapshot.serverName
+    ? `${snapshot.serverName} (${snapshot.host})`
+    : snapshot.host;
 
-  configInfo += formatBasicFeatures();
-  configInfo += formatGameFeatures();
-  configInfo += formatPostSettings();
-  configInfo += formatAIFeatures();
-  configInfo += formatEarthquakeSettings();
-  configInfo += formatPressureSettings();
-  configInfo += formatOtherSettings();
+  return [
+    `ℹ️ **${snapshot.botName} info**`,
+    `- バージョン: ${snapshot.version}`,
+    `- 稼働時間: ${formatUptime(snapshot.uptimeSeconds)}`,
+    `- 接続先: ${serverLabel}`,
+    '- 状態: 稼働中',
+    '',
+    '詳細な診断情報はマスターユーザーのみ表示されます。',
+  ].join('\n');
+}
 
-  return configInfo;
+export function formatMasterInfo(snapshot: InfoSnapshot): string {
+  const precision = config.info?.precision ?? FORMAT_DEFAULTS.precision;
+  const heapRatio =
+    snapshot.memory.heapUsed / Math.max(1, snapshot.memory.heapTotal);
+  const eventLoopRatio =
+    snapshot.eventLoopDelayMs / Math.max(1, snapshot.eventLoopIntervalMs);
+  const systemMemoryRatio =
+    snapshot.systemMemoryUsed / Math.max(1, snapshot.systemMemoryTotal);
+  const health = healthStatus(snapshot);
+  const totalModules =
+    snapshot.modules.active.length +
+    snapshot.modules.disabled.length +
+    snapshot.modules.failed.length +
+    snapshot.modules.notRun.length;
+
+  const lines = [
+    `💾 **${snapshot.botName} システム情報**`,
+    `- バージョン: ${snapshot.version}`,
+    `- 稼働時間: ${formatUptime(snapshot.uptimeSeconds)}（起動: ${formatDate(
+      snapshot.startedAt
+    )}）`,
+    `- 接続先: ${snapshot.host}${snapshot.serverName ? ` (${snapshot.serverName})` : ''}`,
+    `- Runtime: Node.js ${snapshot.nodeVersion} / ${snapshot.platform} ${snapshot.arch}`,
+    '',
+    '🩺 **ヘルス**',
+    `- 状態: ${health.icon} ${health.label}${
+      health.reasons.length > 0 ? `（${health.reasons.join(', ')}）` : ''
+    }`,
+    `- イベントループ遅延: ${snapshot.eventLoopDelayMs.toFixed(
+      precision
+    )}ms / ${snapshot.eventLoopIntervalMs}ms（${formatPercent(eventLoopRatio)}）`,
+    `- Heap: ${formatMemoryUsage(snapshot.memory.heapUsed)} / ${formatMemoryUsage(
+      snapshot.memory.heapTotal
+    )}（${formatPercent(heapRatio)}）`,
+    `- RSS: ${formatMemoryUsage(snapshot.memory.rss)} / external: ${formatMemoryUsage(
+      snapshot.memory.external
+    )}`,
+  ];
+
+  if (snapshot.gc) {
+    lines.push(
+      `- GC: ${snapshot.gc.totalGCCount.toLocaleString()}回 / 合計${snapshot.gc.totalGCTime.toFixed(
+        precision
+      )}ms / 最終 ${snapshot.gc.lastGCType} ${snapshot.gc.lastGCDuration.toFixed(
+        precision
+      )}ms`
+    );
+  } else {
+    lines.push('- GC: 監視無効または --expose-gc 未指定');
+  }
+
+  lines.push(
+    `- DB: ${snapshot.database.collections.toLocaleString()} collections / ${snapshot.database.documents.toLocaleString()} documents / ${formatMemoryUsage(
+      snapshot.database.size
+    )}`,
+    '',
+    formatOperationalSettings(),
+    '',
+    '📦 **モジュール**',
+    `- 有効: ${snapshot.modules.active.length}/${totalModules}`,
+    `- 無効: ${formatStateNames(snapshot.modules.disabled)}`,
+    `- 起動失敗: ${formatStateNames(snapshot.modules.failed)}`
+  );
+
+  if (snapshot.modules.notRun.length > 0) {
+    lines.push(`- 未初期化: ${formatStateNames(snapshot.modules.notRun)}`);
+  }
+
+  lines.push(
+    `- 一覧: ${snapshot.modules.active.map((name) => `\`${name}\``).join(' ')}`,
+    '',
+    '💻 **ホスト**',
+    `- OS: ${snapshot.platform} ${snapshot.osRelease} (${snapshot.arch})`
+  );
+
+  if (snapshot.cpuModel) {
+    lines.push(`- CPU: ${snapshot.cpuModel} (${snapshot.cpuCount}コア)`);
+  } else {
+    lines.push(`- CPU: ${snapshot.cpuCount}コア`);
+  }
+
+  lines.push(
+    `- Load average: ${formatLoadAverage(snapshot.loadAverage)}`,
+    `- メモリ: ${formatMemoryUsage(snapshot.systemMemoryUsed)} / ${formatMemoryUsage(
+      snapshot.systemMemoryTotal
+    )}（${formatPercent(systemMemoryRatio)}）`,
+    '',
+    '💡 この診断情報はマスターユーザーのみに表示されています'
+  );
+
+  return lines.join('\n');
 }
