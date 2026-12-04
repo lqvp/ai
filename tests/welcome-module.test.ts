@@ -40,7 +40,10 @@ describe('WelcomeModule', () => {
     });
     expect(reactForce).not.toHaveBeenCalled();
 
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(reactForce).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
     expect(reactForce).toHaveBeenCalledWith('first-note', 'congrats');
 
     module.dispose();
