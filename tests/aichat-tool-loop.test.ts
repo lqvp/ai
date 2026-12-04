@@ -13,13 +13,12 @@ vi.mock('got', async () => {
   const actual = await vi.importActual<typeof import('got')>('got');
   return {
     default: {
-      post: vi.fn((url: unknown, options?: { json?: { query?: unknown } }) => {
+      post: vi.fn((url: unknown, options?: { json?: { query?: string } }) => {
         if (String(url).includes('kagi.com')) {
           return {
             json: async () =>
-              kagiMocks.searchResponseForQuery?.(
-                String(options?.json?.query ?? '')
-              ) ?? {},
+              kagiMocks.searchResponseForQuery?.(options?.json?.query ?? '') ??
+              {},
           };
         }
         return (
@@ -153,7 +152,7 @@ it('allows retrying failed cache reads but stops stagnant research at the soft r
   const finalMessages = JSON.stringify(finalRequest.messages);
   expect(finalMessages).not.toContain('同一引数のツール呼び出しは実行済みです');
   expect(
-    finalMessages.match(/source \\\"S404\\\" is not available/g)
+    finalMessages.match(/source \\"S404\\" is not available/g)
   ).toHaveLength(2);
   expect(finalMessages).toContain('新しい情報が得られていません');
 });

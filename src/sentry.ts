@@ -153,7 +153,7 @@ export function startSentrySpan<T>(
       op: options.op,
       attributes: {
         ...(options.module ? { module: options.module } : {}),
-        ...(options.attributes ?? {}),
+        ...options.attributes,
       },
     },
     fn

@@ -1079,6 +1079,7 @@ function validateConnectionSections(
         const value = bot.userAgent[key];
         if (
           typeof value === 'string' &&
+          // oxlint-disable-next-line no-control-regex -- HTTP ヘッダー値で許可される文字以外を検出する
           /[^\x09\x20-\x7e\x80-\xff]/.test(value)
         ) {
           issues.push(

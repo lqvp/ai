@@ -22,7 +22,7 @@ import {
   type JmaXmlFeedEntry,
   type JmaXmlReport,
 } from './jma_xml.js';
-import { ManagedSocket } from './socket.js';
+import { ManagedSocket, rawDataToString } from './socket.js';
 import type {
   EarthquakeEvent,
   EarthquakeInfoEvent,
@@ -54,6 +54,7 @@ import {
   wolfxTsunamiEventKey,
   wolfxTsunamiSignature,
 } from './validation.js';
+import { errorToString } from '@/utils/error.js';
 
 type PendingJmaXmlEntry = {
   entry: JmaXmlFeedEntry;
@@ -176,7 +177,7 @@ export default class extends Module<EarthquakeWarningData> {
           config.earthquakeWarning?.jmaXmlPollIntervalMs ?? 60_000,
           () =>
             this.pollJmaXml().catch((error) =>
-              this.log(`気象庁XML pollingエラー: ${error}`)
+              this.log(`気象庁XML pollingエラー: ${errorToString(error)}`)
             )
         );
       });
@@ -411,12 +412,10 @@ export default class extends Module<EarthquakeWarningData> {
     try {
       let message: { type?: string };
       try {
-        message = JSON.parse(data.toString());
+        message = JSON.parse(rawDataToString(data));
       } catch (parseError) {
         this.log(
-          `JSON解析エラー: ${parseError}、受信データ: ${data
-            .toString()
-            .slice(0, 100)}`
+          `JSON解析エラー: ${errorToString(parseError)}、受信データ: ${rawDataToString(data).slice(0, 100)}`
         );
         return;
       }
@@ -434,18 +433,18 @@ export default class extends Module<EarthquakeWarningData> {
 
       if (message.type === 'jma_eew') {
         this.handleEarthquakeData(message).catch((error) => {
-          this.log(`地震データ処理エラー: ${error}`);
+          this.log(`地震データ処理エラー: ${errorToString(error)}`);
         });
       }
     } catch (error) {
-      this.log(`メッセージ処理エラー: ${error}`);
+      this.log(`メッセージ処理エラー: ${errorToString(error)}`);
     }
   }
 
   @bindThis
   private onEarthquakeInfoMessage(data: WebSocket.RawData): void {
     try {
-      const message = JSON.parse(data.toString()) as { type?: string };
+      const message = JSON.parse(rawDataToString(data)) as { type?: string };
 
       if (this.isHeartbeat(message)) {
         this.lastEarthquakeInfoHeartbeat = Date.now();
@@ -462,11 +461,11 @@ export default class extends Module<EarthquakeWarningData> {
 
       this.handleEarthquakeInfoData(message as WolfxEarthquakeListData).catch(
         (error) => {
-          this.log(`地震情報処理エラー: ${error}`);
+          this.log(`地震情報処理エラー: ${errorToString(error)}`);
         }
       );
     } catch (error) {
-      this.log(`Wolfx地震情報メッセージ処理エラー: ${error}`);
+      this.log(`Wolfx地震情報メッセージ処理エラー: ${errorToString(error)}`);
     }
   }
 
@@ -491,7 +490,7 @@ export default class extends Module<EarthquakeWarningData> {
   @bindThis
   private onWolfxTsunamiMessage(data: WebSocket.RawData): void {
     try {
-      const message = JSON.parse(data.toString()) as unknown;
+      const message = JSON.parse(rawDataToString(data)) as unknown;
 
       if (this.isHeartbeat(message)) {
         this.lastWolfxTsunamiHeartbeat = Date.now();
@@ -519,10 +518,10 @@ export default class extends Module<EarthquakeWarningData> {
       }
 
       this.handleWolfxTsunamiData(message).catch((error) => {
-        this.log(`Wolfx津波情報処理エラー: ${error}`);
+        this.log(`Wolfx津波情報処理エラー: ${errorToString(error)}`);
       });
     } catch (error) {
-      this.log(`Wolfx津波メッセージ処理エラー: ${error}`);
+      this.log(`Wolfx津波メッセージ処理エラー: ${errorToString(error)}`);
     }
   }
 
@@ -609,7 +608,7 @@ export default class extends Module<EarthquakeWarningData> {
         `Wolfx津波情報を送信しました: ${data.report?.title ?? data.status}`
       );
     } catch (error) {
-      this.log(`Wolfx津波情報送信エラー: ${error}`);
+      this.log(`Wolfx津波情報送信エラー: ${errorToString(error)}`);
     }
   }
 
@@ -637,14 +636,16 @@ export default class extends Module<EarthquakeWarningData> {
       this.hasWolfxSpecialEqBaseline = true;
       this.persistState();
     } catch (error) {
-      this.log(`Wolfx特別地震情報の初期状態取得に失敗しました: ${error}`);
+      this.log(
+        `Wolfx特別地震情報の初期状態取得に失敗しました: ${errorToString(error)}`
+      );
     }
   }
 
   @bindThis
   private onWolfxSpecialEqMessage(data: WebSocket.RawData): void {
     try {
-      const message = JSON.parse(data.toString()) as unknown;
+      const message = JSON.parse(rawDataToString(data)) as unknown;
       if (this.isHeartbeat(message)) {
         this.lastWolfxSpecialEqHeartbeat = Date.now();
         this.wolfxSpecialEq?.send('ping');
@@ -671,9 +672,13 @@ export default class extends Module<EarthquakeWarningData> {
         this.processWolfxSpecialEqData(message)
       );
       this.wolfxSpecialEqProcessing = run.catch(() => {});
-      run.catch((error) => this.log(`Wolfx特別地震情報処理エラー: ${error}`));
+      run.catch((error) =>
+        this.log(`Wolfx特別地震情報処理エラー: ${errorToString(error)}`)
+      );
     } catch (error) {
-      this.log(`Wolfx特別地震情報メッセージ処理エラー: ${error}`);
+      this.log(
+        `Wolfx特別地震情報メッセージ処理エラー: ${errorToString(error)}`
+      );
     }
   }
 
@@ -726,7 +731,7 @@ export default class extends Module<EarthquakeWarningData> {
           `Wolfx特別地震情報を送信しました: ${report.title ?? report.product}`
         );
       } catch (error) {
-        this.log(`Wolfx特別地震情報送信エラー: ${error}`);
+        this.log(`Wolfx特別地震情報送信エラー: ${errorToString(error)}`);
       }
     }
   }
@@ -753,7 +758,7 @@ export default class extends Module<EarthquakeWarningData> {
   @bindThis
   private onP2PMessage(data: WebSocket.RawData): void {
     try {
-      const parsed = JSON.parse(data.toString()) as unknown;
+      const parsed = JSON.parse(rawDataToString(data)) as unknown;
 
       if (!parsed || typeof parsed !== 'object') {
         return;
@@ -763,15 +768,15 @@ export default class extends Module<EarthquakeWarningData> {
 
       if (parsed.code === 552 && this.shouldUseP2PTsunamiFallback()) {
         this.handleTsunamiData(parsed).catch((error) => {
-          this.log(`津波情報処理エラー: ${error}`);
+          this.log(`津波情報処理エラー: ${errorToString(error)}`);
         });
       } else if (parsed.code === 551) {
         this.handleP2PQuakeEarthquakeData(parsed).catch((error) => {
-          this.log(`確定地震情報処理エラー: ${error}`);
+          this.log(`確定地震情報処理エラー: ${errorToString(error)}`);
         });
       }
     } catch (error) {
-      this.log(`P2PQuakeメッセージ処理エラー: ${error}`);
+      this.log(`P2PQuakeメッセージ処理エラー: ${errorToString(error)}`);
     }
   }
 
@@ -826,7 +831,7 @@ export default class extends Module<EarthquakeWarningData> {
       // 投稿失敗時は再受信で再試行できるようにする
       this.processedTsunamiIds.delete(data.id);
       this.persistState();
-      this.log(`津波情報の送信エラー: ${error}`);
+      this.log(`津波情報の送信エラー: ${errorToString(error)}`);
     }
   }
 
@@ -909,7 +914,7 @@ export default class extends Module<EarthquakeWarningData> {
       this.processedEarthquakeIds.delete(data.id);
       this.detailedEarthquakeKeys.delete(detailKey);
       this.persistState();
-      this.log(`確定地震情報送信エラー: ${error}`);
+      this.log(`確定地震情報送信エラー: ${errorToString(error)}`);
     }
   }
 
@@ -932,7 +937,7 @@ export default class extends Module<EarthquakeWarningData> {
       this.persistState();
       this.log('気象庁XML feedの初期状態を取得しました');
     } catch (error) {
-      this.log(`気象庁XML feed初期状態取得エラー: ${error}`);
+      this.log(`気象庁XML feed初期状態取得エラー: ${errorToString(error)}`);
     }
   }
 
@@ -949,7 +954,7 @@ export default class extends Module<EarthquakeWarningData> {
         timeout: { request: 10_000 },
       }).text();
     } catch (error) {
-      this.log(`気象庁XML feed取得エラー: ${error}`);
+      this.log(`気象庁XML feed取得エラー: ${errorToString(error)}`);
     }
     const now = Date.now();
     const staleBefore = now - 24 * 60 * 60 * 1000;
@@ -1001,7 +1006,7 @@ export default class extends Module<EarthquakeWarningData> {
       this.processedJmaXmlIds.delete(entry.id);
       this.failedJmaXmlIds.set(entry.id, Date.now());
       this.persistState();
-      this.log(`気象庁XML取得エラー: ${error}`);
+      this.log(`気象庁XML取得エラー: ${errorToString(error)}`);
       return;
     }
 
@@ -1027,7 +1032,7 @@ export default class extends Module<EarthquakeWarningData> {
       this.log(`気象庁XML補足情報を送信しました: ${report.title}`);
     } catch (error) {
       this.deferJmaXmlReport(entry, report);
-      this.log(`気象庁XML送信エラー: ${error}`);
+      this.log(`気象庁XML送信エラー: ${errorToString(error)}`);
     }
   }
 
@@ -1069,7 +1074,7 @@ export default class extends Module<EarthquakeWarningData> {
     } catch (error) {
       pending.lastAttempt = Date.now();
       this.persistState();
-      this.log(`気象庁XML送信エラー: ${error}`);
+      this.log(`気象庁XML送信エラー: ${errorToString(error)}`);
     }
   }
 
@@ -1153,7 +1158,9 @@ export default class extends Module<EarthquakeWarningData> {
       this.log('Wolfx地震情報の初期状態を取得しました');
       return true;
     } catch (error) {
-      this.log(`Wolfx地震情報の初期状態取得に失敗しました: ${error}`);
+      this.log(
+        `Wolfx地震情報の初期状態取得に失敗しました: ${errorToString(error)}`
+      );
       return false;
     }
   }
@@ -1300,7 +1307,7 @@ export default class extends Module<EarthquakeWarningData> {
       this.persistState();
       this.log(`地震情報を送信しました: ${entry.location} 震度${entry.shindo}`);
     } catch (error) {
-      this.log(`地震情報送信エラー: ${error}`);
+      this.log(`地震情報送信エラー: ${errorToString(error)}`);
     }
   }
 
@@ -1323,7 +1330,7 @@ export default class extends Module<EarthquakeWarningData> {
     this.pendingEventProcessing.set(eventId, run);
     run
       .catch((error) => {
-        this.log(`地震データ処理エラー: ${error}`);
+        this.log(`地震データ処理エラー: ${errorToString(error)}`);
       })
       .finally(() => {
         if (this.pendingEventProcessing.get(eventId) === run) {
@@ -1463,7 +1470,7 @@ export default class extends Module<EarthquakeWarningData> {
       // 続報が空 replyId の通常ノートとして投稿されるのを防ぐ
       this.activeEvents.delete(data.EventID);
       this.persistState();
-      this.log(`メッセージ送信エラー: ${error}`);
+      this.log(`メッセージ送信エラー: ${errorToString(error)}`);
     }
   }
 
@@ -1498,7 +1505,7 @@ export default class extends Module<EarthquakeWarningData> {
         `地震速報の続報を送信しました: ${data.Hypocenter} M${getEarthquakeMagnitude(data)}`
       );
     } catch (error) {
-      this.log(`続報送信エラー: ${error}`);
+      this.log(`続報送信エラー: ${errorToString(error)}`);
     }
   }
 
@@ -1526,7 +1533,7 @@ export default class extends Module<EarthquakeWarningData> {
 
       this.log(`地震速報のキャンセルを送信しました: ${data.EventID}`);
     } catch (error) {
-      this.log(`キャンセル送信エラー: ${error}`);
+      this.log(`キャンセル送信エラー: ${errorToString(error)}`);
     }
   }
 
@@ -1558,7 +1565,7 @@ export default class extends Module<EarthquakeWarningData> {
 
       this.log(`地震速報の最終報を送信しました: ${data.EventID}`);
     } catch (error) {
-      this.log(`最終報送信エラー: ${error}`);
+      this.log(`最終報送信エラー: ${errorToString(error)}`);
     }
   }
 
@@ -1602,7 +1609,7 @@ export default class extends Module<EarthquakeWarningData> {
       }
     }
 
-    for (const key of [...this.detailedEarthquakePosts.keys()]) {
+    for (const key of this.detailedEarthquakePosts.keys()) {
       if (
         key.startsWith('event:') &&
         !this.earthquakeInfoEvents.has(key.slice(6))

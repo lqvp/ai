@@ -241,9 +241,9 @@ describe('Security invariants', () => {
       (message) => message.role === 'tool'
     );
     expect(new Set(callIds).size).toBe(2);
-    expect(toolMessages.map((message) => message.tool_call_id).sort()).toEqual(
-      [...callIds].sort()
-    );
+    expect(
+      toolMessages.map((message) => message.tool_call_id ?? '').sort()
+    ).toEqual([...callIds].sort());
     const nameById = new Map(
       toolCalls.map((call) => [call.id, call.function?.name])
     );

@@ -6,6 +6,7 @@ import {
   sanitizeFriendName,
 } from '../src/modules/aichat/prompt-builder.js';
 import type { AiChat } from '../src/modules/aichat/types.js';
+import { codePointLength } from '../src/utils/unicode.js';
 
 const baseChat = (overrides: Partial<AiChat> = {}): AiChat => ({
   question: 'こんにちは',
@@ -23,7 +24,7 @@ describe('sanitizeFriendName', () => {
     expect(cleaned).not.toContain('\n');
     expect(cleaned).not.toContain('</plain>');
     expect(cleaned).not.toContain('<');
-    expect([...cleaned].length).toBeLessThanOrEqual(32);
+    expect(codePointLength(cleaned)).toBeLessThanOrEqual(32);
   });
 });
 

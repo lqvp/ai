@@ -6,6 +6,7 @@ import {
 } from '@/modules/weather/types.js';
 import { createCanvasWithBackground } from '@/utils/canvas.js';
 import { ensureFont } from '@/utils/font.js';
+import { splitGraphemes } from '@/utils/unicode.js';
 import type { HourlyForecast, HourlyPoint } from './open-meteo.js';
 import { COMPARISON_EPSILON, formatDeltaHpa } from './pressure-trend.js';
 
@@ -66,8 +67,8 @@ type ParsedHourlyTime = {
 };
 
 type WeatherDisplay = {
-  /** `./font.ttf` に収録されている BMP 記号。雷のみベクター描画を使う。 */
-  symbol: string | 'thunder-vector';
+  /** `./font.ttf` に収録されている BMP 記号。雷のみ `'thunder-vector'` でベクター描画を使う。 */
+  symbol: string;
   label: string;
 };
 
@@ -389,7 +390,7 @@ function truncateTextToWidth(
   if (ctx.measureText(text).width <= maxWidth) return text;
 
   const ellipsis = '…';
-  const chars = [...text];
+  const chars = splitGraphemes(text);
   while (chars.length > 0) {
     chars.pop();
     const candidate = `${chars.join('')}${ellipsis}`;

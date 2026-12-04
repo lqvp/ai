@@ -326,8 +326,9 @@ export async function genTextByOpenaiDetailed(
 
     try {
       return await requestText(firstReservedOutcome);
-    } catch (err: unknown) {
-      if (err instanceof LlmBudgetBlockedError) throw err;
+    } catch (firstErr: unknown) {
+      if (firstErr instanceof LlmBudgetBlockedError) throw firstErr;
+      let err = firstErr;
       if (isInputLimitError(err)) {
         const compactedCount = compactOldToolMessages(messages);
         if (compactedCount > 0) {

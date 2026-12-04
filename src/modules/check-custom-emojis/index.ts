@@ -6,6 +6,7 @@ import Message from '@/message.js';
 import Module from '@/module.js';
 import serifs from '@/serifs.js';
 import { nowHour, todayKey } from '@/services/clock.js';
+import { codePointLength } from '@/utils/unicode.js';
 
 type EmojiDetailed = MisskeyEntities.EmojiDetailed;
 const EMOJI_PAGE_SIZE = 100;
@@ -20,7 +21,7 @@ function groupEmojiTexts(
   const entries = emojis.map((emoji) => emojiOnce(emoji.name));
   const announcement = (text: string) =>
     postOnce(serverName, emojis.length, text);
-  const fits = (text: string) => [...text].length <= maxLength;
+  const fits = (text: string) => codePointLength(text) <= maxLength;
   const fullText = announcement(entries.join(' '));
   if (fits(fullText)) return [fullText];
 

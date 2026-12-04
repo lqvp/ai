@@ -44,7 +44,7 @@ export default class extends Module {
 
     // カスタム絵文字の厳密な検出: :emoji_name: のみ許可（英数字・_・+・-）
     const customEmojis = note.text.match(
-      /(?<=^|\s):([a-zA-Z0-9_+\-]+?):(?=\s|$)/g
+      /(?<=^|\s):([a-zA-Z0-9_+-]+?):(?=\s|$)/g
     );
     if (customEmojis) {
       // カスタム絵文字が複数種類ある場合はキャンセル
