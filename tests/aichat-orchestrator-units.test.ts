@@ -96,6 +96,23 @@ describe('note-context', () => {
     expect(logs.some((m) => m.includes('引用元ノートの取得に失敗'))).toBe(true);
   });
 
+  it('preserves quoted text historyItem even if fetching quoted files fails', async () => {
+    const logs: string[] = [];
+    let calls = 0;
+    const api = (async () => {
+      calls++;
+      if (calls === 1) {
+        return { id: 'q-1', visibility: 'public', text: 'kept quote text' };
+      }
+      throw new Error('files fetch failed');
+    }) as unknown as APIClient['api'];
+
+    const res = await fetchQuotedNoteContext(api, 'q-1', (m) => logs.push(m));
+    expect(res.historyItem?.content).toContain('kept quote text');
+    expect(res.quotedFiles).toBeUndefined();
+    expect(logs.some((m) => m.includes('files fetch failed'))).toBe(true);
+  });
+
   it('finds existing history matching any note in chain', async () => {
     const db = new loki('note-context-chain');
     const history = new ChatHistoryRepository(

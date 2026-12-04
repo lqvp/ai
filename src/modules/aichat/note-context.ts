@@ -142,6 +142,7 @@ export async function fetchQuotedNoteContext(
   quoteId: string,
   log: (message: string) => void
 ): Promise<QuotedNoteContext> {
+  const result: QuotedNoteContext = {};
   try {
     const quotedNote = await api<Partial<{ text: string; visibility: string }>>(
       'notes/show',
@@ -159,7 +160,6 @@ export async function fetchQuotedNoteContext(
       return {};
     }
 
-    const result: QuotedNoteContext = {};
     if (quotedNote.text) {
       result.historyItem = {
         role: 'user',
@@ -176,7 +176,7 @@ export async function fetchQuotedNoteContext(
     log(
       `引用元ノートの取得に失敗しました: ${err instanceof Error ? err.message : String(err)}`
     );
-    return {};
+    return result;
   }
 }
 
