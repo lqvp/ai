@@ -331,6 +331,9 @@ maxCharacters = 8000      # 要約の最大文字数 (1-100000)
 # Sentry互換エラートラッキング設定（Rustrak等）
 # DSNを設定した場合だけ有効化してください。投稿本文やHTTP body、LLM入出力は送信せず、
 # token/API key/Authorization/Cookieに関する値は送信前にredactします。
+# MCPサーバーの headers/env のうち credential らしい値（Authorization / *_API_KEY /
+# ${env:*_TOKEN} 参照など）も解決後の値でredactします。
+# LLM呼び出しは gen_ai.chat span として、model・finish reason・token使用量だけを記録します。
 # [sentry]
 # enabled = false
 # dsn = "https://examplePublicKey@rustrak.example.com/1"
