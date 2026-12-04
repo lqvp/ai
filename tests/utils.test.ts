@@ -36,5 +36,6 @@ describe('mfm', () => {
     expect(containsMfmSyntax('https://example.com')).toBe(true);
     expect(containsMfmSyntax('ねこ#')).toBe(true);
     expect(containsMfmSyntax('*')).toBe(true);
+    expect(containsMfmSyntax(':sushi')).toBe(true);
   });
 });

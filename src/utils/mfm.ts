@@ -1,6 +1,6 @@
 import { parse } from 'mfm-js';
 
-const CONTEXTUAL_MFM_MARKERS = /[#@*_~`\\$\[\]]/;
+const CONTEXTUAL_MFM_MARKERS = /[#@*_~`\\$\[\]:]/;
 
 /**
  * テキストがMFMとして解釈される構文、または周囲と結び付いて構文を作る記号を含むか判定します。
