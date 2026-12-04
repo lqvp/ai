@@ -195,4 +195,22 @@ describe('buildLlmResponseSpanAttributes', () => {
       'gen_ai.usage.input_tokens': undefined,
     });
   });
+
+  it('nullを含む壊れたchoicesでも例外を投げない', () => {
+    expect(
+      buildLlmResponseSpanAttributes({
+        choices: [
+          { finish_reason: 'stop', message: { content: 'ok' } },
+          null,
+          { message: null },
+        ],
+        usage: null,
+      } as never)
+    ).toMatchObject({
+      'gen_ai.response.finish_reasons': 'stop',
+      'gen_ai.response.tool_call_count': 0,
+      'gen_ai.usage.input_tokens': undefined,
+    });
+    expect(() => buildLlmResponseSpanAttributes(null as never)).not.toThrow();
+  });
 });

@@ -69,26 +69,32 @@ function finiteNumber(value: unknown): number | undefined {
 export function buildLlmResponseSpanAttributes(
   response: OpenaiChatCompletion
 ): SentrySpanAttributes {
-  const finishReasons = (response.choices ?? [])
-    .map((choice) => choice.finish_reason)
+  // 監視用の抽出で応答処理を壊さないよう、壊れた要素は無視する
+  const choices: (
+    | NonNullable<OpenaiChatCompletion['choices']>[number]
+    | null
+    | undefined
+  )[] = Array.isArray(response?.choices) ? response.choices : [];
+  const finishReasons = choices
+    .map((choice) => choice?.finish_reason)
     .filter((reason): reason is string => typeof reason === 'string');
-  const toolCallCount = (response.choices ?? []).reduce(
-    (sum, choice) => sum + (choice.message?.tool_calls?.length ?? 0),
-    0
-  );
+  const toolCallCount = choices.reduce((sum, choice) => {
+    const toolCalls = choice?.message?.tool_calls;
+    return sum + (Array.isArray(toolCalls) ? toolCalls.length : 0);
+  }, 0);
   return {
     'gen_ai.response.model':
-      typeof response.model === 'string' ? response.model : undefined,
+      typeof response?.model === 'string' ? response.model : undefined,
     'gen_ai.response.finish_reasons':
       finishReasons.length > 0 ? finishReasons.join(',') : undefined,
     'gen_ai.response.tool_call_count': toolCallCount,
-    'gen_ai.usage.input_tokens': finiteNumber(response.usage?.prompt_tokens),
+    'gen_ai.usage.input_tokens': finiteNumber(response?.usage?.prompt_tokens),
     'gen_ai.usage.output_tokens': finiteNumber(
-      response.usage?.completion_tokens
+      response?.usage?.completion_tokens
     ),
-    'gen_ai.usage.total_tokens': finiteNumber(response.usage?.total_tokens),
+    'gen_ai.usage.total_tokens': finiteNumber(response?.usage?.total_tokens),
     'gen_ai.usage.input_tokens.cached': finiteNumber(
-      response.usage?.prompt_tokens_details?.cached_tokens
+      response?.usage?.prompt_tokens_details?.cached_tokens
     ),
   };
 }
