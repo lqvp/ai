@@ -1,51 +1,73 @@
 import { type MfmNode, parse } from 'mfm-js';
 
-type MfmStructure = Array<[string, MfmStructure]>;
-type Span = { start: number; end: number };
+type Span = {
+  start: number;
+  end: number;
+  kind?: 'code' | 'url';
+  enclosed?: boolean;
+};
 
-function normalizeMfmStructure(nodes: MfmNode[]): MfmStructure {
-  const normalized: MfmStructure = [];
-  for (const node of nodes) {
-    const type = node.type === 'unicodeEmoji' ? 'text' : node.type;
-    if (type === 'text') {
-      if (normalized.at(-1)?.[0] !== 'text') {
-        normalized.push(['text', []]);
-      }
-      continue;
-    }
-    let typeKey: string = type;
-    if (node.type === 'mention') {
-      typeKey = `${type}:${node.props.acct}`;
-    } else if (node.type === 'hashtag') {
-      typeKey = `${type}:${node.props.hashtag}`;
-    } else if (node.type === 'url') {
-      typeKey = `${type}:${node.props.url}`;
-    }
-    normalized.push([typeKey, normalizeMfmStructure(node.children ?? [])]);
-  }
-  return normalized;
-}
+const CONTEXTUAL_MFM_MARKERS = /[#@*_~`\\$\[\]]/;
 
-function mfmStructureKey(text: string): string | null {
+/**
+ * テキストがMFMとして解釈される構文、または周囲と結び付いて構文を作る記号を含むか判定します。
+ * Unicode絵文字は装飾構文ではなく通常の文字として扱います。
+ */
+export function containsMfmSyntax(text: string): boolean {
   try {
-    return JSON.stringify(normalizeMfmStructure(parse(text)));
+    const hasCompleteSyntax = parse(text).some(
+      (node) => node.type !== 'text' && node.type !== 'unicodeEmoji'
+    );
+    if (hasCompleteSyntax) return true;
   } catch {
-    return null;
+    return true;
   }
+  return CONTEXTUAL_MFM_MARKERS.test(text);
 }
 
 function spansOverlap(a: Span, b: Span): boolean {
   return a.start < b.end && b.start < a.end;
 }
 
-function collectUrlSpans(text: string, nodes: MfmNode[]): Span[] {
+function isInsideLiteralSpan(
+  start: number,
+  end: number,
+  spans: Span[],
+  allowPlainUrl = false
+): boolean {
+  return spans.some((span) => {
+    if (!spansOverlap({ start, end }, span)) return false;
+    const inside = start > span.start || end < span.end;
+    if (!inside) return false;
+    return !(allowPlainUrl && span.kind === 'url' && span.enclosed !== true);
+  });
+}
+
+function collectUrlSpans(
+  text: string,
+  nodes: MfmNode[],
+  codeSpans: Span[]
+): Span[] {
   const spans: Span[] = [];
   let cursor = 0;
+
+  const findOutsideCode = (needle: string, start: number) => {
+    let searchFrom = start;
+    while (searchFrom <= text.length) {
+      const index = text.indexOf(needle, searchFrom);
+      if (index === -1) return -1;
+      if (!isInsideLiteralSpan(index, index + needle.length, codeSpans)) {
+        return index;
+      }
+      searchFrom = index + 1;
+    }
+    return -1;
+  };
 
   const visit = (node: MfmNode) => {
     if (node.type === 'url') {
       const url = node.props.url;
-      const index = text.indexOf(url, cursor);
+      const index = findOutsideCode(url, cursor);
       if (index !== -1) {
         let start = index;
         let end = index + url.length;
@@ -53,15 +75,20 @@ function collectUrlSpans(text: string, nodes: MfmNode[]): Span[] {
           start -= 1;
           end += 1;
         }
-        spans.push({ start, end });
+        spans.push({
+          start,
+          end,
+          kind: 'url',
+          enclosed: start !== index,
+        });
         cursor = end;
       }
     } else if (node.type === 'link') {
       const linkDestination = `](${node.props.url})`;
-      const index = text.indexOf(linkDestination, cursor);
+      const index = findOutsideCode(linkDestination, cursor);
       if (index !== -1) {
         const end = index + linkDestination.length;
-        spans.push({ start: index, end });
+        spans.push({ start: index, end, kind: 'url', enclosed: true });
         cursor = end;
       }
     }
@@ -80,7 +107,7 @@ function collectUrlSpans(text: string, nodes: MfmNode[]): Span[] {
 function collectLiteralSpans(text: string, nodes: MfmNode[]): Span[] {
   const spans: Span[] = [];
   const pushSpan = (start: number, end: number) => {
-    if (start < end) spans.push({ start, end });
+    if (start < end) spans.push({ start, end, kind: 'code' });
   };
 
   for (const match of text.matchAll(/```[\s\S]*?```/g)) {
@@ -89,30 +116,40 @@ function collectLiteralSpans(text: string, nodes: MfmNode[]): Span[] {
   for (const match of text.matchAll(/`[^`\n]+`/g)) {
     const span = { start: match.index, end: match.index + match[0].length };
     if (!spans.some((existing) => spansOverlap(existing, span))) {
-      spans.push(span);
+      spans.push({ ...span, kind: 'code' });
     }
   }
-  spans.push(...collectUrlSpans(text, nodes));
+  spans.push(...collectUrlSpans(text, nodes, spans));
   return spans;
 }
 
-function isInsideLiteralSpan(
-  start: number,
-  end: number,
-  spans: Span[]
-): boolean {
-  return spans.some((span) => {
-    if (!spansOverlap({ start, end }, span)) return false;
-    return start > span.start || end < span.end;
-  });
+function isExactUrl(fragment: string): boolean {
+  try {
+    const nodes = parse(fragment);
+    return (
+      nodes.length === 1 &&
+      nodes[0].type === 'url' &&
+      nodes[0].props.url === fragment
+    );
+  } catch {
+    return false;
+  }
+}
+
+function hasUrlSentencePunctuation(text: string, end: number): boolean {
+  const punctuation = text[end];
+  if (punctuation !== '!' && punctuation !== '?' && punctuation !== ':') {
+    return false;
+  }
+  const following = text[end + 1];
+  return following == null || /[\s)\]}.,!?。、]/.test(following);
 }
 
 /**
- * 周囲の文脈と結び付いてMFM構文を作る部分文字列だけを置換します。
- * URLやコードの内部など、MFMが展開されない領域の一部分は置換しません。
- * Unicode絵文字は装飾構文ではなく通常の文字として扱います。
+ * URLやコードの内部など、MFMが展開されない領域を避けて部分文字列を置換します。
+ * URLやコード全体と一致する出現箇所は、その構文自体を無効化できるよう置換します。
  */
-export function replaceMfmActiveFragments(
+export function replaceOutsideMfmLiterals(
   text: string,
   fragment: string,
   replacement: string
@@ -121,36 +158,35 @@ export function replaceMfmActiveFragments(
     return text;
   }
 
-  const originalKey = mfmStructureKey(text);
-  if (originalKey == null) {
+  let nodes: MfmNode[];
+  try {
+    nodes = parse(text);
+  } catch {
     return text.split(fragment).join(replacement);
   }
 
-  const literalSpans = collectLiteralSpans(text, parse(text));
-  const activeIndexes: number[] = [];
+  const literalSpans = collectLiteralSpans(text, nodes);
+  const urlFragment = isExactUrl(fragment);
+  const replacementIndexes: number[] = [];
   let searchFrom = 0;
   while (searchFrom <= text.length) {
     const index = text.indexOf(fragment, searchFrom);
     if (index === -1) break;
-
     const end = index + fragment.length;
-    if (!isInsideLiteralSpan(index, end, literalSpans)) {
-      const neutralized = `${text.slice(0, index)}\0${text.slice(end)}`;
-      const neutralizedKey = mfmStructureKey(neutralized);
-      if (neutralizedKey == null || neutralizedKey !== originalKey) {
-        activeIndexes.push(index);
-      }
+    const allowPlainUrl = urlFragment && hasUrlSentencePunctuation(text, end);
+    if (!isInsideLiteralSpan(index, end, literalSpans, allowPlainUrl)) {
+      replacementIndexes.push(index);
     }
     searchFrom = end;
   }
 
-  if (activeIndexes.length === 0) {
+  if (replacementIndexes.length === 0) {
     return text;
   }
 
   let result = '';
   let cursor = 0;
-  for (const index of activeIndexes) {
+  for (const index of replacementIndexes) {
     result += text.slice(cursor, index) + replacement;
     cursor = index + fragment.length;
   }

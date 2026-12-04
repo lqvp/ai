@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import includes from '../src/utils/includes.js';
-import { bold, color, replaceMfmActiveFragments } from '../src/utils/mfm.js';
+import {
+  bold,
+  color,
+  containsMfmSyntax,
+  replaceOutsideMfmLiterals,
+} from '../src/utils/mfm.js';
 import or from '../src/utils/or.js';
 
 describe('includes', () => {
@@ -25,42 +30,22 @@ describe('mfm', () => {
     expect(color('x', 'ff0000')).toBe('$[fg.color=ff0000 x]');
   });
 
-  it('replaces only fragments that affect MFM parsing in context', () => {
-    const replace = (text: string, fragment: string) =>
-      replaceMfmActiveFragments(text, fragment, `<plain>${fragment}</plain>`);
-
-    expect(replace('ゼンマイ集めるの？', 'める')).toBe('ゼンマイ集めるの？');
-    expect(replace('こんにちは😀です', '😀')).toBe('こんにちは😀です');
-    expect(replace('名前は**める**です', '**める**')).toBe(
-      '名前は<plain>**める**</plain>です'
-    );
-    expect(replace('キラキラ$[sparkle める]', '$[sparkle める]')).toBe(
-      'キラキラ<plain>$[sparkle める]</plain>'
-    );
-    expect(replace('emoji :custom_emoji:', ':custom_emoji:')).toBe(
-      'emoji <plain>:custom_emoji:</plain>'
-    );
-    expect(replace('@user こんにちは', '@user')).toBe(
-      '<plain>@user</plain> こんにちは'
-    );
-    expect(replace('https://example.com を見て', 'https://example.com')).toBe(
-      '<plain>https://example.com</plain> を見て'
-    );
-    expect(replace('ねこ#さん、こんにちは！', 'ねこ#')).toBe(
-      '<plain>ねこ#</plain>さん、こんにちは！'
-    );
-    expect(replace('a * b * c', '*')).toBe(
-      'a <plain>*</plain> b <plain>*</plain> c'
-    );
-    expect(replace('@alice さん', 'alice')).toBe('@<plain>alice</plain> さん');
-    expect(replace('@める さん', 'める')).toBe('@める さん');
-    expect(replace('#alice', 'alice')).toBe('#<plain>alice</plain>');
-    expect(replace('**foo**', 'foo')).toBe('**foo**');
+  it('detects complete or context-sensitive MFM syntax', () => {
+    expect(containsMfmSyntax('める')).toBe(false);
+    expect(containsMfmSyntax('😀')).toBe(false);
+    expect(containsMfmSyntax('alice')).toBe(false);
+    expect(containsMfmSyntax('**める**')).toBe(true);
+    expect(containsMfmSyntax('$[sparkle める]')).toBe(true);
+    expect(containsMfmSyntax(':custom_emoji:')).toBe(true);
+    expect(containsMfmSyntax('@user')).toBe(true);
+    expect(containsMfmSyntax('https://example.com')).toBe(true);
+    expect(containsMfmSyntax('ねこ#')).toBe(true);
+    expect(containsMfmSyntax('*')).toBe(true);
   });
 
   it('does not replace fragments inside URLs or code', () => {
     const replace = (text: string, fragment: string) =>
-      replaceMfmActiveFragments(text, fragment, `<plain>${fragment}</plain>`);
+      replaceOutsideMfmLiterals(text, fragment, `<plain>${fragment}</plain>`);
 
     expect(replace('https://example.com/foo', 'foo')).toBe(
       'https://example.com/foo'
@@ -71,11 +56,24 @@ describe('mfm', () => {
     expect(replace('<https://example.com>', 'https://example.com')).toBe(
       '<https://example.com>'
     );
+    expect(replace('https://example.com/foo!', 'https://example.com/foo')).toBe(
+      '<plain>https://example.com/foo</plain>!'
+    );
     expect(
-      replace('[参考](https://example.com/a;b)', 'https://example.com/a;b')
-    ).toBe('[参考](<plain>https://example.com/a;b</plain>)');
+      replace('`https://example.com/foo`\nhttps://example.com/foo', 'foo')
+    ).toBe('`https://example.com/foo`\nhttps://example.com/foo');
     expect(replace('`ねこ#`\nねこ#さん', 'ねこ#')).toBe(
       '`ねこ#`\n<plain>ねこ#</plain>さん'
     );
+  });
+
+  it('replaces a fragment when it is the whole URL or code span', () => {
+    expect(
+      replaceOutsideMfmLiterals(
+        'https://example.com',
+        'https://example.com',
+        '<plain>https://example.com</plain>'
+      )
+    ).toBe('<plain>https://example.com</plain>');
   });
 });
