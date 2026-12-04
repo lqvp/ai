@@ -1,3 +1,21 @@
+import { parse } from 'mfm-js';
+
+/**
+ * テキストがMFMとして解釈される構文を含むか判定します。
+ * Unicode絵文字は装飾構文ではなく通常の文字として扱います。
+ * @param text 判定するテキスト
+ * @returns MFM構文を含む場合はtrue
+ */
+export function containsMfmSyntax(text: string): boolean {
+  try {
+    return parse(text).some(
+      (node) => node.type !== 'text' && node.type !== 'unicodeEmoji'
+    );
+  } catch {
+    return true;
+  }
+}
+
 /**
  * 指定した色でテキストを装飾します。
  * @param text 装飾するテキスト
