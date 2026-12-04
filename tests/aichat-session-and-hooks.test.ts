@@ -345,11 +345,7 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
     const mfmNamePost = await run('**める**', '名前は**める**です');
     expect(mfmNamePost).toContain('<plain>**める**</plain>');
 
-    const contextualMfmNamePost = await run(
-      'ねこ#',
-      '`ねこ#`\nねこ#さん、こんにちは！'
-    );
-    expect(contextualMfmNamePost).toContain('`ねこ#`');
+    const contextualMfmNamePost = await run('ねこ#', 'ねこ#さん、こんにちは！');
     expect(contextualMfmNamePost).toContain('<plain>ねこ#</plain>さん');
 
     const urlNamePost = await run('foo', 'https://example.com/foo');

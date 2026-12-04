@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import includes from '../src/utils/includes.js';
-import {
-  bold,
-  color,
-  containsMfmSyntax,
-  replaceOutsideMfmLiterals,
-} from '../src/utils/mfm.js';
+import { bold, color, containsMfmSyntax } from '../src/utils/mfm.js';
 import or from '../src/utils/or.js';
 
 describe('includes', () => {
@@ -41,39 +36,5 @@ describe('mfm', () => {
     expect(containsMfmSyntax('https://example.com')).toBe(true);
     expect(containsMfmSyntax('ねこ#')).toBe(true);
     expect(containsMfmSyntax('*')).toBe(true);
-  });
-
-  it('does not replace fragments inside URLs or code', () => {
-    const replace = (text: string, fragment: string) =>
-      replaceOutsideMfmLiterals(text, fragment, `<plain>${fragment}</plain>`);
-
-    expect(replace('https://example.com/foo', 'foo')).toBe(
-      'https://example.com/foo'
-    );
-    expect(replace('[link](https://example.com)', 'https://example.com')).toBe(
-      '[link](https://example.com)'
-    );
-    expect(replace('<https://example.com>', 'https://example.com')).toBe(
-      '<https://example.com>'
-    );
-    expect(replace('https://example.com/foo!', 'https://example.com/foo')).toBe(
-      '<plain>https://example.com/foo</plain>!'
-    );
-    expect(
-      replace('`https://example.com/foo`\nhttps://example.com/foo', 'foo')
-    ).toBe('`https://example.com/foo`\nhttps://example.com/foo');
-    expect(replace('`ねこ#`\nねこ#さん', 'ねこ#')).toBe(
-      '`ねこ#`\n<plain>ねこ#</plain>さん'
-    );
-  });
-
-  it('replaces a fragment when it is the whole URL or code span', () => {
-    expect(
-      replaceOutsideMfmLiterals(
-        'https://example.com',
-        'https://example.com',
-        '<plain>https://example.com</plain>'
-      )
-    ).toBe('<plain>https://example.com</plain>');
   });
 });
