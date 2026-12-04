@@ -12,12 +12,20 @@ const SENSITIVE_KEY_PATTERN =
   /token|secret|password|api[-_]?key|authorization|cookie/i;
 
 function collectSecretValues(): string[] {
-  return [
+  const values = [
     config.bot?.token,
     config.llm?.openai?.apiKey,
     config.integrations?.exa?.apiKey,
     config.integrations?.kagi?.apiKey,
-  ].filter(
+    config.sentry?.dsn,
+  ];
+  if (config.sentry?.dsn) {
+    try {
+      const dsn = new URL(config.sentry.dsn);
+      values.push(dsn.username, dsn.password);
+    } catch {}
+  }
+  return [...new Set(values)].filter(
     (value): value is string => typeof value === 'string' && value.length >= 8
   );
 }
