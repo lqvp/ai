@@ -57,5 +57,9 @@ describe('scrubSentryData', () => {
       text: '普通の文章',
       self: '[circular]',
     });
+
+    const array: unknown[] = [];
+    array.push(array);
+    expect(scrubSentryData(array)).toEqual(['[circular]']);
   });
 });

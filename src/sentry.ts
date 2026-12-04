@@ -45,12 +45,14 @@ function scrubValue(
       ? '[redacted]'
       : scrubString(value);
   }
-  if (Array.isArray(value)) {
-    return value.map((entry) => scrubValue(entry, undefined, seen));
-  }
   if (value == null || typeof value !== 'object') return value;
   if (seen.has(value)) return '[circular]';
   seen.add(value);
+  if (Array.isArray(value)) {
+    const out = value.map((entry) => scrubValue(entry, undefined, seen));
+    seen.delete(value);
+    return out;
+  }
   const out: Record<string, unknown> = {};
   for (const [entryKey, entry] of Object.entries(value)) {
     out[entryKey] = scrubValue(entry, entryKey, seen);
