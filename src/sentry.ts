@@ -26,7 +26,8 @@ function collectSecretValues(): string[] {
     } catch {}
   }
   return [...new Set(values)].filter(
-    (value): value is string => typeof value === 'string' && value.length >= 8
+    (value): value is string =>
+      typeof value === 'string' && value.trim().length > 0
   );
 }
 
@@ -48,11 +49,8 @@ function scrubValue(
   key?: string,
   seen = new WeakSet<object>()
 ): unknown {
-  if (typeof value === 'string') {
-    return key != null && SENSITIVE_KEY_PATTERN.test(key)
-      ? '[redacted]'
-      : scrubString(value);
-  }
+  if (key != null && SENSITIVE_KEY_PATTERN.test(key)) return '[redacted]';
+  if (typeof value === 'string') return scrubString(value);
   if (value == null || typeof value !== 'object') return value;
   if (seen.has(value)) return '[circular]';
   seen.add(value);

@@ -1634,9 +1634,12 @@ function validateKiatsu(raw: Record<string, unknown>, issues: string[]): void {
 
 function validateMisc(raw: Record<string, unknown>, issues: string[]): void {
   if (isObject(raw.sentry)) {
-    if (raw.sentry.enabled === true && raw.sentry.dsn == null) {
+    if (
+      raw.sentry.enabled === true &&
+      (typeof raw.sentry.dsn !== 'string' || raw.sentry.dsn.trim() === '')
+    ) {
       issues.push(
-        'sentry.enabled = true の場合は sentry.dsn を指定してください'
+        'sentry.enabled = true の場合は sentry.dsn を空白でない文字列で指定してください'
       );
     }
     validateRange(raw.sentry, 'tracesSampleRate', 'sentry', 0, 1, issues);

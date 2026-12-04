@@ -7,7 +7,7 @@ describe('scrubSentryData', () => {
     initConfig(
       resolveConfig({
         server: { host: 'https://example.com' },
-        bot: { token: 'configured-bot-token' },
+        bot: { token: 'abc123' },
         llm: { openai: { apiKey: 'configured-llm-key' } },
         integrations: {
           exa: { apiKey: 'configured-exa-key' },
@@ -23,11 +23,19 @@ describe('scrubSentryData', () => {
     expect(
       scrubSentryData({
         token: 'visible-secret',
-        nested: { authorization: 'Bearer abc', normal: 'keep' },
+        nested: {
+          authorization: 'Bearer abc',
+          cookie: ['session=abc'],
+          normal: 'keep',
+        },
       })
     ).toEqual({
       token: '[redacted]',
-      nested: { authorization: '[redacted]', normal: 'keep' },
+      nested: {
+        authorization: '[redacted]',
+        cookie: '[redacted]',
+        normal: 'keep',
+      },
     });
   });
 
@@ -35,7 +43,7 @@ describe('scrubSentryData', () => {
     expect(
       scrubSentryData({
         message:
-          'failed with configured-bot-token and configured-llm-key / configured-exa-key / configured-kagi-key',
+          'failed with abc123 and configured-llm-key / configured-exa-key / configured-kagi-key',
       }).message
     ).toBe('failed with [redacted] and [redacted] / [redacted] / [redacted]');
   });

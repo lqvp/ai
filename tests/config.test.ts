@@ -845,12 +845,14 @@ describe('kiatsu の解除境界（既定値を含む）', () => {
 
 describe('sentry 設定', () => {
   it('enabled=true では dsn を必須にする', () => {
-    expect(() =>
-      resolveConfig({
-        ...base,
-        sentry: { enabled: true },
-      } as Parameters<typeof resolveConfig>[0])
-    ).toThrow(/sentry\.dsn/);
+    for (const dsn of [undefined, '', '   ']) {
+      expect(() =>
+        resolveConfig({
+          ...base,
+          sentry: { enabled: true, ...(dsn === undefined ? {} : { dsn }) },
+        } as Parameters<typeof resolveConfig>[0])
+      ).toThrow(/sentry\.dsn/);
+    }
 
     const config = resolveConfig({
       ...base,
