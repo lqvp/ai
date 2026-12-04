@@ -94,17 +94,22 @@ export function initSentry(log?: (message: string) => void): boolean {
     dataCollection: {
       userInfo: false,
       cookies: false,
+      httpHeaders: false,
       urlQueryParams: false,
       httpBodies: [],
+      graphQL: { document: false, variables: false },
       databaseQueryData: false,
+      queues: false,
+      stackFrameVariables: false,
       genAI: { inputs: false, outputs: false },
+      mcp: { inputs: false, outputs: false },
     },
     integrations: (defaults) =>
       defaults.filter(
         (integration) => !disabledIntegrations.has(integration.name)
       ),
     beforeSend: (event) => scrubSentryData(event),
-    beforeSendTransaction: (event) => scrubSentryData(event),
+    beforeSendSpan: (span) => scrubSentryData(span),
   });
   sentryEnabled = true;
   log?.('Sentry initialized');
