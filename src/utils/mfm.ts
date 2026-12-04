@@ -1,10 +1,7 @@
 import { type MfmNode, parse } from 'mfm-js';
 
 type MfmStructure = Array<[string, MfmStructure]>;
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+type Span = { start: number; end: number };
 
 function normalizeMfmStructure(nodes: MfmNode[]): MfmStructure {
   const normalized: MfmStructure = [];
@@ -21,31 +18,101 @@ function normalizeMfmStructure(nodes: MfmNode[]): MfmStructure {
   return normalized;
 }
 
-/**
- * 一部分の文字列が、周囲の文脈と結び付いてMFM構文として解釈されるか判定します。
- * Unicode絵文字は装飾構文ではなく通常の文字として扱います。
- * @param text 全体のテキスト
- * @param fragment 判定する一部分の文字列
- * @returns fragmentがMFM構文の成立に関わる場合はtrue
- */
-export function isMfmActiveInText(text: string, fragment: string): boolean {
-  if (fragment === '' || !text.includes(fragment)) {
-    return false;
-  }
-
-  const neutralized = text.replace(
-    new RegExp(escapeRegExp(fragment), 'g'),
-    '\0'
-  );
-
+function mfmStructureKey(text: string): string | null {
   try {
-    return (
-      JSON.stringify(normalizeMfmStructure(parse(text))) !==
-      JSON.stringify(normalizeMfmStructure(parse(neutralized)))
-    );
+    return JSON.stringify(normalizeMfmStructure(parse(text)));
   } catch {
-    return true;
+    return null;
   }
+}
+
+function spansOverlap(a: Span, b: Span): boolean {
+  return a.start < b.end && b.start < a.end;
+}
+
+function collectLiteralSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  const pushSpan = (start: number, end: number) => {
+    if (start < end) spans.push({ start, end });
+  };
+
+  for (const match of text.matchAll(/```[\s\S]*?```/g)) {
+    pushSpan(match.index, match.index + match[0].length);
+  }
+  for (const match of text.matchAll(/`[^`\n]+`/g)) {
+    const span = { start: match.index, end: match.index + match[0].length };
+    if (!spans.some((existing) => spansOverlap(existing, span))) {
+      spans.push(span);
+    }
+  }
+  for (const match of text.matchAll(
+    /https?:\/\/[a-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi
+  )) {
+    const url = match[0].replace(/[.,!?;:)\]'"}、。！？]+$/u, '');
+    pushSpan(match.index, match.index + url.length);
+  }
+  return spans;
+}
+
+function isInsideLiteralSpan(
+  start: number,
+  end: number,
+  spans: Span[]
+): boolean {
+  return spans.some((span) => {
+    if (!spansOverlap({ start, end }, span)) return false;
+    return start > span.start || end < span.end;
+  });
+}
+
+/**
+ * 周囲の文脈と結び付いてMFM構文を作る部分文字列だけを置換します。
+ * URLやコードの内部など、MFMが展開されない領域の一部分は置換しません。
+ * Unicode絵文字は装飾構文ではなく通常の文字として扱います。
+ */
+export function replaceMfmActiveFragments(
+  text: string,
+  fragment: string,
+  replacement: string
+): string {
+  if (fragment === '' || !text.includes(fragment)) {
+    return text;
+  }
+
+  const originalKey = mfmStructureKey(text);
+  if (originalKey == null) {
+    return text.split(fragment).join(replacement);
+  }
+
+  const literalSpans = collectLiteralSpans(text);
+  const activeIndexes: number[] = [];
+  let searchFrom = 0;
+  while (searchFrom <= text.length) {
+    const index = text.indexOf(fragment, searchFrom);
+    if (index === -1) break;
+
+    const end = index + fragment.length;
+    if (!isInsideLiteralSpan(index, end, literalSpans)) {
+      const neutralized = `${text.slice(0, index)}a${text.slice(end)}`;
+      const neutralizedKey = mfmStructureKey(neutralized);
+      if (neutralizedKey == null || neutralizedKey !== originalKey) {
+        activeIndexes.push(index);
+      }
+    }
+    searchFrom = end;
+  }
+
+  if (activeIndexes.length === 0) {
+    return text;
+  }
+
+  let result = '';
+  let cursor = 0;
+  for (const index of activeIndexes) {
+    result += text.slice(cursor, index) + replacement;
+    cursor = index + fragment.length;
+  }
+  return result + text.slice(cursor);
 }
 
 /**
