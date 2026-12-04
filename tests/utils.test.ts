@@ -62,6 +62,12 @@ describe('mfm', () => {
     expect(replace('https://example.com/foo', 'foo')).toBe(
       'https://example.com/foo'
     );
+    expect(replace('[link](https://example.com)', 'https://example.com')).toBe(
+      '[link](https://example.com)'
+    );
+    expect(replace('<https://example.com>', 'https://example.com')).toBe(
+      '<https://example.com>'
+    );
     expect(replace('`ねこ#`\nねこ#さん', 'ねこ#')).toBe(
       '`ねこ#`\n<plain>ねこ#</plain>さん'
     );

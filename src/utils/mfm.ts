@@ -49,7 +49,16 @@ function collectLiteralSpans(text: string): Span[] {
     /https?:\/\/[a-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi
   )) {
     const url = match[0].replace(/[.,!?;:)\]'"}、。！？]+$/u, '');
-    pushSpan(match.index, match.index + url.length);
+    let start = match.index;
+    let end = match.index + url.length;
+    const isMarkdownUrl =
+      text[start - 2] === ']' && text[start - 1] === '(' && text[end] === ')';
+    const isBracketedUrl = text[start - 1] === '<' && text[end] === '>';
+    if (isMarkdownUrl || isBracketedUrl) {
+      start -= isMarkdownUrl ? 2 : 1;
+      end += 1;
+    }
+    pushSpan(start, end);
   }
   return spans;
 }
