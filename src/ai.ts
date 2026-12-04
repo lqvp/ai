@@ -16,6 +16,7 @@ import Module from '@/module.js';
 import { ReactionService } from '@/services/reaction.js';
 import { RelationshipService } from '@/services/relationship.js';
 import Stream from '@/stream.js';
+import { captureSentryException, startSentrySpan } from '@/sentry.js';
 import TimerManager from '@/timer/TimerManager.js';
 import log from '@/utils/log.js';
 import { sleep } from './utils/sleep.js';
@@ -183,22 +184,29 @@ export default class 藍 {
     // メンションされたとき
     mainStream.on('mention', (data) => {
       void this.handleIncomingNote(data, { requireMention: true }).catch(
-        (err) => this.log(`mention handler failed: ${String(err)}`)
+        (err) => {
+          this.log(`mention handler failed: ${String(err)}`);
+          captureSentryException(err, { source: 'stream.mention' });
+        }
       );
     });
 
     // 返信されたとき
     mainStream.on('reply', (data) => {
       void this.handleIncomingNote(data, { requireMention: false }).catch(
-        (err) => this.log(`reply handler failed: ${String(err)}`)
+        (err) => {
+          this.log(`reply handler failed: ${String(err)}`);
+          captureSentryException(err, { source: 'stream.reply' });
+        }
       );
     });
 
     // Renoteされたとき
     mainStream.on('renote', (data) => {
-      void this.handleRenote(data).catch((err) =>
-        this.log(`renote handler failed: ${String(err)}`)
-      );
+      void this.handleRenote(data).catch((err) => {
+        this.log(`renote handler failed: ${String(err)}`);
+        captureSentryException(err, { source: 'stream.renote' });
+      });
     });
 
     // 通知
@@ -208,9 +216,10 @@ export default class 藍 {
 
     // チャット
     mainStream.on('newChatMessage', (data) => {
-      void this.handleChatMessage(data).catch((err) =>
-        this.log(`chat handler failed: ${String(err)}`)
-      );
+      void this.handleChatMessage(data).catch((err) => {
+        this.log(`chat handler failed: ${String(err)}`);
+        captureSentryException(err, { source: 'stream.chat' });
+      });
     });
     //#endregion
 
@@ -241,6 +250,10 @@ export default class 藍 {
         this.log(
           chalk.red(`Failed to install module "${m.name}": ${String(err)}`)
         );
+        captureSentryException(err, {
+          source: 'module.install',
+          module: m.name,
+        });
       }
     }
 
@@ -282,7 +295,9 @@ export default class 藍 {
       if (text != null && text.startsWith(`@${this.account.username}`)) return;
     }
 
-    await this.onReceiveMessage(new Message(this, data, false));
+    await startSentrySpan({ name: 'note message', op: 'bot.message' }, () =>
+      this.onReceiveMessage(new Message(this, data, false))
+    );
   }
 
   private async handleRenote(data: Note): Promise<void> {
@@ -296,7 +311,9 @@ export default class 藍 {
   private async handleChatMessage(data: ChatMessage): Promise<void> {
     const fromUser = data.fromUser;
     if (data.fromUserId == this.account.id) return; // 自分は弾く
-    await this.onReceiveMessage(new Message(this, data, true));
+    await startSentrySpan({ name: 'chat message', op: 'bot.message' }, () =>
+      this.onReceiveMessage(new Message(this, data, true))
+    );
 
     // 一定期間 chatUser のストリームに接続して今後のやり取りに備える
     if (!data.fromUserId) return;
@@ -341,17 +358,22 @@ export default class 藍 {
     chatStream.on('message', (message: ChatStreamMessage) => {
       if (message.fromUserId == this.account.id) return; // 自分は弾く
       chatStream.send('read', { id: message.id });
-      void this.onReceiveMessage(
-        new Message(
-          this,
-          {
-            ...message,
-            // fromUserは省略されてくるため
-            fromUser,
-          },
-          true
+      void startSentrySpan({ name: 'chat message', op: 'bot.message' }, () =>
+        this.onReceiveMessage(
+          new Message(
+            this,
+            {
+              ...message,
+              // fromUserは省略されてくるため
+              fromUser,
+            },
+            true
+          )
         )
-      ).catch((err) => this.log(`chat message failed: ${String(err)}`));
+      ).catch((err) => {
+        this.log(`chat message failed: ${String(err)}`);
+        captureSentryException(err, { source: 'stream.chatMessage' });
+      });
       entry.refreshIdleTimer();
     });
   }
@@ -406,7 +428,14 @@ export default class 藍 {
         this.repos.contexts.remove(context);
       } else {
         try {
-          const res = await handler(context.key, msg, context.data);
+          const res = await startSentrySpan(
+            {
+              name: `context hook ${context.module}`,
+              op: 'bot.module.context',
+              module: context.module,
+            },
+            () => handler(context.key, msg, context.data)
+          );
           applyResult(res);
           handled = res !== false;
         } catch (err) {
@@ -415,6 +444,10 @@ export default class 藍 {
               `Context hook of "${context.module}" failed: ${String(err)}`
             )
           );
+          captureSentryException(err, {
+            source: 'module.contextHook',
+            module: context.module,
+          });
           handled = false;
         }
       }
@@ -425,11 +458,22 @@ export default class 藍 {
 
       for (const { module, handler } of this.mentionHooks) {
         try {
-          res = await handler(msg);
+          res = await startSentrySpan(
+            {
+              name: `mention hook ${module}`,
+              op: 'bot.module.mention',
+              module,
+            },
+            () => handler(msg)
+          );
         } catch (err) {
           this.log(
             chalk.red(`Mention hook of "${module}" failed: ${String(err)}`)
           );
+          captureSentryException(err, {
+            source: 'module.mentionHook',
+            module,
+          });
           res = false;
           continue;
         }
@@ -443,13 +487,24 @@ export default class 藍 {
       if (!handled && context == null) {
         for (const { module, handler } of this.fallbackMentionHooks) {
           try {
-            res = await handler(msg);
+            res = await startSentrySpan(
+              {
+                name: `fallback mention hook ${module}`,
+                op: 'bot.module.fallback_mention',
+                module,
+              },
+              () => handler(msg)
+            );
           } catch (err) {
             this.log(
               chalk.red(
                 `Fallback mention hook of "${module}" failed: ${String(err)}`
               )
             );
+            captureSentryException(err, {
+              source: 'module.fallbackMentionHook',
+              module,
+            });
             res = false;
             continue;
           }

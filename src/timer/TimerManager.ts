@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import type { TimeoutCallback } from '@/ai.js';
 import type DatabaseManager from '@/database/DatabaseManager.js';
 import { bindThis } from '@/decorators.js';
+import { captureSentryException, startSentrySpan } from '@/sentry.js';
 import log from '@/utils/log.js';
 
 /** タイマー登録に必要なモジュール情報 */
@@ -97,18 +98,26 @@ export default class TimerManager {
       // コールバックが存在する場合のみ実行
       const callback = this.timeoutCallbacks[timer.module];
       if (callback) {
-        try {
-          // 非同期コールバックの rejection もここで捕捉する
-          Promise.resolve(callback(timer.data)).catch((err) => {
-            this.log(
-              `Timer callback failed for module ${timer.module}: ${String(err)}`
-            );
-          });
-        } catch (err) {
-          this.log(
-            `Timer callback threw for module ${timer.module}: ${String(err)}`
-          );
-        }
+        void startSentrySpan(
+          {
+            name: `timer ${timer.module}`,
+            op: 'bot.timer',
+            module: timer.module,
+          },
+          async () => {
+            try {
+              await callback(timer.data);
+            } catch (err) {
+              this.log(
+                `Timer callback failed for module ${timer.module}: ${String(err)}`
+              );
+              captureSentryException(err, {
+                source: 'timer.callback',
+                module: timer.module,
+              });
+            }
+          }
+        );
       } else {
         this.log(`Warning: No timeout callback for module ${timer.module}`);
       }

@@ -10,6 +10,7 @@ import type { User } from '@/misskey/types.js';
 import 藍 from './ai.js';
 import config, { type Config, initConfig, loadConfig } from './config/index.js';
 import { checkMissingConfigKeys } from './config-updater.js';
+import { captureSentryException, closeSentry, initSentry } from './sentry.js';
 import _log from './utils/log.js';
 
 const require = createRequire(import.meta.url);
@@ -39,6 +40,8 @@ try {
   process.exit(1);
 }
 
+initSentry((message) => log(message));
+
 const missingKeys = checkMissingConfigKeys(
   appConfig as unknown as Record<string, unknown>
 );
@@ -64,6 +67,7 @@ process.on('uncaughtException', (err) => {
 
   // ログだけ吐いて握りつぶすとプロセスが壊れた状態で動き続けるため、
   // 終了コードを設定して graceful shutdown を試みる
+  captureSentryException(err, { source: 'uncaughtException' });
   process.exitCode = 1;
   exitAfterStop(1);
 });
@@ -72,6 +76,7 @@ process.on('unhandledRejection', (reason) => {
   try {
     console.error('Unhandled rejection:', reason);
   } catch {}
+  captureSentryException(reason, { source: 'unhandledRejection' });
   process.exitCode = 1;
 });
 
@@ -89,7 +94,10 @@ const exitAfterStop = (exitCode: number): void => {
   }, 8_000);
   forceExit.unref?.();
 
-  void stopAi().finally(() => {
+  void (async () => {
+    await stopAi();
+    await closeSentry().catch(() => {});
+  })().finally(() => {
     clearTimeout(forceExit);
     process.exit(exitCode);
   });
@@ -138,7 +146,8 @@ promiseRetry(
   .catch((err) => {
     log(chalk.red('Failed to fetch the account'));
     console.error(err instanceof Error ? err.message : err);
+    captureSentryException(err, { source: 'accountFetch' });
     // アカウントが取れないまま起動し続けても何もできないため、
-    // 非ゼロで終了してコンテナの再起動ポリシーに委ねる。
-    process.exit(1);
+    // Sentry送信だけ待って非ゼロで終了し、コンテナの再起動ポリシーに委ねる。
+    void closeSentry().finally(() => process.exit(1));
   });

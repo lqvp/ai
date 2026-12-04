@@ -328,6 +328,17 @@ targetLanguage = "JA"     # 出力言語（例: JA, EN。省略時は原文に�
 cache = true              # キャッシュ済み要約を利用するか（キャッシュ命中は無料）
 maxCharacters = 8000      # 要約の最大文字数 (1-100000)
 
+# Sentry互換エラートラッキング設定（Rustrak等）
+# DSNを設定した場合だけ有効化してください。投稿本文やHTTP body、LLM入出力は送信せず、
+# token/API key/Authorization/Cookieに関する値は送信前にredactします。
+# [sentry]
+# enabled = false
+# dsn = "https://examplePublicKey@rustrak.example.com/1"
+# environment = "production"
+# # release = "ai@3.10.0-lqvp" # 省略時はpackage.jsonの_vから自動設定
+# tracesSampleRate = 0.2 # message/module/timer transactionの送信率 (0-1)
+# disabledIntegrations = [] # 追加で無効化するSentry SDK integration名
+
 # アップデートチェッカー設定
 [updateChecker]
 enabled = true

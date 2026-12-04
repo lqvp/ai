@@ -205,6 +205,15 @@ export type KagiConfig = {
   };
 };
 
+export type SentryConfig = {
+  enabled?: boolean;
+  dsn?: string;
+  environment?: string;
+  release?: string;
+  tracesSampleRate?: number;
+  disabledIntegrations?: string[];
+};
+
 export type Config = {
   server: {
     host: string;
@@ -298,6 +307,7 @@ export type Config = {
     place?: string;
     postHour?: number;
   };
+  sentry?: SentryConfig;
   updateChecker?: {
     enabled?: boolean;
     repository?: string;
@@ -327,6 +337,7 @@ export type RawConfig = {
   earthquakeWarning?: Config['earthquakeWarning'];
   kiatsu?: Config['kiatsu'];
   weather?: Partial<NonNullable<Config['weather']>>;
+  sentry?: SentryConfig;
   updateChecker?: Partial<NonNullable<Config['updateChecker']>>;
   info?: Partial<NonNullable<Config['info']>>;
   [key: string]: unknown;
@@ -594,6 +605,14 @@ const CONFIG_SCHEMA: SchemaNode = {
     maxPostsPerDay: 'integer',
     maxErrorRetries: 'integer',
     errorCooldownMs: 'number',
+  },
+  sentry: {
+    enabled: 'boolean',
+    dsn: 'string',
+    environment: 'string',
+    release: 'string',
+    tracesSampleRate: 'number',
+    disabledIntegrations: 'stringArray',
   },
   updateChecker: {
     enabled: 'boolean',
@@ -1614,6 +1633,15 @@ function validateKiatsu(raw: Record<string, unknown>, issues: string[]): void {
 }
 
 function validateMisc(raw: Record<string, unknown>, issues: string[]): void {
+  if (isObject(raw.sentry)) {
+    if (raw.sentry.enabled === true && raw.sentry.dsn == null) {
+      issues.push(
+        'sentry.enabled = true の場合は sentry.dsn を指定してください'
+      );
+    }
+    validateRange(raw.sentry, 'tracesSampleRate', 'sentry', 0, 1, issues);
+  }
+
   if (isObject(raw.weather)) {
     validateHour(raw.weather, 'postHour', 'weather', issues);
   }
@@ -1702,6 +1730,7 @@ export function resolveConfig(input: RawConfig): Config {
     earthquakeWarning: raw.earthquakeWarning as Config['earthquakeWarning'],
     kiatsu: raw.kiatsu as Config['kiatsu'],
     weather: raw.weather as Config['weather'],
+    sentry: raw.sentry as Config['sentry'],
     updateChecker: raw.updateChecker as Config['updateChecker'],
     info: raw.info as Config['info'],
   };
