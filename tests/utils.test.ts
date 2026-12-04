@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import includes from '../src/utils/includes.js';
-import { bold, color, containsMfmSyntax } from '../src/utils/mfm.js';
+import { bold, color, isMfmActiveInText } from '../src/utils/mfm.js';
 import or from '../src/utils/or.js';
 
 describe('includes', () => {
@@ -25,13 +25,22 @@ describe('mfm', () => {
     expect(color('x', 'ff0000')).toBe('$[fg.color=ff0000 x]');
   });
 
-  it('detects only active MFM syntax', () => {
-    expect(containsMfmSyntax('める')).toBe(false);
-    expect(containsMfmSyntax('😀')).toBe(false);
-    expect(containsMfmSyntax('**める**')).toBe(true);
-    expect(containsMfmSyntax('$[sparkle める]')).toBe(true);
-    expect(containsMfmSyntax(':custom_emoji:')).toBe(true);
-    expect(containsMfmSyntax('@user')).toBe(true);
-    expect(containsMfmSyntax('https://example.com')).toBe(true);
+  it('detects only fragments that affect MFM parsing in context', () => {
+    expect(isMfmActiveInText('ゼンマイ集めるの？', 'める')).toBe(false);
+    expect(isMfmActiveInText('こんにちは😀です', '😀')).toBe(false);
+    expect(isMfmActiveInText('名前は**める**です', '**める**')).toBe(true);
+    expect(
+      isMfmActiveInText('キラキラ$[sparkle める]', '$[sparkle める]')
+    ).toBe(true);
+    expect(isMfmActiveInText('emoji :custom_emoji:', ':custom_emoji:')).toBe(
+      true
+    );
+    expect(isMfmActiveInText('@user こんにちは', '@user')).toBe(true);
+    expect(
+      isMfmActiveInText('https://example.com を見て', 'https://example.com')
+    ).toBe(true);
+    expect(isMfmActiveInText('ねこ#さん、こんにちは！', 'ねこ#')).toBe(true);
+    expect(isMfmActiveInText('a * b * c', '*')).toBe(true);
+    expect(isMfmActiveInText('**foo**', 'foo')).toBe(false);
   });
 });

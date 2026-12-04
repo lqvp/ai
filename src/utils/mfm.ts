@@ -1,15 +1,47 @@
-import { parse } from 'mfm-js';
+import { type MfmNode, parse } from 'mfm-js';
+
+type MfmStructure = Array<[string, MfmStructure]>;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeMfmStructure(nodes: MfmNode[]): MfmStructure {
+  const normalized: MfmStructure = [];
+  for (const node of nodes) {
+    const type = node.type === 'unicodeEmoji' ? 'text' : node.type;
+    if (type === 'text') {
+      if (normalized.at(-1)?.[0] !== 'text') {
+        normalized.push(['text', []]);
+      }
+      continue;
+    }
+    normalized.push([type, normalizeMfmStructure(node.children ?? [])]);
+  }
+  return normalized;
+}
 
 /**
- * テキストがMFMとして解釈される構文を含むか判定します。
+ * 一部分の文字列が、周囲の文脈と結び付いてMFM構文として解釈されるか判定します。
  * Unicode絵文字は装飾構文ではなく通常の文字として扱います。
- * @param text 判定するテキスト
- * @returns MFM構文を含む場合はtrue
+ * @param text 全体のテキスト
+ * @param fragment 判定する一部分の文字列
+ * @returns fragmentがMFM構文の成立に関わる場合はtrue
  */
-export function containsMfmSyntax(text: string): boolean {
+export function isMfmActiveInText(text: string, fragment: string): boolean {
+  if (fragment === '' || !text.includes(fragment)) {
+    return false;
+  }
+
+  const neutralized = text.replace(
+    new RegExp(escapeRegExp(fragment), 'g'),
+    '\0'
+  );
+
   try {
-    return parse(text).some(
-      (node) => node.type !== 'text' && node.type !== 'unicodeEmoji'
+    return (
+      JSON.stringify(normalizeMfmStructure(parse(text))) !==
+      JSON.stringify(normalizeMfmStructure(parse(neutralized)))
     );
   } catch {
     return true;
