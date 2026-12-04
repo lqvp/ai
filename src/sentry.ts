@@ -12,11 +12,17 @@ const pkg = require('../package.json');
 let sentryEnabled = false;
 let secretValues: string[] = [];
 
-// `input_tokens` / `maxTokens` のような件数は redact しない
 const SENSITIVE_KEY_PATTERN =
-  /token(?!s(?![a-z]))|secret|password|api[-_]?key|authorization|cookie/i;
-const AUTH_SCHEME_PATTERN = /^(?:Bearer|Basic|Token)\s+(.+)$/i;
+  /token|secret|password|api[-_]?key|authorization|cookie/i;
+// `input_tokens` / `maxTokens` のような件数キーは redact しない
+const TOKEN_COUNT_KEY_PATTERN =
+  /(?:input|output|total|max|prompt|completion|cached|reasoning|audio|prediction)[-_.]?tokens(?![a-z])/gi;
+const AUTH_SCHEME_PATTERN = /^(?:Bearer|Basic|Token)(?:\s+(.*))?$/i;
 const MIN_SECRET_LENGTH = 4;
+
+function isSensitiveKey(key: string): boolean {
+  return SENSITIVE_KEY_PATTERN.test(key.replace(TOKEN_COUNT_KEY_PATTERN, ''));
+}
 
 /** MCPのheaders/envのうちcredentialらしい値を、実行時に解決した形で集める。 */
 function collectMcpSecretValues(): string[] {
@@ -27,15 +33,18 @@ function collectMcpSecretValues(): string[] {
       for (const [key, raw] of Object.entries(record ?? {})) {
         if (typeof raw !== 'string') continue;
         const sensitive =
-          SENSITIVE_KEY_PATTERN.test(key) ||
-          listValueReferenceNames(raw).some((name) =>
-            SENSITIVE_KEY_PATTERN.test(name)
-          );
+          isSensitiveKey(key) ||
+          listValueReferenceNames(raw).some((name) => isSensitiveKey(name));
         if (!sensitive) continue;
-        const resolved = resolveValueReferences(raw, config);
+        const resolved = resolveValueReferences(raw, config).trim();
+        const scheme = AUTH_SCHEME_PATTERN.exec(resolved);
+        if (scheme) {
+          // 参照が未解決で scheme だけ残った値は secret として扱わない
+          const credential = scheme[1]?.trim();
+          if (!credential) continue;
+          values.push(credential);
+        }
         values.push(resolved);
-        const credential = AUTH_SCHEME_PATTERN.exec(resolved.trim())?.[1];
-        if (credential) values.push(credential);
       }
     }
   }
@@ -83,7 +92,7 @@ function scrubValue(
   key?: string,
   seen = new WeakSet<object>()
 ): unknown {
-  if (key != null && SENSITIVE_KEY_PATTERN.test(key)) return '[redacted]';
+  if (key != null && isSensitiveKey(key)) return '[redacted]';
   if (typeof value === 'string') return scrubString(value);
   if (value == null || typeof value !== 'object') return value;
   if (seen.has(value)) return '[circular]';

@@ -25,6 +25,8 @@ describe('scrubSentryData', () => {
                   Authorization: 'Bearer ${config:integrations.kagi.apiKey}',
                   'X-Upstream': '${env:SENTRY_TEST_MCP_TOKEN}',
                   'X-Label': '${env:SENTRY_TEST_MCP_LABEL}',
+                  'X-Missing-Auth':
+                    'Bearer ${env:SENTRY_TEST_MCP_MISSING_TOKEN}',
                 },
               },
               local: {
@@ -106,19 +108,33 @@ describe('scrubSentryData', () => {
     );
   });
 
+  it('参照が未解決でschemeだけ残ったMCP headerはsecret扱いしない', () => {
+    expect(scrubSentryData('scheme=Bearer (missing)')).toBe(
+      'scheme=Bearer (missing)'
+    );
+  });
+
   it('token件数のattributeはredactしない', () => {
     expect(
       scrubSentryData({
         'gen_ai.usage.input_tokens': 12,
         'gen_ai.usage.input_tokens.cached': 3,
         maxTokens: 100,
+        max_completion_tokens: 50,
         accessToken: 'x',
+        GITHUB_TOKENS: 'x',
+        refreshTokens: 'x',
+        tokenSecret: 'x',
       })
     ).toEqual({
       'gen_ai.usage.input_tokens': 12,
       'gen_ai.usage.input_tokens.cached': 3,
       maxTokens: 100,
+      max_completion_tokens: 50,
       accessToken: '[redacted]',
+      GITHUB_TOKENS: '[redacted]',
+      refreshTokens: '[redacted]',
+      tokenSecret: '[redacted]',
     });
   });
 });
