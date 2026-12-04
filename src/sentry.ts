@@ -1,5 +1,9 @@
 import * as Sentry from '@sentry/node';
 import config from '@/config/index.js';
+import {
+  listValueReferenceNames,
+  resolveValueReferences,
+} from '@/config/value-references.js';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -8,8 +12,35 @@ const pkg = require('../package.json');
 let sentryEnabled = false;
 let secretValues: string[] = [];
 
+// `input_tokens` / `maxTokens` のような件数は redact しない
 const SENSITIVE_KEY_PATTERN =
-  /token|secret|password|api[-_]?key|authorization|cookie/i;
+  /token(?!s(?![a-z]))|secret|password|api[-_]?key|authorization|cookie/i;
+const AUTH_SCHEME_PATTERN = /^(?:Bearer|Basic|Token)\s+(.+)$/i;
+const MIN_SECRET_LENGTH = 4;
+
+/** MCPのheaders/envのうちcredentialらしい値を、実行時に解決した形で集める。 */
+function collectMcpSecretValues(): string[] {
+  const values: string[] = [];
+  const servers = config.aichat?.tools?.mcpServers ?? {};
+  for (const server of Object.values(servers)) {
+    for (const record of [server?.headers, server?.env]) {
+      for (const [key, raw] of Object.entries(record ?? {})) {
+        if (typeof raw !== 'string') continue;
+        const sensitive =
+          SENSITIVE_KEY_PATTERN.test(key) ||
+          listValueReferenceNames(raw).some((name) =>
+            SENSITIVE_KEY_PATTERN.test(name)
+          );
+        if (!sensitive) continue;
+        const resolved = resolveValueReferences(raw, config);
+        values.push(resolved);
+        const credential = AUTH_SCHEME_PATTERN.exec(resolved.trim())?.[1];
+        if (credential) values.push(credential);
+      }
+    }
+  }
+  return values;
+}
 
 function collectSecretValues(): string[] {
   const values = [
@@ -18,6 +49,7 @@ function collectSecretValues(): string[] {
     config.integrations?.exa?.apiKey,
     config.integrations?.kagi?.apiKey,
     config.sentry?.dsn,
+    ...collectMcpSecretValues(),
   ];
   if (config.sentry?.dsn) {
     try {
@@ -25,10 +57,12 @@ function collectSecretValues(): string[] {
       values.push(dsn.username, dsn.password);
     } catch {}
   }
-  return [...new Set(values)].filter(
-    (value): value is string =>
-      typeof value === 'string' && value.trim().length > 0
-  );
+  return [...new Set(values)]
+    .filter(
+      (value): value is string =>
+        typeof value === 'string' && value.trim().length >= MIN_SECRET_LENGTH
+    )
+    .sort((a, b) => b.length - a.length);
 }
 
 function scrubString(value: string): string {
@@ -137,6 +171,18 @@ export function captureSentryException(
   });
 }
 
+export type SentrySpanAttributes = Record<
+  string,
+  string | number | boolean | undefined
+>;
+
+/** callback内で結果由来のattributeを追加するための最小handle。 */
+export type SentrySpanHandle = {
+  setAttributes(attributes: SentrySpanAttributes): void;
+};
+
+const NOOP_SPAN_HANDLE: SentrySpanHandle = { setAttributes: () => {} };
+
 export function startSentrySpan<T>(
   options: {
     name: string;
@@ -144,19 +190,22 @@ export function startSentrySpan<T>(
     module?: string;
     attributes?: Record<string, string | number | boolean>;
   },
-  fn: () => T
+  fn: (span: SentrySpanHandle) => T
 ): T {
-  if (!sentryEnabled) return fn();
+  if (!sentryEnabled) return fn(NOOP_SPAN_HANDLE);
   return Sentry.startSpan(
     {
       name: options.name,
       op: options.op,
       attributes: {
         ...(options.module ? { module: options.module } : {}),
-        ...(options.attributes ?? {}),
+        ...options.attributes,
       },
     },
-    fn
+    (span) =>
+      fn({
+        setAttributes: (attributes) => span.setAttributes(attributes),
+      })
   );
 }
 

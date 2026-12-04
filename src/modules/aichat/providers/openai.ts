@@ -1,6 +1,7 @@
 import got from 'got';
 import config from '@/config/index.js';
 import type Message from '@/message.js';
+import { type SentrySpanAttributes, startSentrySpan } from '@/sentry.js';
 import {
   acquireLlmCallBudget,
   LlmBudgetBlockedError,
@@ -41,14 +42,56 @@ import type {
 import type { ProviderContext } from './types.js';
 
 /** OpenAI互換API (chat/completions) のレスポンス。利用フィールドのみ定義。 */
-type OpenaiChatCompletion = {
+export type OpenaiChatCompletion = {
+  model?: unknown;
   choices?: {
+    finish_reason?: unknown;
     message?: {
       content?: unknown;
       tool_calls?: OpenaiToolCall[];
     };
   }[];
+  usage?: {
+    prompt_tokens?: unknown;
+    completion_tokens?: unknown;
+    total_tokens?: unknown;
+    prompt_tokens_details?: { cached_tokens?: unknown };
+  };
 };
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/** LLM spanへ載せる応答メタデータ。本文・tool引数は含めない。 */
+export function buildLlmResponseSpanAttributes(
+  response: OpenaiChatCompletion
+): SentrySpanAttributes {
+  const finishReasons = (response.choices ?? [])
+    .map((choice) => choice.finish_reason)
+    .filter((reason): reason is string => typeof reason === 'string');
+  const toolCallCount = (response.choices ?? []).reduce(
+    (sum, choice) => sum + (choice.message?.tool_calls?.length ?? 0),
+    0
+  );
+  return {
+    'gen_ai.response.model':
+      typeof response.model === 'string' ? response.model : undefined,
+    'gen_ai.response.finish_reasons':
+      finishReasons.length > 0 ? finishReasons.join(',') : undefined,
+    'gen_ai.response.tool_call_count': toolCallCount,
+    'gen_ai.usage.input_tokens': finiteNumber(response.usage?.prompt_tokens),
+    'gen_ai.usage.output_tokens': finiteNumber(
+      response.usage?.completion_tokens
+    ),
+    'gen_ai.usage.total_tokens': finiteNumber(response.usage?.total_tokens),
+    'gen_ai.usage.input_tokens.cached': finiteNumber(
+      response.usage?.prompt_tokens_details?.cached_tokens
+    ),
+  };
+}
 
 /** 設定から解決した共通ヘッダとタイムアウトで chat/completions を呼ぶ。 */
 async function postChatCompletion(
@@ -66,14 +109,32 @@ async function postChatCompletion(
 
   const recordOutcome = reservedOutcome ?? (await acquireLlmCallBudget(log));
   try {
-    const result = await got
-      .post(settings.apiUrl, {
-        headers,
-        json: body,
-        responseType: 'json',
-        timeout: { request: settings.timeoutMs },
-      })
-      .json<OpenaiChatCompletion>();
+    const result = await startSentrySpan(
+      {
+        name: `chat ${body.model}`,
+        op: 'gen_ai.chat',
+        attributes: {
+          'gen_ai.operation.name': 'chat',
+          'gen_ai.request.model': body.model,
+          'gen_ai.request.tool_count': body.tools?.length ?? 0,
+          ...(body.max_tokens !== undefined
+            ? { 'gen_ai.request.max_tokens': body.max_tokens }
+            : {}),
+        },
+      },
+      async (span) => {
+        const response = await got
+          .post(settings.apiUrl, {
+            headers,
+            json: body,
+            responseType: 'json',
+            timeout: { request: settings.timeoutMs },
+          })
+          .json<OpenaiChatCompletion>();
+        span.setAttributes(buildLlmResponseSpanAttributes(response));
+        return response;
+      }
+    );
     await recordOutcome(true);
     return result;
   } catch (err: unknown) {

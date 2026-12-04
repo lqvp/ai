@@ -16,6 +16,7 @@ import {
 } from '@modelcontextprotocol/client/stdio';
 import runtimeConfig from '@/config/index.js';
 import type { McpServerConfig } from '@/config/schema.js';
+import { resolveValueReferences } from '@/config/value-references.js';
 import type {
   OpenaiFunctionParameters,
   OpenaiFunctionTool,
@@ -83,37 +84,12 @@ function truncate(value: string, maxChars: number): string {
     : value;
 }
 
-function resolveConfigReference(path: string): string {
-  try {
-    let value: unknown = runtimeConfig;
-    for (const part of path.split('.')) {
-      if (!isObject(value)) return '';
-      value = value[part];
-    }
-    return typeof value === 'string' ? value : '';
-  } catch {
-    return '';
-  }
-}
-
-function resolveValueReferences(value: string): string {
-  return value
-    .replace(
-      /\$\{config:([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\}/g,
-      (_match, path) => resolveConfigReference(path)
-    )
-    .replace(
-      /\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g,
-      (_match, name) => process.env[name] ?? ''
-    );
-}
-
 function resolveValueReferencesRecord(
   value: Record<string, string> | undefined
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, entry] of Object.entries(value ?? {})) {
-    out[key] = resolveValueReferences(entry);
+    out[key] = resolveValueReferences(entry, runtimeConfig);
   }
   return out;
 }

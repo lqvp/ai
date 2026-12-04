@@ -1,9 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initConfig, resolveConfig } from '../src/config/index.js';
-import { initSentry, scrubSentryData } from '../src/sentry.js';
+import { buildLlmResponseSpanAttributes } from '../src/modules/aichat/providers/openai.js';
+import { initSentry, scrubSentryData, startSentrySpan } from '../src/sentry.js';
 
 describe('scrubSentryData', () => {
   beforeAll(() => {
+    process.env.SENTRY_TEST_MCP_TOKEN = 'env-mcp-token-value';
+    process.env.SENTRY_TEST_MCP_LABEL = 'production';
     initConfig(
       resolveConfig({
         server: { host: 'https://example.com' },
@@ -12,6 +15,24 @@ describe('scrubSentryData', () => {
         integrations: {
           exa: { apiKey: 'configured-exa-key' },
           kagi: { apiKey: 'configured-kagi-key' },
+        },
+        aichat: {
+          tools: {
+            mcpServers: {
+              remote: {
+                url: 'https://mcp.example.com/mcp',
+                headers: {
+                  Authorization: 'Bearer ${config:integrations.kagi.apiKey}',
+                  'X-Upstream': '${env:SENTRY_TEST_MCP_TOKEN}',
+                  'X-Label': '${env:SENTRY_TEST_MCP_LABEL}',
+                },
+              },
+              local: {
+                command: 'npx',
+                env: { SERVICE_API_KEY: 'literal-mcp-api-key', MODE: 'debug' },
+              },
+            },
+          },
         },
         sentry: { enabled: true, dsn: 'https://public@example.com/1' },
       } as Parameters<typeof resolveConfig>[0])
@@ -69,5 +90,93 @@ describe('scrubSentryData', () => {
     const array: unknown[] = [];
     array.push(array);
     expect(scrubSentryData(array)).toEqual(['[circular]']);
+  });
+
+  it('MCPのcredentialらしいheaders/envを解決後の値でredactする', () => {
+    expect(
+      scrubSentryData(
+        'kagi=configured-kagi-key env=env-mcp-token-value literal=literal-mcp-api-key'
+      )
+    ).toBe('kagi=[redacted] env=[redacted] literal=[redacted]');
+  });
+
+  it('credentialでないMCP設定値はredactしない', () => {
+    expect(scrubSentryData('environment production debug')).toBe(
+      'environment production debug'
+    );
+  });
+
+  it('token件数のattributeはredactしない', () => {
+    expect(
+      scrubSentryData({
+        'gen_ai.usage.input_tokens': 12,
+        'gen_ai.usage.input_tokens.cached': 3,
+        maxTokens: 100,
+        accessToken: 'x',
+      })
+    ).toEqual({
+      'gen_ai.usage.input_tokens': 12,
+      'gen_ai.usage.input_tokens.cached': 3,
+      maxTokens: 100,
+      accessToken: '[redacted]',
+    });
+  });
+});
+
+describe('startSentrySpan', () => {
+  it('callbackへattribute設定用handleを渡して結果を返す', async () => {
+    await expect(
+      startSentrySpan({ name: 'test', op: 'test' }, async (span) => {
+        span.setAttributes({ count: 1, skipped: undefined });
+        return 'done';
+      })
+    ).resolves.toBe('done');
+  });
+});
+
+describe('buildLlmResponseSpanAttributes', () => {
+  it('usageとfinish reasonだけを取り出し本文は含めない', () => {
+    expect(
+      buildLlmResponseSpanAttributes({
+        model: 'gpt-test',
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              content: 'secret body',
+              tool_calls: [
+                {
+                  id: 'call_1',
+                  type: 'function',
+                  function: { name: 'x', arguments: '{}' },
+                },
+              ],
+            },
+          },
+        ],
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 5,
+          total_tokens: 15,
+          prompt_tokens_details: { cached_tokens: 4 },
+        },
+      })
+    ).toEqual({
+      'gen_ai.response.model': 'gpt-test',
+      'gen_ai.response.finish_reasons': 'tool_calls',
+      'gen_ai.response.tool_call_count': 1,
+      'gen_ai.usage.input_tokens': 10,
+      'gen_ai.usage.output_tokens': 5,
+      'gen_ai.usage.total_tokens': 15,
+      'gen_ai.usage.input_tokens.cached': 4,
+    });
+  });
+
+  it('usageが無い応答ではundefinedにする', () => {
+    expect(buildLlmResponseSpanAttributes({})).toMatchObject({
+      'gen_ai.response.model': undefined,
+      'gen_ai.response.tool_call_count': 0,
+      'gen_ai.usage.input_tokens': undefined,
+    });
   });
 });
