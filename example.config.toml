@@ -335,7 +335,7 @@ maxCharacters = 8000      # 要約の最大文字数 (1-100000)
 # enabled = false
 # dsn = "https://examplePublicKey@rustrak.example.com/1"
 # environment = "production"
-# # release = "ai@3.10.0-lqvp" # 省略時はpackage.jsonの_vから自動設定
+# # release = "ai@3.11.0-lqvp" # 省略時はpackage.jsonの_vから自動設定
 # tracesSampleRate = 0.2 # message/module/timer transactionの送信率 (0-1)
 # disabledIntegrations = [] # 追加で無効化するSentry SDK integration名
 
