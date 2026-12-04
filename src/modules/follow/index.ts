@@ -460,10 +460,10 @@ export default class extends Module {
     let untilId: string | undefined = undefined;
 
     while (true) {
-      const responseItems = await this.ai.api<
-        | { id: string; followee: User; follower?: never }[]
+      const responseItems: Array<
+        | { id: string; followee: User; follower?: never }
         | { id: string; follower: User; followee?: never }
-      >(endpoint, {
+      > = await this.ai.api(endpoint, {
         userId: this.ai.account.id,
         limit: 100,
         untilId: untilId,
@@ -476,13 +476,13 @@ export default class extends Module {
       let extractedUsers: User[];
       if (endpoint === 'users/following') {
         extractedUsers = responseItems
-          .map((item) => (item as { followee: User }).followee)
-          .filter((user) => user && user.id);
+          .map((item) => item.followee)
+          .filter((user): user is User => Boolean(user && user.id));
       } else {
         // users/followers
         extractedUsers = responseItems
-          .map((item) => (item as { follower: User }).follower)
-          .filter((user) => user && user.id);
+          .map((item) => item.follower)
+          .filter((user): user is User => Boolean(user && user.id));
       }
       allUsers = allUsers.concat(extractedUsers);
 

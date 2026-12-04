@@ -1,3 +1,4 @@
+import type { SKRSContext2D } from '@napi-rs/canvas';
 import gen from 'random-seed';
 import { createCanvasWithBackground } from '@/utils/canvas.js';
 
@@ -8,8 +9,8 @@ const imageSize = 4096; // px
 const margin = 96 * 4;
 const mazeAreaSize = imageSize - margin * 2;
 
-export function renderMaze(seed, maze: CellType[][]) {
-  const rand = gen.create(seed);
+export function renderMaze(seed: string | number, maze: CellType[][]) {
+  const rand = gen.create(String(seed));
   const mazeSize = maze.length;
 
   const colors = themes[rand(themes.length)];
@@ -30,7 +31,17 @@ export function renderMaze(seed, maze: CellType[][]) {
   );
 
   // Draw
-  function drawCell(ctx, x, y, size, left, right, top, bottom, mark) {
+  function drawCell(
+    ctx: SKRSContext2D,
+    x: number,
+    y: number,
+    size: number,
+    left: boolean,
+    right: boolean,
+    top: boolean,
+    bottom: boolean,
+    mark: boolean
+  ) {
     const wallThickness = size / 6;
     const margin = size / 6;
     const markerMargin = size / 3;
@@ -68,7 +79,7 @@ export function renderMaze(seed, maze: CellType[][]) {
     ctx.lineWidth = wallThickness;
     ctx.lineCap = 'square';
 
-    function line(ax, ay, bx, by) {
+    function line(ax: number, ay: number, bx: number, by: number) {
       ctx.beginPath();
       ctx.lineTo(x + ax, y + ay);
       ctx.lineTo(x + bx, y + by);

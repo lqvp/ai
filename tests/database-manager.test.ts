@@ -70,7 +70,7 @@ describe('DatabaseManager.close', () => {
     const saveGate = new Promise<void>((resolve) => {
       releaseSave = resolve;
     });
-    const adapter = {
+    const adapter: LokiPersistenceAdapter = {
       saveDatabase(dbname, dbstring, callback) {
         saveStarted = true;
         fsAdapter.saveDatabase(dbname, dbstring, (err) => {
@@ -86,7 +86,7 @@ describe('DatabaseManager.close', () => {
     };
 
     const db = new loki(file, {
-      adapter: adapter as never,
+      adapter,
       autosave: true,
       autosaveInterval: 10,
     });

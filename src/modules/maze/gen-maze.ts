@@ -134,19 +134,21 @@ const cellVariants = {
 
 type Dir = 'left' | 'right' | 'top' | 'bottom';
 
-export function genMaze(seed, complexity?) {
-  const rand = gen.create(seed);
+export type MazeComplexity = 'veryEasy' | 'easy' | 'hard' | 'veryHard' | 'ai';
 
-  let mazeSize;
-  if (complexity) {
-    if (complexity === 'veryEasy') mazeSize = 3 + rand(3);
-    if (complexity === 'easy') mazeSize = 8 + rand(8);
-    if (complexity === 'hard') mazeSize = 22 + rand(13);
-    if (complexity === 'veryHard') mazeSize = 40 + rand(20);
-    if (complexity === 'ai') mazeSize = 100;
-  } else {
-    mazeSize = 11 + rand(21);
-  }
+export function genMaze(
+  seed: string | number,
+  complexity?: MazeComplexity | null
+) {
+  const rand = gen.create(String(seed));
+
+  let mazeSize: number;
+  if (complexity === 'veryEasy') mazeSize = 3 + rand(3);
+  else if (complexity === 'easy') mazeSize = 8 + rand(8);
+  else if (complexity === 'hard') mazeSize = 22 + rand(13);
+  else if (complexity === 'veryHard') mazeSize = 40 + rand(20);
+  else if (complexity === 'ai') mazeSize = 100;
+  else mazeSize = 11 + rand(21);
 
   const donut = rand(3) === 0;
   const donutWidth =
