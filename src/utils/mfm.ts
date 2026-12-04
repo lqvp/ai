@@ -13,7 +13,15 @@ function normalizeMfmStructure(nodes: MfmNode[]): MfmStructure {
       }
       continue;
     }
-    normalized.push([type, normalizeMfmStructure(node.children ?? [])]);
+    let typeKey: string = type;
+    if (node.type === 'mention') {
+      typeKey = `${type}:${node.props.acct}`;
+    } else if (node.type === 'hashtag') {
+      typeKey = `${type}:${node.props.hashtag}`;
+    } else if (node.type === 'url') {
+      typeKey = `${type}:${node.props.url}`;
+    }
+    normalized.push([typeKey, normalizeMfmStructure(node.children ?? [])]);
   }
   return normalized;
 }
@@ -30,7 +38,46 @@ function spansOverlap(a: Span, b: Span): boolean {
   return a.start < b.end && b.start < a.end;
 }
 
-function collectLiteralSpans(text: string): Span[] {
+function collectUrlSpans(text: string, nodes: MfmNode[]): Span[] {
+  const spans: Span[] = [];
+  let cursor = 0;
+
+  const visit = (node: MfmNode) => {
+    if (node.type === 'url') {
+      const url = node.props.url;
+      const index = text.indexOf(url, cursor);
+      if (index !== -1) {
+        let start = index;
+        let end = index + url.length;
+        if (text[start - 1] === '<' && text[end] === '>') {
+          start -= 1;
+          end += 1;
+        }
+        spans.push({ start, end });
+        cursor = end;
+      }
+    } else if (node.type === 'link') {
+      const linkDestination = `](${node.props.url})`;
+      const index = text.indexOf(linkDestination, cursor);
+      if (index !== -1) {
+        const end = index + linkDestination.length;
+        spans.push({ start: index, end });
+        cursor = end;
+      }
+    }
+
+    for (const child of node.children ?? []) {
+      visit(child);
+    }
+  };
+
+  for (const node of nodes) {
+    visit(node);
+  }
+  return spans;
+}
+
+function collectLiteralSpans(text: string, nodes: MfmNode[]): Span[] {
   const spans: Span[] = [];
   const pushSpan = (start: number, end: number) => {
     if (start < end) spans.push({ start, end });
@@ -45,21 +92,7 @@ function collectLiteralSpans(text: string): Span[] {
       spans.push(span);
     }
   }
-  for (const match of text.matchAll(
-    /https?:\/\/[a-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi
-  )) {
-    const url = match[0].replace(/[.,!?;:)\]'"}、。！？]+$/u, '');
-    let start = match.index;
-    let end = match.index + url.length;
-    const isMarkdownUrl =
-      text[start - 2] === ']' && text[start - 1] === '(' && text[end] === ')';
-    const isBracketedUrl = text[start - 1] === '<' && text[end] === '>';
-    if (isMarkdownUrl || isBracketedUrl) {
-      start -= isMarkdownUrl ? 2 : 1;
-      end += 1;
-    }
-    pushSpan(start, end);
-  }
+  spans.push(...collectUrlSpans(text, nodes));
   return spans;
 }
 
@@ -93,7 +126,7 @@ export function replaceMfmActiveFragments(
     return text.split(fragment).join(replacement);
   }
 
-  const literalSpans = collectLiteralSpans(text);
+  const literalSpans = collectLiteralSpans(text, parse(text));
   const activeIndexes: number[] = [];
   let searchFrom = 0;
   while (searchFrom <= text.length) {
@@ -102,7 +135,7 @@ export function replaceMfmActiveFragments(
 
     const end = index + fragment.length;
     if (!isInsideLiteralSpan(index, end, literalSpans)) {
-      const neutralized = `${text.slice(0, index)}a${text.slice(end)}`;
+      const neutralized = `${text.slice(0, index)}\0${text.slice(end)}`;
       const neutralizedKey = mfmStructureKey(neutralized);
       if (neutralizedKey == null || neutralizedKey !== originalKey) {
         activeIndexes.push(index);

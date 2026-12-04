@@ -52,6 +52,9 @@ describe('mfm', () => {
     expect(replace('a * b * c', '*')).toBe(
       'a <plain>*</plain> b <plain>*</plain> c'
     );
+    expect(replace('@alice さん', 'alice')).toBe('@<plain>alice</plain> さん');
+    expect(replace('@める さん', 'める')).toBe('@める さん');
+    expect(replace('#alice', 'alice')).toBe('#<plain>alice</plain>');
     expect(replace('**foo**', 'foo')).toBe('**foo**');
   });
 
@@ -68,6 +71,9 @@ describe('mfm', () => {
     expect(replace('<https://example.com>', 'https://example.com')).toBe(
       '<https://example.com>'
     );
+    expect(
+      replace('[参考](https://example.com/a;b)', 'https://example.com/a;b')
+    ).toBe('[参考](<plain>https://example.com/a;b</plain>)');
     expect(replace('`ねこ#`\nねこ#さん', 'ねこ#')).toBe(
       '`ねこ#`\n<plain>ねこ#</plain>さん'
     );
