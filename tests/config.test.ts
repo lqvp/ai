@@ -842,3 +842,48 @@ describe('kiatsu の解除境界（既定値を含む）', () => {
     ).not.toThrow();
   });
 });
+
+describe('sentry 設定', () => {
+  it('enabled=true では dsn を必須にする', () => {
+    for (const dsn of [undefined, '', '   ']) {
+      expect(() =>
+        resolveConfig({
+          ...base,
+          sentry: { enabled: true, ...(dsn === undefined ? {} : { dsn }) },
+        } as Parameters<typeof resolveConfig>[0])
+      ).toThrow(/sentry\.dsn/);
+    }
+
+    const config = resolveConfig({
+      ...base,
+      sentry: { enabled: true, dsn: 'https://public@example.com/1' },
+    });
+    expect(config.sentry?.dsn).toBe('https://public@example.com/1');
+  });
+
+  it('tracesSampleRate は 0〜1 に制限する', () => {
+    for (const tracesSampleRate of [-0.1, 1.1]) {
+      expect(() =>
+        resolveConfig({
+          ...base,
+          sentry: {
+            enabled: true,
+            dsn: 'https://public@example.com/1',
+            tracesSampleRate,
+          },
+        } as Parameters<typeof resolveConfig>[0])
+      ).toThrow(/tracesSampleRate/);
+    }
+
+    expect(
+      resolveConfig({
+        ...base,
+        sentry: {
+          enabled: true,
+          dsn: 'https://public@example.com/1',
+          tracesSampleRate: 0.2,
+        },
+      }).sentry?.tracesSampleRate
+    ).toBe(0.2);
+  });
+});

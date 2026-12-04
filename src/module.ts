@@ -6,6 +6,7 @@ import 藍, {
   type TimeoutCallback,
 } from '@/ai.js';
 import { bindThis } from '@/decorators.js';
+import { captureSentryException, startSentrySpan } from '@/sentry.js';
 
 export type ModuleDoc<TData> = {
   module: string;
@@ -159,9 +160,20 @@ export default abstract class Module<
       if (running || this.disposed) return;
       running = true;
       try {
-        await task();
+        await startSentrySpan(
+          {
+            name: `interval ${this.name}`,
+            op: 'bot.module.interval',
+            module: this.name,
+          },
+          () => task()
+        );
       } catch (err) {
         this.log(`interval task failed: ${String(err)}`);
+        captureSentryException(err, {
+          source: 'module.interval',
+          module: this.name,
+        });
       } finally {
         running = false;
       }
@@ -188,9 +200,22 @@ export default abstract class Module<
     const id = setTimeout(() => {
       this.disposers.delete(dispose);
       Promise.resolve()
-        .then(task)
+        .then(() =>
+          startSentrySpan(
+            {
+              name: `timer task ${this.name}`,
+              op: 'bot.module.timer_task',
+              module: this.name,
+            },
+            () => task()
+          )
+        )
         .catch((err) => {
           this.log(`timer task failed: ${String(err)}`);
+          captureSentryException(err, {
+            source: 'module.timer',
+            module: this.name,
+          });
         });
     }, ms);
 
