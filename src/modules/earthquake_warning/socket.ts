@@ -1,4 +1,12 @@
 import WebSocket, { type RawData } from 'ws';
+import { stringifyError } from '@/services/errors.js';
+
+/** ws の受信データ（Buffer / ArrayBuffer / 断片化された Buffer[]）を UTF-8 文字列にする。 */
+export function rawDataToString(data: RawData): string {
+  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  if (data instanceof ArrayBuffer) return Buffer.from(data).toString('utf8');
+  return data.toString('utf8');
+}
 
 export type HeartbeatOptions = {
   intervalMs: number;
@@ -82,7 +90,9 @@ export class ManagedSocket {
         this.startHeartbeat(this.options.heartbeat);
       }
     } catch (error) {
-      this.options.log(`${this.options.label} WebSocket接続エラー: ${error}`);
+      this.options.log(
+        `${this.options.label} WebSocket接続エラー: ${stringifyError(error)}`
+      );
       this.scheduleReconnect();
     }
   }
@@ -110,7 +120,9 @@ export class ManagedSocket {
       try {
         this.ws.terminate();
       } catch (error) {
-        this.options.log(`${this.options.label} 接続終了エラー: ${error}`);
+        this.options.log(
+          `${this.options.label} 接続終了エラー: ${stringifyError(error)}`
+        );
       } finally {
         this.ws = null;
       }
@@ -211,7 +223,7 @@ export class ManagedSocket {
       action();
     } catch (error) {
       this.options.log(
-        `${this.options.label} イベントハンドラでエラーが発生しました: ${error}`
+        `${this.options.label} イベントハンドラでエラーが発生しました: ${stringifyError(error)}`
       );
       this.disposeSocket();
       this.scheduleReconnect();

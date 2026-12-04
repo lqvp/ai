@@ -1,6 +1,7 @@
 import { isPrivateUrl } from '@/utils/private-url.js';
 import urlToJson from '@/utils/url2json.js';
 import type { AiChat, TimelineContext, UrlPreview } from './types.js';
+import { stringifyError } from '@/services/errors.js';
 
 export { isPrivateUrl };
 
@@ -61,7 +62,7 @@ export function normalizeYoutubeUrl(
       return `https://www.youtube.com/watch?v=${videoId}`;
     }
   } catch (error) {
-    log(`YouTube URL解析エラー: ${error}`);
+    log(`YouTube URL解析エラー: ${stringifyError(error)}`);
   }
 
   return url;

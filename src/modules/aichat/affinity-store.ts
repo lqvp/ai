@@ -1,4 +1,5 @@
 import { todayKey } from '@/services/clock.js';
+import { truncateCodePoints } from '@/utils/unicode.js';
 import { JsonFileStore, stripDangerousKeys } from './json-file-store.js';
 
 export type AffinityEntry = {
@@ -97,6 +98,7 @@ export function sanitizeAffinityNote(
 
   // 制御文字・改行・タグ文字・バッククォートを除去して単一行に正規化
   const collapsed = raw
+    // oxlint-disable-next-line no-control-regex -- 制御文字を空白へ置換するため意図的に指定する
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/[`<>]/g, '')
     .replace(/\s+/g, ' ')
@@ -104,7 +106,7 @@ export function sanitizeAffinityNote(
 
   if (!collapsed) return null;
 
-  const clamped = [...collapsed].slice(0, NOTE_MAX_CODEPOINTS).join('').trim();
+  const clamped = truncateCodePoints(collapsed, NOTE_MAX_CODEPOINTS).trim();
   if (!clamped) return null;
 
   if (GENERIC_NOTE_RE.test(clamped)) return null;

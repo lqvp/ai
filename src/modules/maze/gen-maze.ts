@@ -156,10 +156,9 @@ export function genMaze(seed, complexity?) {
   const straightness = 5 + rand(10);
 
   // maze (filled by 'empty')
-  const maze: CellType[][] = new Array(mazeSize);
-  for (let i = 0; i < mazeSize; i++) {
-    maze[i] = new Array(mazeSize).fill('empty');
-  }
+  const maze: CellType[][] = Array.from({ length: mazeSize }, () =>
+    Array.from({ length: mazeSize }, (): CellType => 'empty')
+  );
 
   if (donut) {
     for (let y = 0; y < mazeSize; y++) {

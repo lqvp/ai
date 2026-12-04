@@ -159,7 +159,7 @@ export class WebToolContext {
   }
 
   clearSourceReadExactResults(): void {
-    for (const key of [...this.exactResults.keys()]) {
+    for (const key of this.exactResults.keys()) {
       if (key.startsWith('web_source_read:')) this.exactResults.delete(key);
     }
   }

@@ -7,6 +7,7 @@ import 藍, {
 } from '@/ai.js';
 import { bindThis } from '@/decorators.js';
 import { captureSentryException, startSentrySpan } from '@/sentry.js';
+import { stringifyError } from '@/services/errors.js';
 
 export type ModuleDoc<TData> = {
   module: string;
@@ -105,7 +106,7 @@ export default abstract class Module<
 
   @bindThis
   protected logError(msg: string, err?: unknown): void {
-    this.log(`${msg}${err === undefined ? '' : `: ${String(err)}`}`);
+    this.log(`${msg}${err === undefined ? '' : `: ${stringifyError(err)}`}`);
   }
 
   /**
@@ -150,7 +151,7 @@ export default abstract class Module<
   @bindThis
   protected every(
     ms: number,
-    task: () => unknown | Promise<unknown>,
+    task: () => unknown,
     options: { immediate?: boolean } = {}
   ): void {
     if (this.disposed) return;
@@ -193,7 +194,7 @@ export default abstract class Module<
    * 一度だけ実行する。`dispose()` でキャンセルできる。
    */
   @bindThis
-  protected later(ms: number, task: () => unknown | Promise<unknown>): void {
+  protected later(ms: number, task: () => unknown): void {
     if (this.disposed) return;
 
     let dispose: () => void = () => {};

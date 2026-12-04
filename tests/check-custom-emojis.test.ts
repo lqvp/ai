@@ -7,6 +7,7 @@ import { resolveTestConfig } from './test-config.js';
 import type Message from '../src/message.js';
 import CheckCustomEmojis from '../src/modules/check-custom-emojis/index.js';
 import { todayKey } from '../src/services/clock.js';
+import { codePointLength } from '../src/utils/unicode.js';
 
 function makeEmojis(count: number) {
   return Array.from({ length: count }, (_, i) => {
@@ -58,7 +59,7 @@ function setup({
     }
   );
   const post = vi.fn(async ({ text }: PostParam) => {
-    if (text != null && [...text].length > maxNoteTextLength) {
+    if (text != null && codePointLength(text) > maxNoteTextLength) {
       throw new Error('Note text exceeds server limit');
     }
     return { id: `note-${post.mock.calls.length}`, visibility: 'home' };
@@ -142,7 +143,7 @@ describe('custom emoji announcements', () => {
       '🍵に1件の絵文字が追加されました！\n:emoji_001:(`emoji_001`) #AddCustomEmojis';
     const { post, check } = setup({
       emojis: makeEmojis(1),
-      maxNoteTextLength: [...text].length,
+      maxNoteTextLength: codePointLength(text),
       serverName: '🍵',
     });
 

@@ -1,5 +1,6 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { truncateCodePoints } from '@/utils/unicode.js';
 
 const DEFAULT_MAX_CHARS = 12_000;
 const DEFAULT_MAX_FILE_BYTES = 64 * 1024;
@@ -74,18 +75,12 @@ export type PromptTemplateLoaderOptions = {
   log?: (message: string) => void;
 };
 
-function clampCodePoints(text: string, maxChars: number): string {
-  const chars = [...text];
-  if (chars.length <= maxChars) return text;
-  return chars.slice(0, maxChars).join('');
-}
-
 function renderTemplate(
   raw: string,
   variables: Record<string, string>,
   maxChars: number
 ): string {
-  return clampCodePoints(
+  return truncateCodePoints(
     raw
       .replace(/\r\n?/g, '\n')
       .replace(/\{\{([A-Za-z0-9_]+)\}\}/g, (match, key: string) =>

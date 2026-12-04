@@ -1,5 +1,6 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { truncateCodePoints } from '@/utils/unicode.js';
 
 const DEFAULT_MAX_CHARS = 2000;
 const DEFAULT_MAX_FILE_BYTES = 64 * 1024;
@@ -40,12 +41,6 @@ export type PlaybookLoaderOptions = {
   log?: (message: string) => void;
 };
 
-function clampCodePoints(text: string, maxChars: number): string {
-  const chars = [...text];
-  if (chars.length <= maxChars) return text;
-  return chars.slice(0, maxChars).join('');
-}
-
 function renderTemplate(
   raw: string,
   aiName: string,
@@ -57,7 +52,7 @@ function renderTemplate(
     .replace(/\{\{aiName\}\}/g, () => aiName)
     .replace(/\{\{master\}\}/g, () => master)
     .trim();
-  return clampCodePoints(normalized, maxChars);
+  return truncateCodePoints(normalized, maxChars);
 }
 
 /**

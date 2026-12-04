@@ -7,6 +7,7 @@ import {
   formatAffinityPromptContext,
   sanitizeAffinityNote,
 } from '../src/modules/aichat/affinity-store.js';
+import { codePointLength } from '../src/utils/unicode.js';
 
 const dirs: string[] = [];
 
@@ -99,7 +100,7 @@ describe('AffinityStore anti-runaway invariants', () => {
     const longEmoji = '🍵'.repeat(130);
     const clamped = sanitizeAffinityNote(longEmoji, '');
     expect(clamped).not.toBeNull();
-    expect([...clamped!].length).toBe(120);
+    expect(codePointLength(clamped!)).toBe(120);
   });
 
   it('drops stale note updates by turnSeq while keeping relative delta', async () => {

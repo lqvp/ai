@@ -110,7 +110,7 @@ async function mapWithConcurrency<T, R>(
   concurrency: number,
   mapper: (item: T) => Promise<R>
 ): Promise<R[]> {
-  const results = new Array<R>(items.length);
+  const results: R[] = Array.from({ length: items.length });
   let nextIndex = 0;
 
   await Promise.all(

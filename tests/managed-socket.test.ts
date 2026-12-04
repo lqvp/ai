@@ -1,7 +1,10 @@
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { ManagedSocket } from '../src/modules/earthquake_warning/socket.js';
+import {
+  ManagedSocket,
+  rawDataToString,
+} from '../src/modules/earthquake_warning/socket.js';
 
 let wss: WebSocketServer;
 let url: string;
@@ -34,7 +37,7 @@ describe('ManagedSocket', () => {
       reconnectDelay: 10,
       maxReconnectDelay: 20,
       onOpen: () => {},
-      onMessage: (data) => messages.push(data.toString()),
+      onMessage: (data) => messages.push(rawDataToString(data)),
       onError: () => {},
       onClose: () => {},
     });

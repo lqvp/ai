@@ -231,13 +231,10 @@ function niceScale(
   const ub = stepSize * Math.ceil(upperBound / stepSize);
   // Build array
   let val = lb;
-  while (1) {
+  do {
     steps.push(val);
     val += stepSize;
-    if (val > ub) {
-      break;
-    }
-  }
+  } while (val <= ub);
 
   return steps;
 }

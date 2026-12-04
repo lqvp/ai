@@ -1,4 +1,5 @@
 import type { AiChat, Base64File, OpenaiMessage } from './types.js';
+import { truncateCodePoints } from '@/utils/unicode.js';
 
 /**
  * 安全性に関する共通制約（通常応答・構造化判断のすべてで適用）。
@@ -34,11 +35,12 @@ const MAX_FRIEND_NAME_CODEPOINTS = 32;
 export function sanitizeFriendName(name: string): string {
   const cleaned = name
     .replace(/<\/?plain>/gi, '')
+    // oxlint-disable-next-line no-control-regex -- 制御文字を空白へ置換するため意図的に指定する
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return [...cleaned].slice(0, MAX_FRIEND_NAME_CODEPOINTS).join('').trim();
+  return truncateCodePoints(cleaned, MAX_FRIEND_NAME_CODEPOINTS).trim();
 }
 
 export function formatNow(date: Date = new Date()): string {
