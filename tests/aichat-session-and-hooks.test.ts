@@ -286,6 +286,73 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
     expect(removedContexts).toEqual(['p1']);
   });
 
+  it('wraps friend names with plain only when they contain MFM syntax', async () => {
+    const db = new loki('chat-mfm-plain-test');
+    const history = new ChatHistoryRepository(
+      db.addCollection<AiChatHist>('aichatHist', {
+        indices: ['sessionId', 'postId', 'chatUserId'],
+      })
+    );
+
+    const run = async (friendName: string, modelText: string) => {
+      const exist: AiChatHist = {
+        sessionId: `sess-${friendName}`,
+        postId: 'prev-1',
+        createdAt: 1000,
+        expiresAt: 1000 + 30 * 60_000,
+        type: 'openai',
+        fromMention: true,
+        history: [],
+      };
+      history.insert(exist);
+
+      let postedText = '';
+      const handler = new ChatHandler({
+        ai: createFakeAi({ id: 'reply-1' }) as unknown as 藍,
+        moduleName: 'aichat',
+        history,
+        log: () => {},
+        genTextDetailed: async () => ({ text: modelText, metadataSuffix: '' }),
+        subscribeReply: () => {},
+        later: () => {},
+      });
+      const msg = createFakeMessage(
+        'aichat こんにちは',
+        { id: 'reply-1' },
+        {
+          user: {
+            id: 'u-1',
+            username: 'alice',
+            host: null,
+            name: friendName,
+          } as User,
+        }
+      );
+      msg.reply = async (text: string) => {
+        postedText = text;
+        return { id: 'reply-1' };
+      };
+
+      const result = await handler.handle(exist, msg);
+      expect(result.status).toBe('replied');
+      return postedText;
+    };
+
+    const plainNamePost = await run('める', 'ゼンマイ集めるの？');
+    expect(plainNamePost).toContain('ゼンマイ集めるの？');
+    expect(plainNamePost).not.toContain('<plain>');
+
+    const mfmNamePost = await run('**める**', '名前は**める**です');
+    expect(mfmNamePost).toContain('<plain>**める**</plain>');
+
+    const contextualMfmNamePost = await run('ねこ#', 'ねこ#さん、こんにちは！');
+    expect(contextualMfmNamePost).toContain('<plain>ねこ#</plain>さん');
+
+    const urlNamePost = await run('foo', 'https://example.com/foo');
+    expect(urlNamePost).toContain('https://example.com/foo');
+    expect(urlNamePost).not.toContain('<plain>');
+  });
+
   it('inserts a branched session copied from a Loki record as a separate document', () => {
     const db = new loki('branch-insert-test');
     const history = new ChatHistoryRepository(

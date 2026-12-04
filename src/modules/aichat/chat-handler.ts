@@ -6,7 +6,7 @@ import type Message from '@/message.js';
 import type { User } from '@/misskey/types.js';
 import serifs from '@/serifs.js';
 import { fetchNoteFiles } from '@/services/media.js';
-import { plain } from '@/utils/mfm.js';
+import { containsMfmSyntax, plain } from '@/utils/mfm.js';
 import { DEFAULTS, GROUNDING_TARGET, TIMEOUT_TIME } from './constants.js';
 import type {
   AiChatHist,
@@ -222,7 +222,7 @@ export class ChatHandler {
     }
 
     let displayText = cleanModelText;
-    if (safeFriendName) {
+    if (safeFriendName && containsMfmSyntax(safeFriendName)) {
       const escaped = safeFriendName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       displayText = displayText.replace(
         new RegExp(escaped, 'g'),

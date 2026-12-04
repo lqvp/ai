@@ -1,3 +1,23 @@
+import { parse } from 'mfm-js';
+
+const CONTEXTUAL_MFM_MARKERS = /[#@*_~`\\$\[\]:]/;
+
+/**
+ * テキストがMFMとして解釈される構文、または周囲と結び付いて構文を作る記号を含むか判定します。
+ * Unicode絵文字は装飾構文ではなく通常の文字として扱います。
+ */
+export function containsMfmSyntax(text: string): boolean {
+  try {
+    const hasCompleteSyntax = parse(text).some(
+      (node) => node.type !== 'text' && node.type !== 'unicodeEmoji'
+    );
+    if (hasCompleteSyntax) return true;
+  } catch {
+    return true;
+  }
+  return CONTEXTUAL_MFM_MARKERS.test(text);
+}
+
 /**
  * 指定した色でテキストを装飾します。
  * @param text 装飾するテキスト
