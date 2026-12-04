@@ -61,3 +61,23 @@ export function errorToString(err: unknown): string {
   const error = toError(err);
   return error.stack ?? `${error.name}: ${error.message}`;
 }
+
+/**
+ * ログ出力用に任意の throw 値を1行の文字列にする。
+ * Error は `Error#toString()`、それ以外のオブジェクトは JSON で表す。
+ */
+export function stringifyError(error: unknown): string {
+  if (error instanceof Error) return error.toString();
+  if (typeof error === 'object' && error !== null) {
+    try {
+      const json = JSON.stringify(error) as string | undefined;
+      if (json !== undefined) return json;
+    } catch {
+      // 循環参照や BigInt を含む場合は下のフォールバックを使う
+    }
+    return Object.prototype.toString.call(error);
+  }
+  return String(
+    error as string | number | bigint | boolean | symbol | undefined
+  );
+}

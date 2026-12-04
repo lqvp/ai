@@ -5,7 +5,7 @@ import { User, UserDetailed } from '@/misskey/types.js';
 import Module from '@/module.js';
 import serifs from '@/serifs.js';
 import { UserFormatter } from '@/utils/user-formatter.js';
-import { errorToString } from '@/utils/error.js';
+import { stringifyError } from '@/services/errors.js';
 
 // 定数定義
 const ACTIONS = {
@@ -142,7 +142,7 @@ export default class extends Module {
       return user;
     } catch (error) {
       this.log(
-        `Failed to lookup user @${username}${host ? '@' + host : ''}: ${errorToString(error)}`
+        `Failed to lookup user @${username}${host ? '@' + host : ''}: ${stringifyError(error)}`
       );
       return null;
     }
@@ -174,7 +174,7 @@ export default class extends Module {
       );
       return true;
     } catch (error) {
-      this.log(`Failed to follow user by master: ${errorToString(error)}`);
+      this.log(`Failed to follow user by master: ${stringifyError(error)}`);
       if (error instanceof Error) {
         this.log(`Error details: ${error.message}`);
       }
@@ -210,7 +210,7 @@ export default class extends Module {
       );
       return true;
     } catch (error) {
-      this.log(`Failed to unfollow user by master: ${errorToString(error)}`);
+      this.log(`Failed to unfollow user by master: ${stringifyError(error)}`);
       if (error instanceof Error) {
         this.log(`Error details: ${error.message}`);
       }

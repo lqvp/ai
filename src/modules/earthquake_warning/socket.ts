@@ -1,5 +1,5 @@
 import WebSocket, { type RawData } from 'ws';
-import { errorToString } from '@/utils/error.js';
+import { stringifyError } from '@/services/errors.js';
 
 /** ws の受信データ（Buffer / ArrayBuffer / 断片化された Buffer[]）を UTF-8 文字列にする。 */
 export function rawDataToString(data: RawData): string {
@@ -91,7 +91,7 @@ export class ManagedSocket {
       }
     } catch (error) {
       this.options.log(
-        `${this.options.label} WebSocket接続エラー: ${errorToString(error)}`
+        `${this.options.label} WebSocket接続エラー: ${stringifyError(error)}`
       );
       this.scheduleReconnect();
     }
@@ -121,7 +121,7 @@ export class ManagedSocket {
         this.ws.terminate();
       } catch (error) {
         this.options.log(
-          `${this.options.label} 接続終了エラー: ${errorToString(error)}`
+          `${this.options.label} 接続終了エラー: ${stringifyError(error)}`
         );
       } finally {
         this.ws = null;
@@ -223,7 +223,7 @@ export class ManagedSocket {
       action();
     } catch (error) {
       this.options.log(
-        `${this.options.label} イベントハンドラでエラーが発生しました: ${errorToString(error)}`
+        `${this.options.label} イベントハンドラでエラーが発生しました: ${stringifyError(error)}`
       );
       this.disposeSocket();
       this.scheduleReconnect();

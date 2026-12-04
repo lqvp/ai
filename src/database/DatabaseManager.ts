@@ -6,7 +6,7 @@ import type { Meta } from '@/ai.js';
 import config from '@/config/index.js';
 import { bindThis } from '@/decorators.js';
 import type { FriendDoc } from '@/friend.js';
-import { errorToString } from '@/utils/error.js';
+import { stringifyError } from '@/services/errors.js';
 import { CURRENT_SCHEMA_VERSION, migrate } from './migrations.js';
 import {
   type ContextDoc,
@@ -306,7 +306,7 @@ export default class DatabaseManager {
       });
       if (saveError) {
         this.log(
-          chalk.red(`Failed to save the memory: ${errorToString(saveError)}`)
+          chalk.red(`Failed to save the memory: ${stringifyError(saveError)}`)
         );
       }
     }
@@ -318,7 +318,7 @@ export default class DatabaseManager {
         settled = true;
         if (err) {
           this.log(
-            chalk.red(`Failed to close the memory: ${errorToString(err)}`)
+            chalk.red(`Failed to close the memory: ${stringifyError(err)}`)
           );
         }
         resolve();

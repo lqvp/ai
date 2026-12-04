@@ -7,7 +7,7 @@ import 藍, {
 } from '@/ai.js';
 import { bindThis } from '@/decorators.js';
 import { captureSentryException, startSentrySpan } from '@/sentry.js';
-import { errorToString } from '@/utils/error.js';
+import { stringifyError } from '@/services/errors.js';
 
 export type ModuleDoc<TData> = {
   module: string;
@@ -106,7 +106,7 @@ export default abstract class Module<
 
   @bindThis
   protected logError(msg: string, err?: unknown): void {
-    this.log(`${msg}${err === undefined ? '' : `: ${errorToString(err)}`}`);
+    this.log(`${msg}${err === undefined ? '' : `: ${stringifyError(err)}`}`);
   }
 
   /**
