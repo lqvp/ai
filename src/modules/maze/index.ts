@@ -5,7 +5,7 @@ import type { DriveFile } from '@/misskey/types.js';
 import Module from '@/module.js';
 import serifs from '@/serifs.js';
 import { nowHour, todayKey } from '@/services/clock.js';
-import { genMaze } from './gen-maze.js';
+import { genMaze, type MazeComplexity } from './gen-maze.js';
 import { renderMaze } from './render-maze.js';
 
 export default class extends Module {
@@ -45,7 +45,7 @@ export default class extends Module {
   @bindThis
   private async genMazeFile(
     seed: string | number,
-    size?: string | null
+    size?: MazeComplexity | null
   ): Promise<DriveFile> {
     this.log('Maze generating...');
     const maze = genMaze(seed, size);
@@ -65,7 +65,7 @@ export default class extends Module {
   @bindThis
   private async mentionHook(msg: Message) {
     if (msg.includes(['迷路'])) {
-      let size: string | null = null;
+      let size: MazeComplexity | null = null;
       if (msg.includes(['接待'])) size = 'veryEasy';
       if (
         msg.includes([

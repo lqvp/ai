@@ -165,19 +165,14 @@ export default class extends Module {
 
     const choices = note.poll?.choices;
 
-    if (choices == null) {
+    if (choices == null || choices.length === 0) {
       this.log(`Poll choices are not available for note: ${noteId}`);
       return;
     }
 
-    let mostVotedChoice;
+    let mostVotedChoice = choices[0];
 
     for (const choice of choices) {
-      if (mostVotedChoice == null) {
-        mostVotedChoice = choice;
-        continue;
-      }
-
       if (choice.votes > mostVotedChoice.votes) {
         mostVotedChoice = choice;
       }

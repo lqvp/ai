@@ -58,7 +58,8 @@ export default class extends Module {
         userId: msg.userId,
       });
 
-      const getQuoteLink = (id) => `[${id}](${config.server.host}/notes/${id})`;
+      const getQuoteLink = (id: string | null) =>
+        `[${id}](${config.server.host}/notes/${id})`;
 
       msg.reply(
         serifs.reminder.reminds +
@@ -182,19 +183,21 @@ export default class extends Module {
     const friend = this.ai.lookupFriend(remind.userId);
     if (friend == null) return; // 処理の流れ上、実際にnullになることは無さそうだけど一応
 
-    let reply;
+    let replyTargetId: string;
     if (remind.isChat) {
       this.ai.sendMessage(friend.userId, {
         text: serifs.reminder.notifyWithThing(remind.thing, friend.name),
       });
+      replyTargetId = remind.userId;
     } else {
       try {
-        reply = await this.ai.post({
+        const reply = await this.ai.post({
           renoteId:
             remind.thing == null && remind.quoteId ? remind.quoteId : remind.id,
           text:
             acct(friend.doc.user) + ' ' + serifs.reminder.notify(friend.name),
         });
+        replyTargetId = reply.id;
       } catch (err: unknown) {
         // renote対象が消されていたらリマインダー解除
         if (isHttpStatus(err, 400)) {
@@ -212,14 +215,9 @@ export default class extends Module {
       }
     }
 
-    this.subscribeReply(
-      remind.id,
-      remind.isChat,
-      remind.isChat ? remind.userId : reply.id,
-      {
-        id: remind.id,
-      }
-    );
+    this.subscribeReply(remind.id, remind.isChat, replyTargetId, {
+      id: remind.id,
+    });
 
     // タイマーセット
     this.setTimeoutWithPersistence(NOTIFY_INTERVAL, {

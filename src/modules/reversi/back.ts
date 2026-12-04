@@ -174,7 +174,7 @@ class Session {
       if (pix == 'null') return;
 
       const [x, y] = this.engine.posToXy(i);
-      const get = (x, y) => {
+      const get = (x: number, y: number) => {
         if (
           x < 0 ||
           y < 0 ||
@@ -216,7 +216,7 @@ class Session {
 
       const [x, y] = this.engine.posToXy(i);
 
-      const check = (x, y) => {
+      const check = (x: number, y: number) => {
         if (
           x < 0 ||
           y < 0 ||

@@ -281,10 +281,9 @@ export class WanderRunner {
   }
 
   private async fetchTimelineNotes(timelines: TimelineKind[]): Promise<Note[]> {
-    const targets = shuffle(
-      timelines.length > 0 ? timelines : ['home', 'local'],
-      this.rng
-    );
+    const candidates: TimelineKind[] =
+      timelines.length > 0 ? timelines : ['home', 'local'];
+    const targets = shuffle(candidates, this.rng);
     const count = targets.length > 1 && this.rng() < 0.5 ? 2 : 1;
     const selected = targets.slice(0, count);
 

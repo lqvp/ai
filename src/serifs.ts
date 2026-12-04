@@ -3,19 +3,23 @@
 import * as TOML from '@iarna/toml';
 import { readFile } from 'fs/promises';
 
+type MaybeName = string | null | undefined;
+
 const defaultSerifs = {
   core: {
-    setNameOk: (name) => `わかりました。これからは${name}とお呼びしますね！`,
+    setNameOk: (name: MaybeName) =>
+      `わかりました。これからは${name}とお呼びしますね！`,
 
     san: 'さん付けした方がいいですか？',
 
     yesOrNo: '「はい」か「いいえ」しかわからないんです...',
 
-    hello: (name) => (name ? `こんにちは、${name}♪` : `こんにちは♪`),
+    hello: (name: MaybeName) => (name ? `こんにちは、${name}♪` : `こんにちは♪`),
 
-    helloNight: (name) => (name ? `こんばんは、${name}♪` : `こんばんは♪`),
+    helloNight: (name: MaybeName) =>
+      name ? `こんばんは、${name}♪` : `こんばんは♪`,
 
-    goodMorning: (tension, name) =>
+    goodMorning: (tension: string, name: MaybeName) =>
       name
         ? `おはようございます、${name}！${tension}`
         : `おはようございます！${tension}`,
@@ -28,19 +32,19 @@ const defaultSerifs = {
 		},
 */
 
-    goodNight: (name) =>
+    goodNight: (name: MaybeName) =>
       name ? `おやすみなさい、${name}！` : 'おやすみなさい！',
 
-    omedeto: (name) =>
+    omedeto: (name: MaybeName) =>
       name ? `ありがとうございます、${name}♪` : 'ありがとうございます♪',
 
     erait: {
-      general: (name) =>
+      general: (name: MaybeName) =>
         name
           ? [`${name}、今日もえらいです！`, `${name}、今日もえらいですよ～♪`]
           : [`今日もえらいです！`, `今日もえらいですよ～♪`],
 
-      specify: (thing, name) =>
+      specify: (thing: string, name: MaybeName) =>
         name
           ? [
               `${name}、${thing}てえらいです！`,
@@ -48,7 +52,7 @@ const defaultSerifs = {
             ]
           : [`${thing}てえらいです！`, `${thing}てえらいですよ～♪`],
 
-      specify2: (thing, name) =>
+      specify2: (thing: string, name: MaybeName) =>
         name
           ? [
               `${name}、${thing}でえらいです！`,
@@ -58,25 +62,25 @@ const defaultSerifs = {
     },
 
     okaeri: {
-      love: (name) =>
+      love: (name: MaybeName) =>
         name
           ? [`おかえりなさい、${name}♪`, `おかえりなさいませっ、${name}っ。`]
           : ['おかえりなさい♪', 'おかえりなさいませっ、ご主人様っ。'],
 
-      love2: (name) =>
+      love2: (name: MaybeName) =>
         name
           ? `おかえりなさいませ♡♡♡${name}っっ♡♡♡♡♡`
           : 'おかえりなさいませ♡♡♡ご主人様っっ♡♡♡♡♡',
 
-      normal: (name) =>
+      normal: (name: MaybeName) =>
         name ? `おかえりなさい、${name}！` : 'おかえりなさい！',
     },
 
     itterassyai: {
-      love: (name) =>
+      love: (name: MaybeName) =>
         name ? `いってらっしゃい、${name}♪` : 'いってらっしゃい♪',
 
-      normal: (name) =>
+      normal: (name: MaybeName) =>
         name ? `いってらっしゃい、${name}！` : 'いってらっしゃい！',
     },
 
@@ -116,7 +120,7 @@ const defaultSerifs = {
     suki: {
       normal: 'えっ… ありがとうございます…♪',
 
-      love: (name) => `私もその… ${name}のこと好きですよ！`,
+      love: (name: MaybeName) => `私もその… ${name}のこと好きですよ！`,
 
       hate: null,
     },
@@ -145,7 +149,7 @@ const defaultSerifs = {
       hate: '…頭大丈夫ですか？',
     },
 
-    itai: (name) =>
+    itai: (name: MaybeName) =>
       name
         ? `${name}、大丈夫ですか…？ いたいのいたいの飛んでけっ！`
         : '大丈夫ですか…？ いたいのいたいの飛んでけっ！',
@@ -162,28 +166,29 @@ const defaultSerifs = {
 
     transferNeedDm: 'わかりました、それはチャットで話しませんか？',
 
-    transferCode: (code) => `わかりました。\n合言葉は「${code}」です！`,
+    transferCode: (code: string) => `わかりました。\n合言葉は「${code}」です！`,
 
     transferFailed: 'うーん、合言葉が間違ってませんか...？',
 
-    transferDone: (name) =>
+    transferDone: (name: MaybeName) =>
       name
         ? `はっ...！ おかえりなさい、${name}！`
         : `はっ...！ おかえりなさい！`,
   },
 
   keyword: {
-    learned: (word, reading) => `(${word}..... ${reading}..... 覚えました)`,
+    learned: (word: string, reading: string) =>
+      `(${word}..... ${reading}..... 覚えました)`,
 
-    remembered: (word) => `${word}`,
+    remembered: (word: string) => `${word}`,
   },
 
   dice: {
-    done: (res) => `${res} です！`,
+    done: (res: string) => `${res} です！`,
   },
 
   birthday: {
-    happyBirthday: (name) =>
+    happyBirthday: (name: MaybeName) =>
       name
         ? `お誕生日おめでとうございます、${name}🎉`
         : 'お誕生日おめでとうございます🎉',
@@ -206,53 +211,53 @@ const defaultSerifs = {
     /**
      * 対局開始
      */
-    started: (name, strength) =>
+    started: (name: string, strength: number | string) =>
       `対局を${name}と始めました！ (強さ${strength})`,
 
     /**
      * 接待開始
      */
-    startedSettai: (name) => `(${name}の接待を始めました)`,
+    startedSettai: (name: string) => `(${name}の接待を始めました)`,
 
     /**
      * 勝ったとき
      */
-    iWon: (name) => `${name}に勝ちました♪`,
+    iWon: (name: string) => `${name}に勝ちました♪`,
 
     /**
      * 接待のつもりが勝ってしまったとき
      */
-    iWonButSettai: (name) => `(${name}に接待で勝っちゃいました...)`,
+    iWonButSettai: (name: string) => `(${name}に接待で勝っちゃいました...)`,
 
     /**
      * 負けたとき
      */
-    iLose: (name) => `${name}に負けました...`,
+    iLose: (name: string) => `${name}に負けました...`,
 
     /**
      * 接待で負けてあげたとき
      */
-    iLoseButSettai: (name) => `(${name}に接待で負けてあげました...♪)`,
+    iLoseButSettai: (name: string) => `(${name}に接待で負けてあげました...♪)`,
 
     /**
      * 引き分けたとき
      */
-    drawn: (name) => `${name}と引き分けました～`,
+    drawn: (name: string) => `${name}と引き分けました～`,
 
     /**
      * 接待で引き分けたとき
      */
-    drawnSettai: (name) => `(${name}に接待で引き分けました...)`,
+    drawnSettai: (name: string) => `(${name}に接待で引き分けました...)`,
 
     /**
      * 相手が投了したとき
      */
-    youSurrendered: (name) => `${name}が投了しちゃいました`,
+    youSurrendered: (name: string) => `${name}が投了しちゃいました`,
 
     /**
      * 接待してたら相手が投了したとき
      */
-    settaiButYouSurrendered: (name) =>
+    settaiButYouSurrendered: (name: string) =>
       `(${name}を接待していたら投了されちゃいました... ごめんなさい)`,
   },
 
@@ -288,27 +293,30 @@ const defaultSerifs = {
     /**
      * 小さい数を言われたとき
      */
-    grater: (num) => `${num}より大きいですね`,
+    grater: (num: number | string) => `${num}より大きいですね`,
 
     /**
      * 小さい数を言われたとき(2度目)
      */
-    graterAgain: (num) => `もう一度言いますが${num}より大きいですよ！`,
+    graterAgain: (num: number | string) =>
+      `もう一度言いますが${num}より大きいですよ！`,
 
     /**
      * 大きい数を言われたとき
      */
-    less: (num) => `${num}より小さいですね`,
+    less: (num: number | string) => `${num}より小さいですね`,
 
     /**
      * 大きい数を言われたとき(2度目)
      */
-    lessAgain: (num) => `もう一度言いますが${num}より小さいですよ！`,
+    lessAgain: (num: number | string) =>
+      `もう一度言いますが${num}より小さいですよ！`,
 
     /**
      * 正解したとき
      */
-    congrats: (tries) => `正解です🎉 (${tries}回目で当てました)`,
+    congrats: (tries: number | string) =>
+      `正解です🎉 (${tries}回目で当てました)`,
   },
 
   /**
@@ -319,12 +327,12 @@ const defaultSerifs = {
 
     matakondo: 'また今度やりましょう！',
 
-    intro: (minutes) =>
+    intro: (minutes: number) =>
       `みなさん、数取りゲームしましょう！\n0~100の中で最も大きい数字を取った人が勝ちです。他の人と被ったらだめですよ～\n制限時間は${minutes}分です。数字はこの投稿にリプライで送ってくださいね！`,
 
     finish: 'ゲームの結果発表です！',
 
-    finishWithWinner: (user, name) =>
+    finishWithWinner: (user: string, name: MaybeName) =>
       name
         ? `今回は${user}さん(${name})の勝ちです！またやりましょう♪`
         : `今回は${user}さんの勝ちです！またやりましょう♪`,
@@ -338,14 +346,14 @@ const defaultSerifs = {
    * 絵文字生成
    */
   emoji: {
-    suggest: (emoji) => `こんなのはどうですか？→${emoji}`,
+    suggest: (emoji: string) => `こんなのはどうですか？→${emoji}`,
   },
 
   /**
    * 占い
    */
   fortune: {
-    cw: (name) =>
+    cw: (name: MaybeName) =>
       name
         ? `私が今日の${name}の運勢を占いました...`
         : '私が今日のあなたの運勢を占いました...',
@@ -361,7 +369,7 @@ const defaultSerifs = {
 
     tooLong: '長すぎます…',
 
-    notify: (time, name) =>
+    notify: (time: string, name: MaybeName) =>
       name ? `${name}、${time}経ちましたよ！` : `${time}経ちましたよ！`,
   },
 
@@ -375,15 +383,15 @@ const defaultSerifs = {
 
     reminds: 'やること一覧です！',
 
-    notify: (name) =>
+    notify: (name: MaybeName) =>
       name ? `${name}、これやりましたか？` : `これやりましたか？`,
 
-    notifyWithThing: (thing, name) =>
+    notifyWithThing: (thing: string | null, name: MaybeName) =>
       name
         ? `${name}、「${thing}」やりましたか？`
         : `「${thing}」やりましたか？`,
 
-    done: (name) =>
+    done: (name: MaybeName) =>
       name
         ? [
             `よく出来ました、${name}♪`,
@@ -399,7 +407,7 @@ const defaultSerifs = {
    * バレンタイン
    */
   valentine: {
-    chocolateForYou: (name) =>
+    chocolateForYou: (name: MaybeName) =>
       name
         ? `${name}、その... チョコレート作ったのでよかったらどうぞ！🍫`
         : 'チョコレート作ったのでよかったらどうぞ！🍫',
@@ -420,16 +428,17 @@ const defaultSerifs = {
   },
 
   checkCustomEmojis: {
-    post: (server_name, num) =>
+    post: (server_name: string, num: number) =>
       `${server_name}に${num}件の絵文字が追加されました！`,
-    emojiPost: (emoji) => `:${emoji}:\n(\`${emoji}\`) #AddCustomEmojis`,
-    postOnce: (server_name, num, text) =>
+    emojiPost: (emoji: string) => `:${emoji}:\n(\`${emoji}\`) #AddCustomEmojis`,
+    postOnce: (server_name: string, num: number, text: string) =>
       `${server_name}に${num}件の絵文字が追加されました！\n${text} #AddCustomEmojis`,
-    emojiOnce: (emoji) => `:${emoji}:(\`${emoji}\`)`,
+    emojiOnce: (emoji: string) => `:${emoji}:(\`${emoji}\`)`,
   },
 
   aichat: {
-    nothing: (type) => `あぅ... ${type}のAPIキーが登録されてないみたいです`,
+    nothing: (type: string) =>
+      `あぅ... ${type}のAPIキーが登録されてないみたいです`,
     error: (
       type: string,
       errorCode: number | null = null,
@@ -445,25 +454,26 @@ const defaultSerifs = {
       'あれれ…私なんて言おうとしたんでしたっけ...？',
     ],
 
-    post: (text) => `${text} #aichat`,
+    post: (text: string) => `${text} #aichat`,
   },
 
   follow: {
     success: {
-      follow: (userDisplay) => `✅ ${userDisplay}をフォローしました`,
-      unfollow: (userDisplay) => `✅ ${userDisplay}のフォロー解除しました`,
+      follow: (userDisplay: string) => `✅ ${userDisplay}をフォローしました`,
+      unfollow: (userDisplay: string) =>
+        `✅ ${userDisplay}のフォロー解除しました`,
     },
     error: {
-      userNotFound: (userDisplay) =>
+      userNotFound: (userDisplay: string) =>
         `⚠️ ユーザー ${userDisplay} が見つかりません`,
-      apiFailed: (userDisplay, action) =>
+      apiFailed: (userDisplay: string, action: string) =>
         `❌ ${userDisplay}の${action}に失敗しました`,
       permissionDenied: 'どなたさまですか？',
     },
   },
 
   sleepReport: {
-    report: (hours) => `んぅ、${hours}時間くらい寝ちゃってたみたいです`,
+    report: (hours: number) => `んぅ、${hours}時間くらい寝ちゃってたみたいです`,
     reportUtatane: 'ん... うたた寝しちゃってました',
   },
 
@@ -545,18 +555,25 @@ const defaultSerifs = {
       'じー',
       'はにゃ？',
     ],
-    want: (item) => `${item}、欲しいなぁ...`,
-    see: (item) => `お散歩していたら、道に${item}が落ちているのを見たんです！`,
-    expire: (item) => `気づいたら、${item}の賞味期限が切れてました…`,
+    want: (item: string) => `${item}、欲しいなぁ...`,
+    see: (item: string) =>
+      `お散歩していたら、道に${item}が落ちているのを見たんです！`,
+    expire: (item: string) => `気づいたら、${item}の賞味期限が切れてました…`,
   },
 
   /**
    * 天気予報（引数を受けて文字列を返す関数形式）
    */
   weather: {
-    forecast: (place, dateLabel, telop, tempStr, rainStr) =>
+    forecast: (
+      place: string,
+      dateLabel: string,
+      telop: string,
+      tempStr: string,
+      rainStr: string
+    ) =>
       `${place}の${dateLabel}のお天気は「${telop}」みたいですよ！${tempStr}${rainStr}\n今日も素敵な一日になりますように♪`,
-    notFound: (place) =>
+    notFound: (place: string) =>
       `ごめんなさい、「${place}」の天気予報は見つかりませんでした…\nもう一度地名を確認してみてくださいね。`,
     fetchError:
       'うぅ…天気データの取得に失敗しちゃいました。また後で試してみてください…',
