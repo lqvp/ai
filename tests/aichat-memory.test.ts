@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   evidenceExistsInUserTranscript,
   normalizeCandidate,
+  normalizeMemoryFile,
+  normalizeMemoryKey,
   sanitizeMemoryContent,
 } from '../src/modules/aichat/memory/memory-normalize.js';
 import { formatMemoryPromptContext } from '../src/modules/aichat/memory/memory-prompt.js';
@@ -89,8 +91,49 @@ describe('aichat memory normalization', () => {
       evidence: 'Advent Calendarを運用している',
     });
     expect(candidate).not.toBeNull();
-    expect(candidate?.memoryKey).toBe('project:_advent_calendar');
+    expect(candidate?.memoryKey).toBe('project:advent_calendar');
     expect(candidate?.tags).toEqual(['advent calendar', 'writing']);
+  });
+
+  it('canonicalizes token order in typed LLM memory keys', () => {
+    expect(normalizeMemoryKey('project:advent_calendar_misskey_article')).toBe(
+      'project:advent_article_calendar_misskey'
+    );
+    expect(normalizeMemoryKey('project:misskey_advent_calendar_article')).toBe(
+      'project:advent_article_calendar_misskey'
+    );
+    expect(normalizeMemoryKey('legacy-fact-abc')).toBe('legacy_fact_abc');
+  });
+
+  it('dedupes active entries whose keys canonicalize to the same identity', () => {
+    const older = entry({
+      id: 'older',
+      kind: 'project',
+      content: 'アドカレ記事を書く予定',
+      memoryKey: 'project:advent_calendar_misskey_article',
+      lastConfirmedAt: 1_800_000_000_000,
+    });
+    const newer = entry({
+      id: 'newer',
+      kind: 'project',
+      content: 'アドカレ記事の締切は2026-12-13',
+      memoryKey: 'project:misskey_advent_calendar_article',
+      lastConfirmedAt: 1_800_000_100_000,
+    });
+    const normalized = normalizeMemoryFile({
+      entries: [older, newer],
+      profileSummaries: {},
+      extractionStates: {},
+    });
+    expect(normalized.entries.find((e) => e.id === 'older')?.status).toBe(
+      'superseded'
+    );
+    expect(normalized.entries.find((e) => e.id === 'older')?.supersededBy).toBe(
+      'newer'
+    );
+    expect(normalized.entries.find((e) => e.id === 'newer')?.status).toBe(
+      'active'
+    );
   });
 });
 
@@ -365,6 +408,8 @@ describe('AichatMemoryExtractor', () => {
       ],
     });
 
+    expect(calls[0].system).toContain('timezone: Asia/Tokyo');
+    expect(calls[0].system).toContain('具体的な年月日');
     expect(result.candidates).toBe(2);
     expect(result.accepted).toBe(1);
     const entries = await store.getEntries();

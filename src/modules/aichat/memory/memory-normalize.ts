@@ -53,7 +53,17 @@ export function normalizeMemoryKey(raw: unknown, fallback = ''): string {
     .replace(/[^\p{L}\p{N}_: -]/gu, '')
     .replace(/[\s-]+/g, '_')
     .replace(/^_+|_+$/g, '');
-  return truncateCodePoints(normalized, MEMORY_KEY_LENGTH_MAX);
+
+  // LLMが語順だけ違うキーを返しても同一memoryとして統合できるよう、
+  // `project:foo_bar` 形式の対象語は token 順を正規化する。
+  const [prefix, target] = normalized.split(':', 2);
+  const canonical =
+    target != null &&
+    VALID_KINDS.has(prefix as MemoryKind) &&
+    target.includes('_')
+      ? `${prefix}:${target.split('_').filter(Boolean).sort().join('_')}`
+      : normalized;
+  return truncateCodePoints(canonical, MEMORY_KEY_LENGTH_MAX);
 }
 
 export function normalizeTags(raw: unknown): string[] {
@@ -198,14 +208,55 @@ export function normalizeMemoryEntry(
   };
 }
 
+function dedupeActiveMemoryEntries(entries: MemoryEntry[]): MemoryEntry[] {
+  const groups = new Map<string, MemoryEntry[]>();
+  for (const entry of entries) {
+    if (entry.status !== 'active' || entry.supersededBy) continue;
+    const key = [
+      entry.scope,
+      entry.userId ?? '',
+      entry.kind,
+      entry.memoryKey,
+    ].join('\u0000');
+    const group = groups.get(key) ?? [];
+    group.push(entry);
+    groups.set(key, group);
+  }
+
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const sorted = [...group].sort(
+      (a, b) =>
+        b.lastConfirmedAt - a.lastConfirmedAt ||
+        b.importance - a.importance ||
+        b.confidence - a.confidence ||
+        b.updatedAt - a.updatedAt
+    );
+    const keeper = sorted[0];
+    for (const duplicate of sorted.slice(1)) {
+      if (
+        duplicate.content.normalize('NFKC') === keeper.content.normalize('NFKC')
+      ) {
+        duplicate.status = 'archived';
+      } else {
+        duplicate.status = 'superseded';
+        duplicate.supersededBy = keeper.id;
+      }
+    }
+  }
+  return entries;
+}
+
 export function normalizeMemoryFile(raw: unknown): AichatMemoryFile {
   if (raw == null || typeof raw !== 'object') return createEmptyMemoryFile();
   const obj = raw as Record<string, unknown>;
-  const entries = Array.isArray(obj.entries)
-    ? obj.entries
-        .map((entry) => normalizeMemoryEntry(entry))
-        .filter((entry): entry is MemoryEntry => entry != null)
-    : [];
+  const entries = dedupeActiveMemoryEntries(
+    Array.isArray(obj.entries)
+      ? obj.entries
+          .map((entry) => normalizeMemoryEntry(entry))
+          .filter((entry): entry is MemoryEntry => entry != null)
+      : []
+  );
 
   const profileSummaries: AichatMemoryFile['profileSummaries'] = {};
   if (
