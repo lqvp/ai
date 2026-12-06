@@ -29,6 +29,24 @@ function withServer(server: Record<string, unknown>) {
   };
 }
 
+describe('loadConfig value references', () => {
+  it('resolves env references recursively after schema resolution', () => {
+    process.env.AI_TEST_LLM_KEY = 'test-secret';
+    const config = resolveConfig({
+      ...base,
+      llm: {
+        openai: {
+          apiKey: '${env:AI_TEST_LLM_KEY}',
+          baseUrl: 'https://llm.example.com/v1',
+          model: 'test-model',
+        },
+      },
+    });
+    expect(config.llm?.openai?.apiKey).toBe('test-secret');
+    delete process.env.AI_TEST_LLM_KEY;
+  });
+});
+
 describe('resolveConfig', () => {
   it('normalizes host and derives urls', () => {
     const config = resolveConfig(base);

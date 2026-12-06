@@ -3,6 +3,8 @@
  * I/O は行わない（純粋な変換のみ）。
  */
 
+import { resolveValueReferences } from './value-references.js';
+
 export type OpenaiProviderConfig = {
   apiKey?: string;
   baseUrl?: string;
@@ -1758,7 +1760,7 @@ export function resolveConfig(input: RawConfig): Config {
   const host = serverInput.host as string;
   const token = botInput.token as string;
 
-  return {
+  const config = {
     server: {
       ...(serverInput as Partial<Config['server']>),
       host,
@@ -1784,5 +1786,14 @@ export function resolveConfig(input: RawConfig): Config {
     sentry: raw.sentry as Config['sentry'],
     updateChecker: raw.updateChecker as Config['updateChecker'],
     info: raw.info as Config['info'],
-  };
+  } as Config;
+  if (config.llm?.openai != null) {
+    for (const key of ['apiKey', 'baseUrl', 'model'] as const) {
+      const value = config.llm.openai[key];
+      if (typeof value === 'string') {
+        config.llm.openai[key] = resolveValueReferences(value, config);
+      }
+    }
+  }
+  return config;
 }
