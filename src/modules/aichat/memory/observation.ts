@@ -15,6 +15,7 @@ export function createBotActionObservation(params: {
   noteId: string;
   now?: number;
   retentionDays?: number;
+  visibility?: string;
 }): MemoryEntry | null {
   const now = params.now ?? Date.now();
   const body = sanitizeMemoryContent(params.text);
@@ -44,7 +45,7 @@ export function createBotActionObservation(params: {
     updatedAt: now,
     expiresAt: now + retentionDays * DAY_MS,
     status: 'active',
-    visibility: 'public',
+    visibility: params.visibility === 'public' ? 'public' : 'private',
     source: {
       extraction: 'bot-action',
       noteIds: [params.noteId],

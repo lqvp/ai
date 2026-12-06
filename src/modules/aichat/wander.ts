@@ -92,9 +92,11 @@ export type WanderRunnerDeps = {
     action: 'wander_reply' | 'wander_post';
     text: string;
     noteId: string;
+    visibility?: string;
   }) => void;
   selfUserId: string;
   postNotPublic?: boolean;
+  defaultPostVisibility?: string;
   config?: WanderConfig;
   log?: (message: string) => void;
   now?: () => number;
@@ -615,8 +617,15 @@ export class WanderRunner {
 
             const sessionId = randomUUID();
             const historyItems = [
-              { role: 'user', content: target.note.text ?? '' },
-              { role: 'model', content: textBody },
+              {
+                role: 'user',
+                content: target.note.text ?? '',
+                speakerUserId: target.note.userId,
+                at: Number.isNaN(Date.parse(target.note.createdAt))
+                  ? nowMs
+                  : Date.parse(target.note.createdAt),
+              },
+              { role: 'model', content: textBody, at: nowMs },
             ];
             while (historyItems.length > DEFAULTS.MAX_HISTORY_LENGTH) {
               historyItems.shift();
@@ -634,6 +643,7 @@ export class WanderRunner {
               originalNoteId: target.note.id,
               ownerUserId: target.note.userId,
               ownerAcct: target.acct,
+              visibility,
               history: historyItems,
               historySnapshots: {
                 [created.id]: historyItems.map((item) => ({ ...item })),
@@ -644,6 +654,7 @@ export class WanderRunner {
               action: 'wander_reply',
               text: textBody,
               noteId: created.id,
+              visibility,
             });
             this.deps.subscribeReply(sessionId, false, created.id, {
               sessionId,
@@ -719,8 +730,10 @@ export class WanderRunner {
       if (textBody) {
         const finalText = cfg.appendHashtag ? `${textBody} #aichat` : textBody;
         try {
+          const postVisibility = this.deps.postNotPublic ? 'home' : 'public';
           const created = await this.deps.post({
             text: finalText,
+            visibility: postVisibility,
           });
           lastPostAt = nowIso;
 
@@ -735,6 +748,7 @@ export class WanderRunner {
             expiresAt: nowMs + TIMEOUT_TIME,
             type: TYPE_AICHAT,
             fromMention: false,
+            visibility: postVisibility,
             history: historyItems,
             historySnapshots: {
               [created.id]: historyItems.map((item) => ({ ...item })),
@@ -745,6 +759,7 @@ export class WanderRunner {
             action: 'wander_post',
             text: textBody,
             noteId: created.id,
+            visibility: postVisibility,
           });
           this.deps.subscribeReply(sessionId, false, created.id, {
             sessionId,

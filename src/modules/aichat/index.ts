@@ -390,6 +390,7 @@ export default class extends Module {
       },
       selfUserId: this.ai.account.id,
       postNotPublic: config.posting.forceNonPublic,
+      defaultPostVisibility: config.posting.defaultVisibility,
       config: {
         timelines: config.aichat?.wander?.timelines,
         followingOnly: config.aichat?.wander?.followingOnly,

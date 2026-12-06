@@ -186,6 +186,12 @@ export class AichatMemoryStore {
             existing.confidence,
             incoming.confidence
           );
+          if (
+            (existing.visibility ?? 'private') === 'private' &&
+            incoming.visibility === 'public'
+          ) {
+            existing.visibility = 'public';
+          }
           existing.updatedAt = now;
           result.confirmed++;
           continue;
