@@ -156,7 +156,24 @@ noResponseBackoffMinutes = 720 # 巡回リプライに無反応だった相手�
 [aichat.audit]
 # enabled = true
 
+# 長期記憶 - bot.memoryDir/aichat-memory.json にユーザーごとの構造化memory・bot観測memoryを保存
+# legacy memory.json の aichatMemory と affinity notes は初回起動時に一度だけ移行されます。
+# ユーザー本人は「aichat記憶確認」「aichat記憶忘れて」「aichat記憶再開」で確認/停止/再開できます。
+[aichat.memory]
+enabled = true
+readEnabled = true          # 返信生成時に関連memoryをプロンプトへ注入するか
+writeEnabled = true         # 会話終了/一定turnでmemory抽出し、bot行動観測を保存するか
+# path = "data/aichat-memory.json"
+maxInjectedUserEntries = 4  # 1ターンに注入するユーザー関連memory最大件数
+maxInjectedObservations = 2 # 1ターンに注入するbot観測memory最大件数
+extractionMinUserTurns = 2  # memory抽出に必要な最少user発言数
+extractionTurnInterval = 4  # 会話中の定期抽出間隔（user turn）
+observationRetentionDays = 14
+eventRetentionDays = 30
+episodeRetentionDays = 180
+
 # 好感度・1行メモ - bot.memoryDir/aichat-affinity.json にユーザーごとの好感度(-100..100)と1行メモを保存
+# notes は legacy 互換として読み込みますが、新規の長期記憶は [aichat.memory] 側へ保存します。
 [aichat.affinity]
 enabled = true
 ignoreThreshold = -30 # この値以下の相手は反応・返信しない

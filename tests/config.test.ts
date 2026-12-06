@@ -29,6 +29,39 @@ function withServer(server: Record<string, unknown>) {
   };
 }
 
+describe('loadConfig value references', () => {
+  it('resolves env references recursively after schema resolution', () => {
+    process.env.AI_TEST_LLM_KEY = 'test-secret';
+    const config = resolveConfig({
+      ...base,
+      llm: {
+        openai: {
+          apiKey: '${env:AI_TEST_LLM_KEY}',
+          baseUrl: 'https://llm.example.com/v1',
+          model: 'test-model',
+        },
+      },
+    });
+    expect(config.llm?.openai?.apiKey).toBe('test-secret');
+    delete process.env.AI_TEST_LLM_KEY;
+  });
+
+  it('rejects unresolved env references instead of falling back to the default OpenAI endpoint', () => {
+    delete process.env.AI_TEST_MISSING_LLM_BASE_URL;
+    expect(() =>
+      resolveConfig({
+        ...base,
+        llm: {
+          openai: {
+            apiKey: 'test-secret',
+            baseUrl: '${env:AI_TEST_MISSING_LLM_BASE_URL}',
+          },
+        },
+      })
+    ).toThrow(/AI_TEST_MISSING_LLM_BASE_URL/);
+  });
+});
+
 describe('resolveConfig', () => {
   it('normalizes host and derives urls', () => {
     const config = resolveConfig(base);

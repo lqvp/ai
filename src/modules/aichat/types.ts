@@ -5,6 +5,12 @@
 export type ChatHistoryItem = {
   role: string;
   content: string;
+  /** 発言者のMisskeyユーザーID。長期記憶抽出時の帰属判定に使う。 */
+  speakerUserId?: string;
+  /** 引用など、会話相手本人の発言ではない参考文脈か */
+  contextOnly?: boolean;
+  /** 発言を履歴へ追加した時刻(ms) */
+  at?: number;
 };
 
 /** 投稿文脈として保持するノート情報（プロンプトでは text のみ使用） */
@@ -39,6 +45,8 @@ export type AiChat = {
   playbookText?: string;
   /** 好感度ティアと隔離された1行メモ */
   affinityContext?: string;
+  /** provenance付きのユーザープロフィール要約と関連memory */
+  memoryContext?: string;
   /** Web検索・URLコンテキストツールをこのターンで許可するか */
   allowWebTools?: boolean;
   /** [[IGNORE]] / [[REACT_ONLY]] センチネル出力を許可するか */

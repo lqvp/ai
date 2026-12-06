@@ -47,7 +47,6 @@ export function normalizedCommandText(msg: Message): string {
 }
 
 export function isChatEndCommand(msg: Message): boolean {
-  if (!msg.isChat) return false;
   return CHAT_END_COMMANDS.has(normalizedCommandText(msg));
 }
 

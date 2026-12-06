@@ -16,6 +16,7 @@ export type SessionLifecycleDeps = {
   contexts: ContextRepository;
   wanderStore: WanderStore;
   unsubscribeReply: (key: string | null) => void;
+  onSessionExpired?: (session: AiChatHist) => void;
   log: (message: string) => void;
 };
 
@@ -201,6 +202,7 @@ export class SessionLifecycleManager {
           });
       }
       const key = doc.sessionId ?? doc.postId;
+      this.deps.onSessionExpired?.({ ...doc });
       this.deps.unsubscribeReply(key);
       if (doc.postIds) {
         for (const id of doc.postIds) {

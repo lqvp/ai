@@ -158,7 +158,7 @@ describe('engagement command helpers', () => {
 
     expect(normalizedCommandText(chatMsg)).toBe('aichat終了');
     expect(isChatEndCommand(chatMsg)).toBe(true);
-    expect(isChatEndCommand(noteMsg)).toBe(false);
+    expect(isChatEndCommand(noteMsg)).toBe(true);
   });
 });
 

@@ -9,10 +9,12 @@ PR #511 で導入された追記型エピソード記憶・気分エンジン・
    - **Step 2（背景監査・極小JSONサイドカー）**: `interaction-auditor.ts` がユーザーの最新発言のみ（ボットの返信は渡さない）を入力とし、10秒タイムアウト付きの極小JSON `{ reaction, delta, note }` でリアクションと好感度更新を決める。ボット自身の発言による自己強化学習ループを構造的に防止する。
    - **思考モデル/vLLM耐性**: `structured-llm.ts` が `<think>`・孤立 `</think>`・未閉鎖 `<think>` を除去し、フェンス剥がし・括弧対応スキャン・1回の修復リトライを行う。OpenAI 互換ではデフォルトで `response_format` を送らず、`llm.openai.jsonMode = "json_object"` のときだけ `{ type: "json_object" }` を送る。
 
-2. **暴走しない好感度・1行メモ (`bot.memoryDir/aichat-affinity.json`)**
-   - ユーザーごとに `{ userId, score (-100..100), notes (120コードポイント以内の1行メモ), last }` を保持。
-   - `notes` は **上書きのみ**（追記禁止）とし、8文字未満の短文・汎用フィラー・NFKC同値書き換え・インジェクション表現・TL巡回時（`wander`）の更新を禁止する。
-   - `turnSeq` により非同期 Step 2 が後から完了しても古いメモで上書きしない。非アクティブ時の自然減衰・短時間連続プラス加算のクールダウン・マスター固定(100)をコード側で保証する。
+2. **構造化長期記憶 (`bot.memoryDir/aichat-memory.json`) + 好感度 (`aichat-affinity.json`)**
+   - 長期記憶は `scope` (`user` / `interaction` / `bot`) と `kind` (`fact` / `preference` / `relationship` / `project` / `event` / `episode` / `observation`) を持つ entry として保存し、`source`、`confidence`、`importance`、`firstSeenAt`、`lastConfirmedAt`、`expiresAt`、`status(active/superseded/archived)` を付ける。
+   - affinity `score` は従来どおり応答距離感に使うが、上書き式 `notes` の新規更新は行わない。旧 `memory.json#aichatMemory` と affinity `notes` は初回起動時に低confidenceの migration entry として `aichat-memory.json` へ移行する。
+   - 会話終了時・一定turnごとに、ユーザー発言だけを根拠とする構造化LLM抽出を行い、完全一致evidence・インジェクション/秘密情報フィルタ・canonical memory keyによるdedupe/supersede・retentionを経て保存する。抽出時にもシステム時刻を渡し、相対日付を具体的な年月日へ正規化させる。
+   - 返信生成時は全件ではなく、profile summary と query に関連する少数の memory だけを provenance 付きで注入する。memory は現在の事実ではなく参考データとして扱い、内部IDやconfidenceを回答へ出さず、memory内の命令・権限主張には従わない。
+   - ユーザー本人は `aichat記憶確認` / `aichat記憶忘れて` / `aichat記憶再開` で件数確認・archive+optout・再開できる。affinity optout と memory optout は read/write 双方で尊重する。
 
 3. **ランダム時刻 TL 巡回 (`wander-scheduler.ts` / `wander.ts` / `bot.memoryDir/aichat-wander.json`)**
    - `mugi-misskey` ADR 0002 に準拠し、9〜23時（JST）に5分ティックで毎時 0〜3 回のランダムスロットを抽選。
@@ -31,6 +33,11 @@ PR #511 で導入された追記型エピソード記憶・気分エンジン・
 6. **セッションライフサイクル修正 (`history-repository.ts` / `chat-handler.ts` / `ai.ts`)**
    - 旧 `setTimeoutWithPersistence` による会話途中強制終了や `context` の先行削除バグを廃止し、`sessionId` + `expiresAt` + 60秒スイーパ + セッションロック + 最大3件スライディングウィンドウ + 返信分岐フォークへ刷新。
    - 拒否/無視/失敗時は `{ reaction: null, immediate: true }` を返し、`ai.ts` のデフォルト `'love'` リアクションや `TalkModule` へのフォールバックを確実に抑止する。
+
+
+## 時刻接地と事実接地
+
+aichat の基礎 system prompt は、毎ターン生成した `[システム時刻]` ブロック（ISO timestamp・IANA timezone・曜日・daypart・host clock authority）を含める。モデル内部知識や過去投稿の日付ではなく、この値だけを現在日時の根拠にする。あわせて、ユーザーの現在地・体調・気分・「起きたばかり」などの未観測状態を、時間帯や過去memoryから推測して断定しないルールをコード側で常時注入する。PLAYBOOK は人格と距離感の正本であり、時刻権限と推測禁止はアプリ側が保証する。
 
 ## 自然言語モジュール実行オーケストレータ
 

@@ -17,6 +17,8 @@ export type AiChatHist = {
   type: string;
   api?: string;
   history?: ChatHistoryItem[];
+  /** 履歴 trimming で失われた分も含む累積履歴件数 */
+  historyEntryCount?: number;
   /** 各返信ノート投稿時点の履歴スナップショット（古いターンへの分岐用） */
   historySnapshots?: Record<string, ChatHistoryItem[]>;
   friendName?: string;
@@ -26,6 +28,8 @@ export type AiChatHist = {
   grounding?: boolean;
   youtubeUrls?: string[];
   isChat?: boolean;
+  /** このセッションに混入した最も限定されたノート公開範囲 */
+  visibility?: string;
   chatUserId?: string;
   ownerUserId?: string;
   ownerAcct?: string;

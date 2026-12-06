@@ -43,6 +43,11 @@ export type ChatHandlerDeps = {
   later: (ms: number, task: () => unknown) => void;
   buildPlaybookText?: () => Promise<string>;
   buildAffinityContext?: (user: User, isMaster: boolean) => Promise<string>;
+  buildMemoryContext?: (
+    user: User,
+    queryText: string,
+    options: { includePrivate: boolean }
+  ) => Promise<string>;
   now?: () => number;
 };
 
@@ -53,6 +58,29 @@ export type ChatHandleResult =
   | { status: 'failed' };
 
 const MAX_ACTIVE_POST_IDS = 3;
+
+function visibilityRank(visibility: string | undefined): number {
+  switch (visibility) {
+    case 'public':
+      return 0;
+    case 'home':
+      return 1;
+    case 'followers':
+      return 2;
+    default:
+      return 3;
+  }
+}
+
+function mergeRestrictiveVisibility(
+  current: string | undefined,
+  incoming: string | undefined
+): string {
+  if (current == null) return incoming ?? 'specified';
+  return visibilityRank(incoming) > visibilityRank(current)
+    ? (incoming ?? 'specified')
+    : current;
+}
 
 function cloneHistoryItems<T extends { role: string; content: string }>(
   items: T[]
@@ -113,6 +141,11 @@ export class ChatHandler {
       base64Files.push(...exist.quotedFiles);
     }
 
+    exist.visibility = mergeRestrictiveVisibility(
+      exist.visibility,
+      msg.isChat ? 'specified' : msg.visibility
+    );
+
     const rawExtracted = msg.extractedText ?? '';
     const question = rawExtracted
       .replace(new RegExp(this.deps.moduleName, 'i'), '')
@@ -164,10 +197,13 @@ export class ChatHandler {
 
     const apiUrl = openaiSettings.apiUrl;
 
-    const [playbookText, affinityContext] = await Promise.all([
+    const [playbookText, affinityContext, memoryContext] = await Promise.all([
       this.deps.buildPlaybookText?.() ?? Promise.resolve(''),
       this.deps.buildAffinityContext?.(msg.user, isMaster) ??
         Promise.resolve(''),
+      this.deps.buildMemoryContext?.(msg.user, modelQuestion, {
+        includePrivate: msg.isChat,
+      }) ?? Promise.resolve(''),
     ]);
 
     const aiChat: AiChat = {
@@ -182,6 +218,7 @@ export class ChatHandler {
       timelineContext: exist.timelineContext,
       playbookText,
       affinityContext,
+      memoryContext,
       allowWebTools: webToolsEnabled,
       allowSentinels: true,
     };
@@ -259,9 +296,16 @@ export class ChatHandler {
 
     const replyId = replyNote?.id ?? randomUUID();
     const nowMs = this.now();
+    const previousHistoryEntryCount =
+      exist.historyEntryCount ?? exist.history?.length ?? 0;
     const historyItems = [...(exist.history ?? [])];
-    historyItems.push({ role: 'user', content: modelQuestion });
-    historyItems.push({ role: 'model', content: cleanModelText });
+    historyItems.push({
+      role: 'user',
+      content: modelQuestion,
+      speakerUserId: msg.userId,
+      at: nowMs,
+    });
+    historyItems.push({ role: 'model', content: cleanModelText, at: nowMs });
     while (historyItems.length > DEFAULTS.MAX_HISTORY_LENGTH) {
       historyItems.shift();
     }
@@ -291,6 +335,7 @@ export class ChatHandler {
     exist.expiresAt = nowMs + TIMEOUT_TIME;
     exist.api = aiChat.api;
     exist.history = historyItems;
+    exist.historyEntryCount = previousHistoryEntryCount + 2;
     exist.historySnapshots = nextSnapshots;
     exist.youtubeUrls = youtubeUrls.length > 0 ? youtubeUrls : undefined;
     exist.isChat = msg.isChat;

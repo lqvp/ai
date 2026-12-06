@@ -378,6 +378,19 @@ export class AffinityStore {
     });
   }
 
+  /** legacy 1行メモだけを消し、好感度スコア自体は保持する。 */
+  public async clearNotes(user: AffinityUserRef): Promise<boolean> {
+    return this.store.update((file) => {
+      const users = cloneUsers(file.users);
+      const existing = this.findEntryInUsers(users, user);
+      if (!existing || !existing.entry.notes) {
+        return { next: file, result: false, write: false };
+      }
+      users[existing.key] = { ...existing.entry, notes: '' };
+      return { next: { ...file, users }, result: true };
+    });
+  }
+
   /** ユーザー自身による aichat オプトアウト/オプトインを永続化する。 */
   public async setOptedOut(
     user: AffinityUserRef,

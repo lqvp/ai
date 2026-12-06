@@ -3,6 +3,8 @@
  * I/O は行わない（純粋な変換のみ）。
  */
 
+import { resolveValueReferences } from './value-references.js';
+
 export type OpenaiProviderConfig = {
   apiKey?: string;
   baseUrl?: string;
@@ -120,6 +122,19 @@ export type AichatConfig = {
     ignoreThreshold?: number;
     decayIdleDays?: number;
     decayIntervalDays?: number;
+  };
+  memory?: {
+    enabled?: boolean;
+    readEnabled?: boolean;
+    writeEnabled?: boolean;
+    path?: string;
+    maxInjectedUserEntries?: number;
+    maxInjectedObservations?: number;
+    extractionMinUserTurns?: number;
+    extractionTurnInterval?: number;
+    observationRetentionDays?: number;
+    eventRetentionDays?: number;
+    episodeRetentionDays?: number;
   };
   emojis?: {
     cacheTtlHours?: number;
@@ -486,6 +501,19 @@ const CONFIG_SCHEMA: SchemaNode = {
       ignoreThreshold: 'number',
       decayIdleDays: 'number',
       decayIntervalDays: 'number',
+    },
+    memory: {
+      enabled: 'boolean',
+      readEnabled: 'boolean',
+      writeEnabled: 'boolean',
+      path: 'string',
+      maxInjectedUserEntries: 'integer',
+      maxInjectedObservations: 'integer',
+      extractionMinUserTurns: 'integer',
+      extractionTurnInterval: 'integer',
+      observationRetentionDays: 'number',
+      eventRetentionDays: 'number',
+      episodeRetentionDays: 'number',
     },
     emojis: {
       cacheTtlHours: 'number',
@@ -1196,6 +1224,27 @@ function validateAichatFeatureSection(
     );
   }
 
+  if (isObject(aichat.memory)) {
+    const memory = aichat.memory;
+    validatePositive(memory, 'maxInjectedUserEntries', 'aichat.memory', issues);
+    validatePositive(
+      memory,
+      'maxInjectedObservations',
+      'aichat.memory',
+      issues
+    );
+    validatePositive(memory, 'extractionMinUserTurns', 'aichat.memory', issues);
+    validatePositive(memory, 'extractionTurnInterval', 'aichat.memory', issues);
+    validatePositive(
+      memory,
+      'observationRetentionDays',
+      'aichat.memory',
+      issues
+    );
+    validatePositive(memory, 'eventRetentionDays', 'aichat.memory', issues);
+    validatePositive(memory, 'episodeRetentionDays', 'aichat.memory', issues);
+  }
+
   if (isObject(aichat.emojis)) {
     validatePositive(aichat.emojis, 'cacheTtlHours', 'aichat.emojis', issues);
   }
@@ -1337,6 +1386,21 @@ function validateLlm(raw: Record<string, unknown>, issues: string[]): void {
   if (isObject(raw.llm.openai)) {
     validatePositive(raw.llm.openai, 'maxTokens', 'llm.openai', issues);
     validatePositive(raw.llm.openai, 'timeoutMs', 'llm.openai', issues);
+    // baseUrl 等を ${env:...} で指定したのに環境変数が無い場合、
+    // 空文字経由で公式OpenAIへフォールバックして会話を送る事故を防ぐ。
+    for (const key of ['apiKey', 'baseUrl', 'model'] as const) {
+      const value = raw.llm.openai[key];
+      if (typeof value !== 'string') continue;
+      for (const match of value.matchAll(
+        /\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g
+      )) {
+        if ((process.env[match[1]] ?? '') === '') {
+          issues.push(
+            `llm.openai.${key} が参照する環境変数 ${match[1]} が未設定です`
+          );
+        }
+      }
+    }
   }
 }
 
@@ -1711,7 +1775,7 @@ export function resolveConfig(input: RawConfig): Config {
   const host = serverInput.host as string;
   const token = botInput.token as string;
 
-  return {
+  const config = {
     server: {
       ...(serverInput as Partial<Config['server']>),
       host,
@@ -1737,5 +1801,14 @@ export function resolveConfig(input: RawConfig): Config {
     sentry: raw.sentry as Config['sentry'],
     updateChecker: raw.updateChecker as Config['updateChecker'],
     info: raw.info as Config['info'],
-  };
+  } as Config;
+  if (config.llm?.openai != null) {
+    for (const key of ['apiKey', 'baseUrl', 'model'] as const) {
+      const value = config.llm.openai[key];
+      if (typeof value === 'string') {
+        config.llm.openai[key] = resolveValueReferences(value, config);
+      }
+    }
+  }
+  return config;
 }
