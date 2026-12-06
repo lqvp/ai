@@ -730,7 +730,9 @@ export class WanderRunner {
       if (textBody) {
         const finalText = cfg.appendHashtag ? `${textBody} #aichat` : textBody;
         try {
-          const postVisibility = this.deps.postNotPublic ? 'home' : 'public';
+          const postVisibility = this.deps.postNotPublic
+            ? 'home'
+            : (this.deps.defaultPostVisibility ?? 'public');
           const created = await this.deps.post({
             text: finalText,
             visibility: postVisibility,
