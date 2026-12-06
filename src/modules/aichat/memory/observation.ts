@@ -18,6 +18,8 @@ export function createBotActionObservation(params: {
   visibility?: string;
 }): MemoryEntry | null {
   const now = params.now ?? Date.now();
+  // 非公開投稿は閲覧権限をmemory retrieval側で判定できないため保存しない。
+  if (params.visibility !== 'public') return null;
   const body = sanitizeMemoryContent(params.text);
   if (!body) return null;
   const clipped = truncateCodePoints(body, 120);

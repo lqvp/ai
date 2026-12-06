@@ -119,8 +119,7 @@ export function retrieveRelevantMemories(
   const observationCandidates = entries.filter(
     (entry) =>
       entry.scope === 'bot' &&
-      (options.includePrivate === true ||
-        (entry.visibility ?? 'private') === 'public') &&
+      (entry.visibility ?? 'private') === 'public' &&
       isRetrievable(entry, now) &&
       overlapScore(entry, queryTokens) > 0
   );
