@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -17,7 +17,10 @@ import {
   migrateLegacyAichatMemory,
 } from '../src/modules/aichat/memory/memory-migration.js';
 import { AichatMemoryExtractor } from '../src/modules/aichat/memory/memory-extractor.js';
-import type { MemoryEntry } from '../src/modules/aichat/memory/types.js';
+import {
+  createEmptyMemoryFile,
+  type MemoryEntry,
+} from '../src/modules/aichat/memory/types.js';
 
 const dirs: string[] = [];
 
@@ -51,6 +54,7 @@ function entry(overrides: Partial<MemoryEntry> = {}): MemoryEntry {
     createdAt: now,
     updatedAt: now,
     status: 'active',
+    visibility: 'public',
     source: { extraction: 'conversation-extraction' },
     ...overrides,
   };
@@ -121,9 +125,8 @@ describe('aichat memory normalization', () => {
       lastConfirmedAt: 1_800_000_100_000,
     });
     const normalized = normalizeMemoryFile({
+      ...createEmptyMemoryFile(),
       entries: [older, newer],
-      profileSummaries: {},
-      extractionStates: {},
     });
     expect(normalized.entries.find((e) => e.id === 'older')?.status).toBe(
       'superseded'
@@ -417,5 +420,146 @@ describe('AichatMemoryExtractor', () => {
     expect(entries[0].content).toBe('Advent Calendarを運用している');
     expect(entries[0].expiresAt).toBeUndefined();
     expect(await store.getExtractionHistoryLength('session1')).toBe(3);
+  });
+});
+
+describe('memory privacy and retention regressions', () => {
+  it('does not retrieve private memory or profile summary for public replies', async () => {
+    const now = 1_800_000_000_000;
+    const privateEntry = entry({ id: 'private', visibility: 'private' });
+    const publicEntry = entry({
+      id: 'public',
+      visibility: 'public',
+      memoryKey: 'fact:public_tea',
+    });
+    const retrieved = retrieveRelevantMemories([privateEntry, publicEntry], {
+      userId: 'user1',
+      queryText: '紅茶について話そう',
+      now,
+      includePrivate: false,
+    });
+    expect(retrieved.userEntries.map((e) => e.id)).toEqual(['public']);
+
+    const store = new AichatMemoryStore({
+      filePath: join(tempDir(), 'memory.json'),
+      now: () => now,
+    });
+    await store.upsertEntries([privateEntry, publicEntry]);
+    await store.setProfileSummary({
+      userId: 'user1',
+      content: 'DMだけで話した私密な要約',
+      revision: 1,
+      generatedAt: now,
+      sourceEntryIds: ['private'],
+    });
+    const { buildMemoryPromptContext } =
+      await import('../src/modules/aichat/memory/memory-context.js');
+    const publicContext = await buildMemoryPromptContext(store, {
+      userId: 'user1',
+      queryText: '紅茶について話そう',
+      includePrivate: false,
+      now,
+    });
+    expect(publicContext).toContain('memory_id: public');
+    expect(publicContext).not.toContain('DMだけで話した私密な要約');
+    const privateContext = await buildMemoryPromptContext(store, {
+      userId: 'user1',
+      queryText: '紅茶について話そう',
+      includePrivate: true,
+      now,
+    });
+    expect(privateContext).toContain('DMだけで話した私密な要約');
+  });
+
+  it('does not write extraction entries after memory opt-out', async () => {
+    const store = new AichatMemoryStore({
+      filePath: join(tempDir(), 'memory.json'),
+      now: () => 1_800_000_000_000,
+    });
+    await store.setMemoryOptOut('user1', true);
+    const result = await store.upsertEntries([entry({ id: 'blocked' })]);
+    expect(result.inserted).toBe(0);
+    expect(result.skipped).toBe(1);
+    expect(await store.getEntries()).toEqual([]);
+  });
+
+  it('keeps a foreign existing JSON file instead of overwriting it as empty memory', async () => {
+    const dir = tempDir();
+    const filePath = join(dir, 'memory.json');
+    const foreign = '{"collections":[{"name":"aichatMemory","data":[]}]}';
+    writeFileSync(filePath, foreign);
+    const store = new AichatMemoryStore({
+      filePath,
+      now: () => 1_800_000_000_000,
+    });
+    await expect(store.upsertEntries([entry()])).rejects.toThrow();
+    expect(readFileSync(filePath, 'utf8')).toBe(foreign);
+  });
+
+  it('uses configured ttl, honors minUserTurns=1, and labels other speakers as non-evidence', async () => {
+    const store = new AichatMemoryStore({
+      filePath: join(tempDir(), 'memory.json'),
+      now: () => 1_800_000_000_000,
+    });
+    const extractor = new AichatMemoryExtractor({
+      store,
+      now: () => 1_800_000_000_000,
+      defaultTtlDays: { event: 7 },
+      callLlm: (async (options: { system: string }) => {
+        if (options.system.includes('長期記憶抽出')) {
+          return {
+            candidates: [
+              {
+                scope: 'user',
+                kind: 'event',
+                content: '2026年12月7日にレポートを提出する',
+                memoryKey: 'event:submission',
+                tags: ['提出'],
+                importance: 4,
+                confidence: 0.9,
+                evidence: '明日レポートを提出します',
+              },
+              {
+                scope: 'user',
+                kind: 'fact',
+                content: '他人は紅茶が好き',
+                memoryKey: 'fact:other_tea',
+                tags: ['紅茶'],
+                importance: 3,
+                confidence: 0.9,
+                evidence: '他人は紅茶が好きです',
+              },
+            ],
+          };
+        }
+        return { summary: 'test' };
+      }) as never,
+    });
+    const result = await extractor.extractFromSession({
+      userId: 'user1',
+      sessionKey: 'session-custom',
+      visibility: 'public',
+      minUserTurns: 1,
+      history: [
+        {
+          role: 'user',
+          content: '明日レポートを提出します',
+          speakerUserId: 'user1',
+          at: 1_800_000_000_000,
+        },
+        {
+          role: 'user',
+          content: '他人は紅茶が好きです',
+          speakerUserId: 'other-user',
+          at: 1_800_000_000_000,
+        },
+      ],
+    });
+    expect(result.inserted).toBe(1);
+    const entries = await store.getEntries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].kind).toBe('event');
+    expect(entries[0].visibility).toBe('public');
+    expect(entries[0].expiresAt).toBe(1_800_000_000_000 + 7 * 86_400_000);
   });
 });

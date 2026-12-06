@@ -159,6 +159,13 @@ export class AichatMemoryStore {
           result.skipped++;
           continue;
         }
+        if (
+          incoming.userId != null &&
+          current.memoryOptOutUsers?.[incoming.userId] != null
+        ) {
+          result.skipped++;
+          continue;
+        }
         const existing = current.entries.find(
           (entry) =>
             sameMemoryIdentity(entry, incoming) &&

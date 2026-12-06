@@ -7,6 +7,7 @@ export type BuildMemoryContextOptions = {
   queryText: string;
   maxUserEntries?: number;
   maxObservations?: number;
+  includePrivate?: boolean;
   now?: number;
 };
 
@@ -21,9 +22,13 @@ export async function buildMemoryPromptContext(
     now: options.now,
     maxUserEntries: options.maxUserEntries,
     maxObservations: options.maxObservations,
+    includePrivate: options.includePrivate,
   });
   return formatMemoryPromptContext({
-    profileSummary: file.profileSummaries[options.userId] ?? null,
+    profileSummary:
+      options.includePrivate === true
+        ? (file.profileSummaries[options.userId] ?? null)
+        : null,
     userEntries: retrieved.userEntries,
     observations: retrieved.observations,
   });

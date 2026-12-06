@@ -45,6 +45,21 @@ describe('loadConfig value references', () => {
     expect(config.llm?.openai?.apiKey).toBe('test-secret');
     delete process.env.AI_TEST_LLM_KEY;
   });
+
+  it('rejects unresolved env references instead of falling back to the default OpenAI endpoint', () => {
+    delete process.env.AI_TEST_MISSING_LLM_BASE_URL;
+    expect(() =>
+      resolveConfig({
+        ...base,
+        llm: {
+          openai: {
+            apiKey: 'test-secret',
+            baseUrl: '${env:AI_TEST_MISSING_LLM_BASE_URL}',
+          },
+        },
+      })
+    ).toThrow(/AI_TEST_MISSING_LLM_BASE_URL/);
+  });
 });
 
 describe('resolveConfig', () => {

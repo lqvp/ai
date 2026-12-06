@@ -7,6 +7,7 @@ export type MemoryRetrievalOptions = {
   now?: number;
   maxUserEntries?: number;
   maxObservations?: number;
+  includePrivate?: boolean;
 };
 
 export type MemoryRetrievalResult = {
@@ -110,6 +111,8 @@ export function retrieveRelevantMemories(
     (entry) =>
       entry.userId === options.userId &&
       entry.scope !== 'bot' &&
+      (options.includePrivate === true ||
+        (entry.visibility ?? 'private') === 'public') &&
       isRetrievable(entry, now) &&
       hasQueryRelevance(entry, queryTokens, now)
   );

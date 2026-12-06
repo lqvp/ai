@@ -72,6 +72,7 @@ export function migrateLegacyAichatMemory(
       createdAt,
       updatedAt: now,
       status: archived ? 'archived' : superseded ? 'superseded' : 'active',
+      visibility: 'private',
       ...(superseded
         ? { supersededBy: `legacy-${String(raw.supersededBy)}` }
         : {}),
@@ -118,6 +119,7 @@ export function migrateAffinityNotes(
       createdAt: now,
       updatedAt: now,
       status: 'active',
+      visibility: 'private',
       source: {
         extraction: 'affinity_note_migration',
         evidence: 'legacy affinity note migration',

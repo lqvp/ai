@@ -165,6 +165,7 @@ export async function fetchQuotedNoteContext(
         role: 'user',
         content:
           'ユーザーが与えた前情報である、引用された文章: ' + quotedNote.text,
+        contextOnly: true,
       };
     }
     result.quotedFiles = await fetchNoteFiles(api, quoteId, {

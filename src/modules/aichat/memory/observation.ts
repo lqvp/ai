@@ -44,6 +44,7 @@ export function createBotActionObservation(params: {
     updatedAt: now,
     expiresAt: now + retentionDays * DAY_MS,
     status: 'active',
+    visibility: 'public',
     source: {
       extraction: 'bot-action',
       noteIds: [params.noteId],

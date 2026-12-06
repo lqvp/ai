@@ -168,6 +168,11 @@ export default class extends Module {
       this.memoryExtractor = new AichatMemoryExtractor({
         store: this.memoryStore,
         log: (m) => this.log(m),
+        defaultTtlDays: {
+          observation: config.aichat?.memory?.observationRetentionDays ?? 14,
+          event: config.aichat?.memory?.eventRetentionDays ?? 30,
+          episode: config.aichat?.memory?.episodeRetentionDays ?? 180,
+        },
       });
       void this.runLegacyMemoryImport(memoryDir).catch((err: unknown) => {
         this.log(
@@ -301,12 +306,18 @@ export default class extends Module {
           isMaster,
           initialLoveSeed: friend?.love,
         });
-        return formatAffinityPromptContext(entry, {
-          isMaster,
-          ignoreThreshold: config.aichat?.affinity?.ignoreThreshold ?? -30,
-        });
+        const memoryOptedOut = this.memoryStore
+          ? await this.memoryStore.isMemoryOptedOut(user.id)
+          : false;
+        return formatAffinityPromptContext(
+          memoryOptedOut ? { ...entry, notes: '' } : entry,
+          {
+            isMaster,
+            ignoreThreshold: config.aichat?.affinity?.ignoreThreshold ?? -30,
+          }
+        );
       },
-      buildMemoryContext: async (user, queryText) => {
+      buildMemoryContext: async (user, queryText, options) => {
         if (!this.memoryStore) return '';
         if (config.aichat?.memory?.readEnabled === false) return '';
         const friend = this.ai.lookupFriend(user.id);
@@ -321,6 +332,7 @@ export default class extends Module {
           queryText,
           maxUserEntries: config.aichat?.memory?.maxInjectedUserEntries ?? 4,
           maxObservations: config.aichat?.memory?.maxInjectedObservations ?? 2,
+          includePrivate: options.includePrivate,
         });
       },
     });
@@ -572,9 +584,10 @@ export default class extends Module {
     if (!userId || history.length === 0) return;
 
     const sessionKey = session.sessionId ?? session.postId;
+    const historyEntryCount = session.historyEntryCount ?? history.length;
     const extractedHistoryLength =
       await this.memoryStore.getExtractionHistoryLength(sessionKey);
-    if (extractedHistoryLength >= history.length) return;
+    if (extractedHistoryLength >= historyEntryCount) return;
 
     const userTurns = history.filter((item) => item.role === 'user').length;
     const minUserTurns = config.aichat?.memory?.extractionMinUserTurns ?? 2;
@@ -582,7 +595,8 @@ export default class extends Module {
 
     if (reason === 'interval') {
       const intervalTurns = config.aichat?.memory?.extractionTurnInterval ?? 4;
-      if (history.length - extractedHistoryLength < intervalTurns * 2) return;
+      if (historyEntryCount - extractedHistoryLength < intervalTurns * 2)
+        return;
     }
 
     if (this.memoryExtractionInFlight.has(sessionKey)) return;
@@ -596,7 +610,7 @@ export default class extends Module {
         affinityEntry.optedOut ||
         (await this.memoryStore.isMemoryOptedOut(userId))
       ) {
-        await this.memoryStore.markExtracted(sessionKey, history.length);
+        await this.memoryStore.markExtracted(sessionKey, historyEntryCount);
         return;
       }
 
@@ -604,6 +618,12 @@ export default class extends Module {
         userId,
         sessionKey,
         history,
+        visibility:
+          session.isChat !== true && session.visibility === 'public'
+            ? 'public'
+            : 'private',
+        minUserTurns,
+        progressCursor: historyEntryCount,
         noteIds: [
           session.originalNoteId ??
             (session.fromMention ? session.postId : undefined),
@@ -748,6 +768,7 @@ export default class extends Module {
       async () => {
         const memoryCommandResult = await handleMemoryCommand(msg, {
           memoryStore: this.memoryStore,
+          affinityStore: this.affinityStore,
           log: (m) => this.log(m),
         });
         if (memoryCommandResult) return memoryCommandResult;
@@ -802,7 +823,7 @@ export default class extends Module {
 
             const nowMs = Date.now();
             const current: AiChatHist = {
-              sessionId: msg.isChat ? `chat:${msg.userId}` : randomUUID(),
+              sessionId: randomUUID(),
               postId: msg.id,
               createdAt: nowMs,
               updatedAt: nowMs,
@@ -811,6 +832,7 @@ export default class extends Module {
               fromMention: true,
               isFallbackMention: options.isFallbackMention,
               isChat: msg.isChat,
+              visibility: msg.isChat ? 'specified' : msg.visibility,
               chatUserId: msg.isChat ? msg.userId : undefined,
               ownerUserId: msg.userId,
             };
@@ -894,6 +916,7 @@ export default class extends Module {
           async () => {
             const memoryCommandResult = await handleMemoryCommand(msg, {
               memoryStore: this.memoryStore,
+              affinityStore: this.affinityStore,
               log: (m) => this.log(m),
             });
             if (memoryCommandResult) return memoryCommandResult;
@@ -911,7 +934,10 @@ export default class extends Module {
               const endingSession =
                 (sessionId ? this.history.findBySessionId(sessionId) : null) ??
                 this.history.findChat(msg.userId);
-              if (endingSession != null) {
+              if (
+                endingSession != null &&
+                endingSession.ownerUserId === msg.userId
+              ) {
                 void this.extractSessionMemory(endingSession, 'expired').catch(
                   (err: unknown) => {
                     this.log(

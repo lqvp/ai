@@ -11,6 +11,9 @@ export type MemoryKind =
 
 export type MemoryStatus = 'active' | 'superseded' | 'archived';
 
+/** public は公開返信にも注入できる。private はDM内でのみ注入する。省略値は安全側で private として扱う。 */
+export type MemoryVisibility = 'public' | 'private';
+
 export type MemorySource = {
   extraction:
     | 'legacy_migration'
@@ -41,6 +44,7 @@ export type MemoryEntry = {
   updatedAt: number;
   expiresAt?: number;
   status: MemoryStatus;
+  visibility?: MemoryVisibility;
   supersededBy?: string;
   archivedAt?: number;
   source: MemorySource;

@@ -1386,6 +1386,21 @@ function validateLlm(raw: Record<string, unknown>, issues: string[]): void {
   if (isObject(raw.llm.openai)) {
     validatePositive(raw.llm.openai, 'maxTokens', 'llm.openai', issues);
     validatePositive(raw.llm.openai, 'timeoutMs', 'llm.openai', issues);
+    // baseUrl 等を ${env:...} で指定したのに環境変数が無い場合、
+    // 空文字経由で公式OpenAIへフォールバックして会話を送る事故を防ぐ。
+    for (const key of ['apiKey', 'baseUrl', 'model'] as const) {
+      const value = raw.llm.openai[key];
+      if (typeof value !== 'string') continue;
+      for (const match of value.matchAll(
+        /\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g
+      )) {
+        if ((process.env[match[1]] ?? '') === '') {
+          issues.push(
+            `llm.openai.${key} が参照する環境変数 ${match[1]} が未設定です`
+          );
+        }
+      }
+    }
   }
 }
 

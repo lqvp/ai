@@ -1,6 +1,7 @@
 import type { HandlerResult } from '@/ai.js';
 import type Message from '@/message.js';
 import { normalizedCommandText } from '../engagement.js';
+import type { AffinityStore } from '../affinity-store.js';
 import type { AichatMemoryStore } from './memory-store.js';
 
 const CHECK_COMMANDS = new Set([
@@ -44,6 +45,7 @@ export async function handleMemoryCommand(
   msg: Message,
   deps: {
     memoryStore?: AichatMemoryStore;
+    affinityStore?: AffinityStore;
     log: (message: string) => void;
   }
 ): Promise<HandlerResult | null> {
@@ -87,8 +89,9 @@ export async function handleMemoryCommand(
       return { reaction: null, immediate: true };
     }
 
-    const archived = await deps.memoryStore.archiveUserEntries(msg.userId);
     await deps.memoryStore.setMemoryOptOut(msg.userId, true);
+    await deps.affinityStore?.clearNotes(msg.user);
+    const archived = await deps.memoryStore.archiveUserEntries(msg.userId);
     await msg
       .reply(
         archived === 0

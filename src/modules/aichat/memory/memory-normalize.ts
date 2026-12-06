@@ -6,8 +6,8 @@ import type {
   MemoryKind,
   MemoryScope,
   MemoryStatus,
+  MemoryVisibility,
 } from './types.js';
-import { createEmptyMemoryFile } from './types.js';
 
 export const MEMORY_CONTENT_MAX_CODEPOINTS = 300;
 export const MEMORY_PROFILE_SUMMARY_MAX_CODEPOINTS = 400;
@@ -30,6 +30,7 @@ const VALID_STATUSES = new Set<MemoryStatus>([
   'superseded',
   'archived',
 ]);
+const VALID_VISIBILITIES = new Set<MemoryVisibility>(['public', 'private']);
 
 const CONTROL_CHARS_RE =
   // oxlint-disable-next-line no-control-regex -- memoryを単一行へ正規化するため意図的に指定する
@@ -178,6 +179,9 @@ export function normalizeMemoryEntry(
       ? { expiresAt: Math.trunc(obj.expiresAt) }
       : {}),
     status,
+    visibility: VALID_VISIBILITIES.has(obj.visibility as MemoryVisibility)
+      ? (obj.visibility as MemoryVisibility)
+      : 'private',
     ...(typeof obj.supersededBy === 'string' && obj.supersededBy
       ? { supersededBy: obj.supersededBy }
       : {}),
@@ -248,8 +252,15 @@ function dedupeActiveMemoryEntries(entries: MemoryEntry[]): MemoryEntry[] {
 }
 
 export function normalizeMemoryFile(raw: unknown): AichatMemoryFile {
-  if (raw == null || typeof raw !== 'object') return createEmptyMemoryFile();
+  if (raw == null || typeof raw !== 'object') {
+    throw new Error('not an aichat memory file');
+  }
   const obj = raw as Record<string, unknown>;
+  // 既存の別形式JSONを誤って memory.path に指定した場合でも、空データとして
+  // 上書き破壊しない。JsonFileStore 側で破損扱いとなり更新が停止する。
+  if (obj.version !== 1 || !Array.isArray(obj.entries)) {
+    throw new Error('not an aichat memory file');
+  }
   const entries = dedupeActiveMemoryEntries(
     Array.isArray(obj.entries)
       ? obj.entries
