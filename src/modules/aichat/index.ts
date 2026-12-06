@@ -503,28 +503,38 @@ export default class extends Module {
     if (current.legacyImportCompletedAt != null) return;
 
     const imported: import('./memory/types.js').MemoryEntry[] = [];
-    try {
-      const raw = await readFile(path.join(memoryDir, 'memory.json'), 'utf8');
-      imported.push(...migrateLegacyAichatMemory(JSON.parse(raw)));
-    } catch {
-      // legacy memory.json が無い/まだ書き込まれていない環境では何もしない
-    }
+    let retryableReadFailure = false;
+    const readLegacyJson = async (fileName: string): Promise<unknown> => {
+      try {
+        return JSON.parse(
+          await readFile(path.join(memoryDir, fileName), 'utf8')
+        );
+      } catch (err: unknown) {
+        if ((err as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT') {
+          retryableReadFailure = true;
+          this.log(`legacy memory migration source read failed: ${fileName}`);
+        }
+        return null;
+      }
+    };
 
-    try {
-      const raw = await readFile(
-        path.join(memoryDir, 'aichat-affinity.json'),
-        'utf8'
-      );
-      const parsed = JSON.parse(raw) as {
-        users?: Record<string, { userId?: string; notes?: string }>;
-      };
-      imported.push(...migrateAffinityNotes(parsed.users ?? {}));
-    } catch {
-      // affinity file が無い環境では何もしない
+    const legacyMemory = readLegacyJson('memory.json');
+    const affinityMemory = readLegacyJson('aichat-affinity.json');
+    const legacyMemoryJson = await legacyMemory;
+    if (legacyMemoryJson != null) {
+      imported.push(...migrateLegacyAichatMemory(legacyMemoryJson));
+    }
+    const affinityJson = (await affinityMemory) as {
+      users?: Record<string, { userId?: string; notes?: string }>;
+    } | null;
+    if (affinityJson != null) {
+      imported.push(...migrateAffinityNotes(affinityJson.users ?? {}));
     }
 
     const result = await this.memoryStore.upsertEntries(imported);
-    await this.memoryStore.markLegacyImportCompleted();
+    if (!retryableReadFailure) {
+      await this.memoryStore.markLegacyImportCompleted();
+    }
     if (imported.length > 0) {
       this.log(
         `legacy memory migration: candidates=${imported.length} inserted=${result.inserted} confirmed=${result.confirmed} superseded=${result.superseded}`
