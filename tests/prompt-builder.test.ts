@@ -3,6 +3,7 @@ import {
   buildBaseInstruction,
   buildOpenaiMessages,
   formatNow,
+  formatTemporalContext,
   sanitizeFriendName,
 } from '../src/modules/aichat/prompt-builder.js';
 import type { AiChat } from '../src/modules/aichat/types.js';
@@ -32,19 +33,20 @@ describe('buildBaseInstruction', () => {
   it('includes the prompt, constraints, current time and master flag', () => {
     const text = buildBaseInstruction(baseChat(), {
       isMaster: true,
-      now: '2026/10/22 12:00',
+      now: new Date('2026-10-22T03:00:00Z'),
     });
 
     expect(text).toContain('あなたは藍です。');
     expect(text).toContain('Markdownを使って返答してください。');
-    expect(text).toContain('2026/10/22 12:00');
+    expect(text).toContain('iso: 2026-10-22T12:00:00+09:00');
+    expect(text).toContain('timezone: Asia/Tokyo');
     expect(text).toContain('(true)');
   });
 
   it('marks non-master users and mentions the sanitized friend name', () => {
     const text = buildBaseInstruction(baseChat({ friendName: 'テスト' }), {
       isMaster: false,
-      now: '2026/10/22 12:00',
+      now: new Date('2026-10-22T03:00:00Z'),
     });
 
     expect(text).toContain('会話相手の名前はテスト');
@@ -58,6 +60,8 @@ describe('buildBaseInstruction', () => {
       baseChat({
         playbookText: 'PLAYBOOK_RULE_A',
         affinityContext: '[参考データ: ユーザーメモ]\nuser_note: 紅茶が好き',
+        memoryContext:
+          '[参考データ: 関連する過去の記憶]\ncontent: Advent Calendar を運用している',
       }),
       { isMaster: false }
     );
@@ -66,6 +70,8 @@ describe('buildBaseInstruction', () => {
       text.indexOf('あなたは藍です。')
     );
     expect(text).toContain('user_note: 紅茶が好き');
+    expect(text).toContain('Advent Calendar');
+    expect(text).toContain('現在の状態を観測していない場合は断定しない');
   });
 
   it('adds the random-talk notice only when not from a mention', () => {
@@ -95,6 +101,15 @@ describe('buildBaseInstruction', () => {
 
   it('formats the current time in Asia/Tokyo', () => {
     expect(formatNow(new Date('2026-01-01T00:00:00Z'))).toContain('2026/01/01');
+  });
+
+  it('formats structured temporal context with timezone, weekday and daypart', () => {
+    const text = formatTemporalContext(new Date('2026-12-06T13:07:00Z'));
+    expect(text).toContain('iso: 2026-12-06T22:07:00+09:00');
+    expect(text).toContain('timezone: Asia/Tokyo');
+    expect(text).toContain('weekday: Sunday');
+    expect(text).toContain('daypart: night');
+    expect(text).toContain('host_container_clock');
   });
 });
 

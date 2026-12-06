@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type * as Misskey from 'misskey-js';
 import type { HandlerResult } from '@/ai.js';
@@ -34,6 +35,15 @@ import {
   ChatHistoryRepository,
 } from './history-repository.js';
 import { maybePostKeywordComposition } from './keyword-composition.js';
+import { handleMemoryCommand } from './memory/memory-commands.js';
+import { buildMemoryPromptContext } from './memory/memory-context.js';
+import { AichatMemoryExtractor } from './memory/memory-extractor.js';
+import {
+  migrateAffinityNotes,
+  migrateLegacyAichatMemory,
+} from './memory/memory-migration.js';
+import { AichatMemoryStore } from './memory/memory-store.js';
+import { createBotActionObservation } from './memory/observation.js';
 import { McpClientManager } from './mcp-tools.js';
 import {
   buildReplyChainContext,
@@ -73,6 +83,9 @@ export default class extends Module {
   private playbookLoader!: PlaybookLoader;
   private promptTemplateLoader!: PromptTemplateLoader;
   private affinityStore!: AffinityStore;
+  private memoryStore?: AichatMemoryStore;
+  private memoryExtractor?: AichatMemoryExtractor;
+  private readonly memoryExtractionInFlight = new Set<string>();
   private emojiCatalog!: EmojiCatalog;
   private wanderStore!: WanderStore;
   private wanderRunner!: WanderRunner;
@@ -144,6 +157,25 @@ export default class extends Module {
       log: (m) => this.log(m),
     });
 
+    if (config.aichat?.memory?.enabled !== false) {
+      const memoryPath = config.aichat?.memory?.path
+        ? path.resolve(config.aichat.memory.path)
+        : path.join(memoryDir, 'aichat-memory.json');
+      this.memoryStore = new AichatMemoryStore({
+        filePath: memoryPath,
+        log: (m) => this.log(m),
+      });
+      this.memoryExtractor = new AichatMemoryExtractor({
+        store: this.memoryStore,
+        log: (m) => this.log(m),
+      });
+      void this.runLegacyMemoryImport(memoryDir).catch((err: unknown) => {
+        this.log(
+          `legacy memory migration failed: ${err instanceof Error ? err.message : String(err)}`
+        );
+      });
+    }
+
     this.emojiCatalog = new EmojiCatalog({
       cacheFilePath: path.join(memoryDir, 'aichat-emojis-cache.json'),
       cacheTtlHours: config.aichat?.emojis?.cacheTtlHours ?? 6,
@@ -179,6 +211,15 @@ export default class extends Module {
       contexts: this.ai.repos.contexts,
       wanderStore: this.wanderStore,
       unsubscribeReply: (key) => this.unsubscribeReply(key),
+      onSessionExpired: (session) => {
+        void this.extractSessionMemory(session, 'expired').catch(
+          (err: unknown) => {
+            this.log(
+              `memory extraction on expiry failed: ${err instanceof Error ? err.message : String(err)}`
+            );
+          }
+        );
+      },
       log: (m) => this.log(m),
     });
 
@@ -265,6 +306,23 @@ export default class extends Module {
           ignoreThreshold: config.aichat?.affinity?.ignoreThreshold ?? -30,
         });
       },
+      buildMemoryContext: async (user, queryText) => {
+        if (!this.memoryStore) return '';
+        if (config.aichat?.memory?.readEnabled === false) return '';
+        const friend = this.ai.lookupFriend(user.id);
+        const affinityEntry = await this.affinityStore.getEntry(user, {
+          isMaster: this.ai.relationship.isMaster(user),
+          initialLoveSeed: friend?.love,
+        });
+        if (affinityEntry.optedOut) return '';
+        if (await this.memoryStore.isMemoryOptedOut(user.id)) return '';
+        return buildMemoryPromptContext(this.memoryStore, {
+          userId: user.id,
+          queryText,
+          maxUserEntries: config.aichat?.memory?.maxInjectedUserEntries ?? 4,
+          maxObservations: config.aichat?.memory?.maxInjectedObservations ?? 2,
+        });
+      },
     });
 
     this.wanderRunner = new WanderRunner({
@@ -300,6 +358,24 @@ export default class extends Module {
       history: this.history,
       subscribeReply: (key, isChat, noteId, data) =>
         this.subscribeReply(key, isChat, noteId, data),
+      recordObservation: (params) => {
+        if (
+          !this.memoryStore ||
+          config.aichat?.memory?.writeEnabled === false
+        ) {
+          return;
+        }
+        const entry = createBotActionObservation({
+          ...params,
+          retentionDays: config.aichat?.memory?.observationRetentionDays ?? 14,
+        });
+        if (!entry) return;
+        void this.memoryStore.upsertEntries([entry]).catch((err: unknown) => {
+          this.log(
+            `bot observation memory save failed: ${err instanceof Error ? err.message : String(err)}`
+          );
+        });
+      },
       selfUserId: this.ai.account.id,
       postNotPublic: config.posting.forceNonPublic,
       config: {
@@ -421,6 +497,128 @@ export default class extends Module {
     });
   }
 
+  private async runLegacyMemoryImport(memoryDir: string): Promise<void> {
+    if (!this.memoryStore) return;
+    const current = await this.memoryStore.load();
+    if (current.legacyImportCompletedAt != null) return;
+
+    const imported: import('./memory/types.js').MemoryEntry[] = [];
+    try {
+      const raw = await readFile(path.join(memoryDir, 'memory.json'), 'utf8');
+      imported.push(...migrateLegacyAichatMemory(JSON.parse(raw)));
+    } catch {
+      // legacy memory.json が無い/まだ書き込まれていない環境では何もしない
+    }
+
+    try {
+      const raw = await readFile(
+        path.join(memoryDir, 'aichat-affinity.json'),
+        'utf8'
+      );
+      const parsed = JSON.parse(raw) as {
+        users?: Record<string, { userId?: string; notes?: string }>;
+      };
+      imported.push(...migrateAffinityNotes(parsed.users ?? {}));
+    } catch {
+      // affinity file が無い環境では何もしない
+    }
+
+    const result = await this.memoryStore.upsertEntries(imported);
+    await this.memoryStore.markLegacyImportCompleted();
+    if (imported.length > 0) {
+      this.log(
+        `legacy memory migration: candidates=${imported.length} inserted=${result.inserted} confirmed=${result.confirmed} superseded=${result.superseded}`
+      );
+      const userIds = [
+        ...new Set(
+          imported
+            .filter(
+              (entry) =>
+                entry.userId &&
+                entry.status === 'active' &&
+                entry.scope !== 'bot'
+            )
+            .map((entry) => entry.userId as string)
+        ),
+      ];
+      for (const userId of userIds) {
+        await this.memoryExtractor
+          ?.regenerateProfileSummary(userId)
+          .catch(() => {
+            // summary生成失敗時もentry参照は動くため起動を止めない
+          });
+      }
+    }
+  }
+
+  private async extractSessionMemory(
+    session: AiChatHist,
+    reason: 'expired' | 'interval'
+  ): Promise<void> {
+    if (!this.memoryStore || !this.memoryExtractor) return;
+    if (config.aichat?.memory?.writeEnabled === false) return;
+    const userId = session.ownerUserId ?? session.chatUserId;
+    const history = session.history ?? [];
+    if (!userId || history.length === 0) return;
+
+    const sessionKey = session.sessionId ?? session.postId;
+    const extractedHistoryLength =
+      await this.memoryStore.getExtractionHistoryLength(sessionKey);
+    if (extractedHistoryLength >= history.length) return;
+
+    const userTurns = history.filter((item) => item.role === 'user').length;
+    const minUserTurns = config.aichat?.memory?.extractionMinUserTurns ?? 2;
+    if (userTurns < minUserTurns) return;
+
+    if (reason === 'interval') {
+      const intervalTurns = config.aichat?.memory?.extractionTurnInterval ?? 4;
+      if (history.length - extractedHistoryLength < intervalTurns * 2) return;
+    }
+
+    if (this.memoryExtractionInFlight.has(sessionKey)) return;
+    this.memoryExtractionInFlight.add(sessionKey);
+    try {
+      const affinityEntry = await this.affinityStore.getEntry(
+        { id: userId, username: userId },
+        { isMaster: false }
+      );
+      if (
+        affinityEntry.optedOut ||
+        (await this.memoryStore.isMemoryOptedOut(userId))
+      ) {
+        await this.memoryStore.markExtracted(sessionKey, history.length);
+        return;
+      }
+
+      const result = await this.memoryExtractor.extractFromSession({
+        userId,
+        sessionKey,
+        history,
+        noteIds: [
+          session.originalNoteId ??
+            (session.fromMention ? session.postId : undefined),
+        ].filter((id): id is string => typeof id === 'string'),
+      });
+      if (result.candidates > 0 || result.inserted > 0) {
+        this.log(
+          `memory extraction: reason=${reason} candidates=${result.candidates} accepted=${result.accepted} inserted=${result.inserted} confirmed=${result.confirmed} superseded=${result.superseded}`
+        );
+      }
+    } finally {
+      this.memoryExtractionInFlight.delete(sessionKey);
+    }
+  }
+
+  private async maybeExtractSessionMemory(session: AiChatHist): Promise<void> {
+    await this.extractSessionMemory(session, 'interval').catch(
+      (err: unknown) => {
+        this.log(
+          `memory extraction failed: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    );
+  }
+
   @bindThis
   private sweepExpiredSessions(): void {
     this.sessionLifecycle.sweepExpiredSessions();
@@ -526,6 +724,7 @@ export default class extends Module {
     void this.runStep2Audit(msg, result.userText, result.isMaster, turnSeq, {
       react: !msg.isChat,
     });
+    void this.maybeExtractSessionMemory(targetHist);
     return { reaction: null, immediate: true };
   }
 
@@ -537,6 +736,12 @@ export default class extends Module {
       msg.id,
       { reaction: null, immediate: true },
       async () => {
+        const memoryCommandResult = await handleMemoryCommand(msg, {
+          memoryStore: this.memoryStore,
+          log: (m) => this.log(m),
+        });
+        if (memoryCommandResult) return memoryCommandResult;
+
         const engagementResult = await handleEngagementCommand(msg, {
           affinityStore: this.affinityStore,
           lookupFriend: (userId) => this.ai.lookupFriend(userId),
@@ -677,6 +882,12 @@ export default class extends Module {
         return await this.sessionLifecycle.runWithSessionLock(
           lockKey,
           async () => {
+            const memoryCommandResult = await handleMemoryCommand(msg, {
+              memoryStore: this.memoryStore,
+              log: (m) => this.log(m),
+            });
+            if (memoryCommandResult) return memoryCommandResult;
+
             const engagementResult = await handleEngagementCommand(msg, {
               affinityStore: this.affinityStore,
               lookupFriend: (userId) => this.ai.lookupFriend(userId),
@@ -691,6 +902,13 @@ export default class extends Module {
                 (sessionId ? this.history.findBySessionId(sessionId) : null) ??
                 this.history.findChat(msg.userId);
               if (endingSession != null) {
+                void this.extractSessionMemory(endingSession, 'expired').catch(
+                  (err: unknown) => {
+                    this.log(
+                      `memory extraction on chat end failed: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                );
                 this.history.remove(endingSession);
                 this.sessionLifecycle.unsubscribeSession(endingSession, key);
                 await msg
@@ -716,6 +934,13 @@ export default class extends Module {
             const expiresAt = exist.expiresAt ?? exist.createdAt + TIMEOUT_TIME;
             if (nowMs >= expiresAt) {
               this.log('conversation context expired; cleaning up.');
+              void this.extractSessionMemory(exist, 'expired').catch(
+                (err: unknown) => {
+                  this.log(
+                    `memory extraction on expired context failed: ${err instanceof Error ? err.message : String(err)}`
+                  );
+                }
+              );
               this.sessionLifecycle.unsubscribeSession(exist, key);
               this.history.remove(exist);
               return false;

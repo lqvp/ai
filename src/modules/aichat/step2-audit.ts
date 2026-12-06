@@ -72,7 +72,8 @@ export class Step2AuditCoordinator {
       currentScore: entry.score,
       isMaster,
       emojiPalette: palette,
-      allowNoteUpdate: config.aichat?.affinity?.enabled !== false,
+      // memory の永続化は structured memory 側へ分離し、affinity notes はlegacy read-onlyにする
+      allowNoteUpdate: false,
       allowReaction: options.allowReaction,
       log: this.deps.log,
     });
@@ -83,7 +84,7 @@ export class Step2AuditCoordinator {
           user: msg.user,
           isMaster,
           delta: audit.delta,
-          note: audit.note,
+          note: null,
           userText,
           source: 'chat',
           turnSeq,

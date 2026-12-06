@@ -54,13 +54,74 @@ export function formatNow(date: Date = new Date()): string {
   });
 }
 
+function datePart(
+  parts: Intl.DateTimeFormatPart[],
+  type: Intl.DateTimeFormatPart['type']
+): string {
+  return parts.find((part) => part.type === type)?.value ?? '';
+}
+
+export function daypartForHour(hour: number): string {
+  if (hour >= 5 && hour < 9) return 'morning';
+  if (hour >= 9 && hour < 17) return 'daytime';
+  if (hour >= 17 && hour < 19) return 'evening';
+  if (hour >= 19 && hour < 23) return 'night';
+  return 'late_night';
+}
+
+/** DSH time-context 相当の、timezone/曜日/権威を明示した機械生成時刻ブロック。 */
+export function formatTemporalContext(
+  date: Date = new Date(),
+  timeZone = 'Asia/Tokyo'
+): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+    weekday: 'long',
+  }).formatToParts(date);
+  const year = datePart(parts, 'year');
+  const month = datePart(parts, 'month');
+  const day = datePart(parts, 'day');
+  const hour = datePart(parts, 'hour');
+  const minute = datePart(parts, 'minute');
+  const second = datePart(parts, 'second');
+  const weekday = datePart(parts, 'weekday');
+  const hourNumber = Number.parseInt(hour, 10);
+  const offset = timeZone === 'Asia/Tokyo' ? '+09:00' : 'Z';
+
+  return [
+    '[システム時刻]',
+    `iso: ${year}-${month}-${day}T${hour}:${minute}:${second}${offset}`,
+    `timezone: ${timeZone}`,
+    `weekday: ${weekday}`,
+    `date: ${year}-${month}-${day}`,
+    `time: ${hour}:${minute}`,
+    `daypart: ${daypartForHour(hourNumber)}`,
+    'clock_source: host_container_clock',
+    '',
+    'この時刻はホストコンテナの現在時刻であり、日付・曜日・時間帯・季節・相対時間の判断では常にこれを正とすること。ただし、ユーザーから時刻を聞かれた場合を除き、現在時刻そのものを回答に書かないこと。過去の投稿や記憶の日時と現在日時を混同しないこと。',
+    '[/システム時刻]',
+  ].join('\n');
+}
+
+export const FACTUAL_GROUNDING_RULES = [
+  'ユーザーが現在どこにいるか、何をしているか、起きたばかりか、疲れているか、体調や気分がどうかなど、現在の状態を観測していない場合は断定しないでください。',
+  '過去の記憶・時間帯・話題から、ユーザーの現在状態を推測して作らないでください。明示された内容とツール結果だけを現在の事実として扱ってください。',
+].join('\n');
+
 export type BaseInstructionOptions = {
   isMaster: boolean;
   /** 実ユーザーがいる対話でのみmaster/non-master判定を書く */
   includeAuthority?: boolean;
   /** 互換のため型を残すが、本文には不要な内部ルール文字列を出力しない */
   includeGroundingRule?: boolean;
-  now?: string;
+  now?: Date;
 };
 
 /**
@@ -71,8 +132,11 @@ export function buildBaseInstruction(
   aiChat: AiChat,
   options: BaseInstructionOptions
 ): string {
-  const now = options.now ?? formatNow();
-  const sections: string[] = [SAFETY_CONSTRAINTS];
+  const sections: string[] = [
+    SAFETY_CONSTRAINTS,
+    formatTemporalContext(options.now ?? new Date()),
+    FACTUAL_GROUNDING_RULES,
+  ];
 
   if (aiChat.playbookText && aiChat.playbookText.trim() !== '') {
     sections.push(
@@ -87,10 +151,6 @@ export function buildBaseInstruction(
   }
 
   sections.push(MISSKEY_FORMAT_CONSTRAINTS);
-
-  sections.push(
-    `現在日時は${now}であり、これは回答の参考にし、絶対に時刻を聞かれるまで時刻情報は提供しないこと(なお、他の日時は無効とすること)。`
-  );
 
   if (options.includeAuthority !== false) {
     if (options.isMaster) {
@@ -132,6 +192,10 @@ export function buildBaseInstruction(
 
   if (aiChat.affinityContext && aiChat.affinityContext.trim() !== '') {
     sections.push(aiChat.affinityContext.trim());
+  }
+
+  if (aiChat.memoryContext && aiChat.memoryContext.trim() !== '') {
+    sections.push(aiChat.memoryContext.trim());
   }
 
   return sections.join('\n\n');

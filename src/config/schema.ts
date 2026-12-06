@@ -121,6 +121,19 @@ export type AichatConfig = {
     decayIdleDays?: number;
     decayIntervalDays?: number;
   };
+  memory?: {
+    enabled?: boolean;
+    readEnabled?: boolean;
+    writeEnabled?: boolean;
+    path?: string;
+    maxInjectedUserEntries?: number;
+    maxInjectedObservations?: number;
+    extractionMinUserTurns?: number;
+    extractionTurnInterval?: number;
+    observationRetentionDays?: number;
+    eventRetentionDays?: number;
+    episodeRetentionDays?: number;
+  };
   emojis?: {
     cacheTtlHours?: number;
     nsfwCategories?: string[];
@@ -486,6 +499,19 @@ const CONFIG_SCHEMA: SchemaNode = {
       ignoreThreshold: 'number',
       decayIdleDays: 'number',
       decayIntervalDays: 'number',
+    },
+    memory: {
+      enabled: 'boolean',
+      readEnabled: 'boolean',
+      writeEnabled: 'boolean',
+      path: 'string',
+      maxInjectedUserEntries: 'integer',
+      maxInjectedObservations: 'integer',
+      extractionMinUserTurns: 'integer',
+      extractionTurnInterval: 'integer',
+      observationRetentionDays: 'number',
+      eventRetentionDays: 'number',
+      episodeRetentionDays: 'number',
     },
     emojis: {
       cacheTtlHours: 'number',
@@ -1194,6 +1220,27 @@ function validateAichatFeatureSection(
       'aichat.affinity',
       issues
     );
+  }
+
+  if (isObject(aichat.memory)) {
+    const memory = aichat.memory;
+    validatePositive(memory, 'maxInjectedUserEntries', 'aichat.memory', issues);
+    validatePositive(
+      memory,
+      'maxInjectedObservations',
+      'aichat.memory',
+      issues
+    );
+    validatePositive(memory, 'extractionMinUserTurns', 'aichat.memory', issues);
+    validatePositive(memory, 'extractionTurnInterval', 'aichat.memory', issues);
+    validatePositive(
+      memory,
+      'observationRetentionDays',
+      'aichat.memory',
+      issues
+    );
+    validatePositive(memory, 'eventRetentionDays', 'aichat.memory', issues);
+    validatePositive(memory, 'episodeRetentionDays', 'aichat.memory', issues);
   }
 
   if (isObject(aichat.emojis)) {

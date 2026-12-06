@@ -39,6 +39,8 @@ export type AiChat = {
   playbookText?: string;
   /** 好感度ティアと隔離された1行メモ */
   affinityContext?: string;
+  /** provenance付きのユーザープロフィール要約と関連memory */
+  memoryContext?: string;
   /** Web検索・URLコンテキストツールをこのターンで許可するか */
   allowWebTools?: boolean;
   /** [[IGNORE]] / [[REACT_ONLY]] センチネル出力を許可するか */

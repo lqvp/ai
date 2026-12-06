@@ -88,6 +88,11 @@ export type WanderRunnerDeps = {
     noteId: string,
     data?: unknown
   ) => void;
+  recordObservation?: (params: {
+    action: 'wander_reply' | 'wander_post';
+    text: string;
+    noteId: string;
+  }) => void;
   selfUserId: string;
   postNotPublic?: boolean;
   config?: WanderConfig;
@@ -635,6 +640,11 @@ export class WanderRunner {
               },
             };
             this.deps.history.insert(record);
+            this.deps.recordObservation?.({
+              action: 'wander_reply',
+              text: textBody,
+              noteId: created.id,
+            });
             this.deps.subscribeReply(sessionId, false, created.id, {
               sessionId,
               historyLength: historyItems.length,
@@ -731,6 +741,11 @@ export class WanderRunner {
             },
           };
           this.deps.history.insert(record);
+          this.deps.recordObservation?.({
+            action: 'wander_post',
+            text: textBody,
+            noteId: created.id,
+          });
           this.deps.subscribeReply(sessionId, false, created.id, {
             sessionId,
             historyLength: historyItems.length,

@@ -43,6 +43,7 @@ export type ChatHandlerDeps = {
   later: (ms: number, task: () => unknown) => void;
   buildPlaybookText?: () => Promise<string>;
   buildAffinityContext?: (user: User, isMaster: boolean) => Promise<string>;
+  buildMemoryContext?: (user: User, queryText: string) => Promise<string>;
   now?: () => number;
 };
 
@@ -164,9 +165,11 @@ export class ChatHandler {
 
     const apiUrl = openaiSettings.apiUrl;
 
-    const [playbookText, affinityContext] = await Promise.all([
+    const [playbookText, affinityContext, memoryContext] = await Promise.all([
       this.deps.buildPlaybookText?.() ?? Promise.resolve(''),
       this.deps.buildAffinityContext?.(msg.user, isMaster) ??
+        Promise.resolve(''),
+      this.deps.buildMemoryContext?.(msg.user, modelQuestion) ??
         Promise.resolve(''),
     ]);
 
@@ -182,6 +185,7 @@ export class ChatHandler {
       timelineContext: exist.timelineContext,
       playbookText,
       affinityContext,
+      memoryContext,
       allowWebTools: webToolsEnabled,
       allowSentinels: true,
     };
