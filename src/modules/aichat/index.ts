@@ -877,7 +877,6 @@ export default class extends Module {
     // `@bot remind 〜` 等の他モジュールのコマンドまで横取りしてしまう。
     const keywords = [this.name, ...(config.bot.names ?? [])];
     const isBareLeadingBotMention =
-      !msg.isChat &&
       msg.text != null &&
       msg.extractedText === '' &&
       hasLeadingMentionOf(

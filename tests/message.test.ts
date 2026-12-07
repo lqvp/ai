@@ -162,5 +162,15 @@ describe('leading mention parsing', () => {
     expect(new Message(ai as never, chatMessage, true).extractedText).toBe(
       'aichat終了'
     );
+
+    chatMessage.text = '@alice\n@bob\n一覧です';
+    expect(new Message(ai as never, chatMessage, true).extractedText).toBe(
+      '@alice\n@bob\n一覧です'
+    );
+
+    chatMessage.text = '@alice\n@bot\n一覧です';
+    expect(new Message(ai as never, chatMessage, true).extractedText).toBe(
+      '@alice\n一覧です'
+    );
   });
 });

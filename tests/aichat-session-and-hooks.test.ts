@@ -1390,6 +1390,44 @@ describe('aichat engagement commands and streaming contract', () => {
     mod.dispose();
   });
 
+  it('responds to a bare bot mention in a direct message', async () => {
+    const dir = createTempDir();
+    const db = new loki('standalone-dm-bare-mention-test');
+    const { mod, hooks } = installModuleForContextTest(dir, db);
+    const history = (mod as unknown as { history: ChatHistoryRepository })
+      .history;
+
+    (
+      mod as unknown as {
+        genTextDetailed: () => Promise<{
+          text: string;
+          metadataSuffix: string;
+        }>;
+      }
+    ).genTextDetailed = async () => ({
+      text: 'お呼びですか',
+      metadataSuffix: '',
+    });
+    (
+      mod as unknown as {
+        runStep2Audit: () => Promise<null>;
+      }
+    ).runStep2Audit = async () => null;
+
+    const mention = createFakeMessage('', { id: 'chat-reply-1' }, {
+      id: 'dm-1',
+      userId: 'u-alice',
+      text: '@ai',
+      extractedText: '',
+      isChat: true,
+    } as Partial<Message>);
+
+    await hooks.mentionHook!(mention);
+
+    expect(history.findChat('u-alice')).not.toBeNull();
+    mod.dispose();
+  });
+
   it('contracts the standalone harness mention -> bot reply -> user reply flow', async () => {
     const dir = createTempDir();
     const db = new loki('standalone-contract-test');
