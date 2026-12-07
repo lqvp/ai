@@ -41,7 +41,9 @@ export function isBlockedAichatUser(user: UserRef): boolean {
 
 export function commandTextWithoutLeadingMentions(msg: Message): string {
   if (msg.text == null) return '';
-  return extractLeadingMentions(msg.extractedText ?? msg.text).body.trim();
+  const source = (msg.extractedText ?? msg.text).trim();
+  if (msg.isChat) return source;
+  return extractLeadingMentions(source).body.trim();
 }
 
 export function normalizedCommandText(msg: Message): string {

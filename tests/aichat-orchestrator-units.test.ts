@@ -173,6 +173,16 @@ describe('engagement command helpers', () => {
     expect(isChatEndCommand(msg)).toBe(true);
   });
 
+  it('keeps @-prefixed invocation text in direct messages', () => {
+    const msg = {
+      text: '@aichat こんにちは',
+      extractedText: '@aichat こんにちは',
+      isChat: true,
+    } as unknown as Message;
+
+    expect(commandTextWithoutLeadingMentions(msg)).toBe('@aichat こんにちは');
+  });
+
   it('does not treat leading account names containing aichat as invocation keywords', () => {
     const msg = {
       text: '@bot @aichat_fan お知らせです',
