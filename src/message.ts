@@ -5,6 +5,7 @@ import { bindThis } from '@/decorators.js';
 import Friend from '@/friend.js';
 import type { Note, User } from '@/misskey/types.js';
 import includes from '@/utils/includes.js';
+import { removeLeadingMentionsOf } from '@/utils/mentions.js';
 import or from '@/utils/or.js';
 import { sleep } from '@/utils/sleep.js';
 
@@ -130,17 +131,24 @@ export default class Message {
     return this.source.kind === 'chat' ? null : (this.note.channelId ?? null);
   }
 
+  public get hasFiles(): boolean {
+    return (
+      this.source.kind !== 'chat' &&
+      ((this.note.files ?? []).length > 0 ||
+        (this.note.fileIds ?? []).length > 0)
+    );
+  }
+
   /**
-   * メンション部分を除いたテキスト本文
+   * 先頭の連続したメンション群を除いたテキスト本文
    */
   public get extractedText(): string {
     if (this.text == null) return '';
-
-    const host = new URL(config.server.host).host.replace(/\./g, '\\.');
-    return (this.text as string)
-      .replace(new RegExp(`^@${this.ai.account.username}@${host}\\s`, 'i'), '')
-      .replace(new RegExp(`^@${this.ai.account.username}\\s`, 'i'), '')
-      .trim();
+    return removeLeadingMentionsOf(
+      this.text as string,
+      this.ai.account.username,
+      new URL(config.server.host).host
+    );
   }
 
   constructor(ai: 藍, chatMessageOrNote: Note | ChatMessage, isChat: boolean) {

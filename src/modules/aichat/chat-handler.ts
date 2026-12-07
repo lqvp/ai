@@ -27,6 +27,9 @@ export type GenerateTextDetailed = (
   msg?: Message
 ) => Promise<ProviderDetailedResponse>;
 
+const EMPTY_MENTION_INVOCATION_TEXT =
+  '（ユーザーがメンションだけで呼び出しました）';
+
 export type ChatHandlerDeps = {
   ai: 藍;
   moduleName: string;
@@ -152,11 +155,18 @@ export class ChatHandler {
       .replace(GROUNDING_TARGET, '')
       .trim();
 
-    if (question.length === 0 && base64Files.length === 0) {
+    if (question.length === 0 && base64Files.length === 0 && msg.hasFiles) {
       return { status: 'failed' };
     }
 
-    const modelQuestion = question.length > 0 ? question : '(添付画像のみ)';
+    const isEmptyMentionInvocation =
+      question.length === 0 && base64Files.length === 0;
+    const modelQuestion =
+      question.length > 0
+        ? question
+        : base64Files.length > 0
+          ? '(添付画像のみ)'
+          : EMPTY_MENTION_INVOCATION_TEXT;
 
     const youtubeUrls: string[] = [...(exist.youtubeUrls ?? [])];
     if (webToolsEnabled) {
@@ -303,6 +313,7 @@ export class ChatHandler {
       role: 'user',
       content: modelQuestion,
       speakerUserId: msg.userId,
+      contextOnly: isEmptyMentionInvocation || undefined,
       at: nowMs,
     });
     historyItems.push({ role: 'model', content: cleanModelText, at: nowMs });

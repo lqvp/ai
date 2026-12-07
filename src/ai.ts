@@ -19,6 +19,7 @@ import Stream from '@/stream.js';
 import { captureSentryException, startSentrySpan } from '@/sentry.js';
 import TimerManager from '@/timer/TimerManager.js';
 import log from '@/utils/log.js';
+import { hasLeadingMentionOf } from '@/utils/mentions.js';
 import { sleep } from './utils/sleep.js';
 
 const require = createRequire(import.meta.url);
@@ -286,13 +287,19 @@ export default class 藍 {
     }
 
     const text: string | null = data.text ?? null;
+    const hasLeadingBotMention =
+      text != null &&
+      hasLeadingMentionOf(
+        text,
+        this.account.username,
+        new URL(config.server.host).host
+      );
 
     if (options.requireMention) {
-      if (text == null) return;
-      if (!text.startsWith(`@${this.account.username}`)) return;
-    } else {
+      if (!hasLeadingBotMention) return;
+    } else if (hasLeadingBotMention) {
       // メンションは mention イベントで処理するので、reply では二重処理しない
-      if (text != null && text.startsWith(`@${this.account.username}`)) return;
+      return;
     }
 
     await startSentrySpan({ name: 'note message', op: 'bot.message' }, () =>

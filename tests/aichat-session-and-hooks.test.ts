@@ -286,6 +286,56 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
     expect(removedContexts).toEqual(['p1']);
   });
 
+  it('responds to a mention-only invocation through the LLM', async () => {
+    const db = new loki('chat-empty-mention-test');
+    const history = new ChatHistoryRepository(
+      db.addCollection<AiChatHist>('aichatHist', {
+        indices: ['sessionId', 'postId', 'chatUserId'],
+      })
+    );
+    const exist: AiChatHist = {
+      sessionId: 'sess-empty-mention',
+      postId: 'prev-1',
+      createdAt: 1000,
+      expiresAt: 1000 + 30 * 60_000,
+      type: 'openai',
+      fromMention: true,
+      history: [],
+    };
+    history.insert(exist);
+
+    let capturedQuestion = '';
+    const handler = new ChatHandler({
+      ai: createFakeAi({ id: 'reply-empty' }) as unknown as 藍,
+      moduleName: 'aichat',
+      history,
+      log: () => {},
+      genTextDetailed: async (aiChat) => {
+        capturedQuestion = aiChat.question;
+        return { text: '呼ばれました', metadataSuffix: '' };
+      },
+      subscribeReply: () => {},
+      later: () => {},
+    });
+
+    const result = await handler.handle(
+      exist,
+      createFakeMessage('', { id: 'reply-empty' })
+    );
+
+    expect(result.status).toBe('replied');
+    expect(capturedQuestion).toBe(
+      '（ユーザーがメンションだけで呼び出しました）'
+    );
+    expect(history.findBySessionId('sess-empty-mention')?.history?.[0]).toEqual(
+      expect.objectContaining({
+        role: 'user',
+        content: '（ユーザーがメンションだけで呼び出しました）',
+        contextOnly: true,
+      })
+    );
+  });
+
   it('wraps friend names with plain only when they contain MFM syntax', async () => {
     const db = new loki('chat-mfm-plain-test');
     const history = new ChatHistoryRepository(
@@ -1337,6 +1387,44 @@ describe('aichat engagement commands and streaming contract', () => {
     expect(replies.at(-1)).toContain('応答を再開しました');
     await hooks.mentionHook!(makeMention('m-normal-2', 'aichat こんにちは'));
     expect(handleCalls).toBe(1);
+    mod.dispose();
+  });
+
+  it('responds to a bare bot mention in a direct message', async () => {
+    const dir = createTempDir();
+    const db = new loki('standalone-dm-bare-mention-test');
+    const { mod, hooks } = installModuleForContextTest(dir, db);
+    const history = (mod as unknown as { history: ChatHistoryRepository })
+      .history;
+
+    (
+      mod as unknown as {
+        genTextDetailed: () => Promise<{
+          text: string;
+          metadataSuffix: string;
+        }>;
+      }
+    ).genTextDetailed = async () => ({
+      text: 'お呼びですか',
+      metadataSuffix: '',
+    });
+    (
+      mod as unknown as {
+        runStep2Audit: () => Promise<null>;
+      }
+    ).runStep2Audit = async () => null;
+
+    const mention = createFakeMessage('', { id: 'chat-reply-1' }, {
+      id: 'dm-1',
+      userId: 'u-alice',
+      text: '@ai',
+      extractedText: '',
+      isChat: true,
+    } as Partial<Message>);
+
+    await hooks.mentionHook!(mention);
+
+    expect(history.findChat('u-alice')).not.toBeNull();
     mod.dispose();
   });
 

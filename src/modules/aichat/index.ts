@@ -10,6 +10,7 @@ import type Message from '@/message.js';
 import Module from '@/module.js';
 import type Stream from '@/stream.js';
 import includes from '@/utils/includes.js';
+import { hasLeadingMentionOf } from '@/utils/mentions.js';
 import {
   AffinityStore,
   formatAffinityPromptContext,
@@ -27,6 +28,7 @@ import { EmojiCatalog, type EmojiCatalogItem } from './emoji-catalog.js';
 import {
   handleEngagementCommand,
   isBlockedAichatUser,
+  commandTextWithoutLeadingMentions,
   isChatEndCommand,
   shouldIgnoreBeforeLlm,
 } from './engagement.js';
@@ -590,7 +592,9 @@ export default class extends Module {
       await this.memoryStore.getExtractionHistoryLength(sessionKey);
     if (extractedHistoryLength >= historyEntryCount) return;
 
-    const userTurns = history.filter((item) => item.role === 'user').length;
+    const userTurns = history.filter(
+      (item) => item.role === 'user' && item.contextOnly !== true
+    ).length;
     const minUserTurns = config.aichat?.memory?.extractionMinUserTurns ?? 2;
     if (userTurns < minUserTurns) return;
 
@@ -872,7 +876,18 @@ export default class extends Module {
     // ノート全体を見ると、botのユーザー名がaiNameと一致する場合に
     // `@bot remind 〜` 等の他モジュールのコマンドまで横取りしてしまう。
     const keywords = [this.name, ...(config.bot.names ?? [])];
-    if (!includes(msg.extractedText, keywords)) {
+    const isBareLeadingBotMention =
+      msg.text != null &&
+      msg.extractedText === '' &&
+      hasLeadingMentionOf(
+        msg.text,
+        this.ai.account.username,
+        new URL(config.server.host).host
+      );
+    if (
+      !isBareLeadingBotMention &&
+      !includes(commandTextWithoutLeadingMentions(msg), keywords)
+    ) {
       return false;
     }
     this.log('AiChat requested');
