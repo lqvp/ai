@@ -590,7 +590,9 @@ export default class extends Module {
       await this.memoryStore.getExtractionHistoryLength(sessionKey);
     if (extractedHistoryLength >= historyEntryCount) return;
 
-    const userTurns = history.filter((item) => item.role === 'user').length;
+    const userTurns = history.filter(
+      (item) => item.role === 'user' && item.contextOnly !== true
+    ).length;
     const minUserTurns = config.aichat?.memory?.extractionMinUserTurns ?? 2;
     if (userTurns < minUserTurns) return;
 

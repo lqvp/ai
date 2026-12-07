@@ -1,10 +1,10 @@
 import chalk from 'chalk';
 import 藍 from '@/ai.js';
-import config from '@/config/index.js';
 import { bindThis } from '@/decorators.js';
 import Friend from '@/friend.js';
 import type { Note, User } from '@/misskey/types.js';
 import includes from '@/utils/includes.js';
+import { extractLeadingMentions } from '@/utils/mentions.js';
 import or from '@/utils/or.js';
 import { sleep } from '@/utils/sleep.js';
 
@@ -131,16 +131,11 @@ export default class Message {
   }
 
   /**
-   * メンション部分を除いたテキスト本文
+   * 先頭の連続したメンション群を除いたテキスト本文
    */
   public get extractedText(): string {
     if (this.text == null) return '';
-
-    const host = new URL(config.server.host).host.replace(/\./g, '\\.');
-    return (this.text as string)
-      .replace(new RegExp(`^@${this.ai.account.username}@${host}\\s`, 'i'), '')
-      .replace(new RegExp(`^@${this.ai.account.username}\\s`, 'i'), '')
-      .trim();
+    return extractLeadingMentions(this.text as string).body.trim();
   }
 
   constructor(ai: 藍, chatMessageOrNote: Note | ChatMessage, isChat: boolean) {

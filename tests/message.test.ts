@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import Message from '../src/message.js';
 import type { Note, User } from '../src/misskey/types.js';
+import {
+  extractLeadingMentions,
+  hasLeadingMentionOf,
+} from '../src/utils/mentions.js';
 
 function makeUser(id: string): User {
   return {
@@ -79,5 +83,57 @@ describe('Message.reply visibility', () => {
         visibleUserIds: [user.id],
       })
     );
+  });
+});
+
+describe('leading mention parsing', () => {
+  it('先頭の連続したメンション群と本文を分離する', () => {
+    expect(extractLeadingMentions('@me @ai hello')).toEqual({
+      mentions: [
+        { username: 'me', host: null },
+        { username: 'ai', host: null },
+      ],
+      body: 'hello',
+    });
+    expect(extractLeadingMentions('@ai').body).toBe('');
+    expect(extractLeadingMentions('@ai ').body).toBe('');
+    expect(extractLeadingMentions('@aihello').mentions).toEqual([
+      { username: 'aihello', host: null },
+    ]);
+    expect(extractLeadingMentions('hello @ai').mentions).toHaveLength(0);
+  });
+
+  it('先頭メンション群内だけbotメンションを判定する', () => {
+    expect(hasLeadingMentionOf('@me @ai hello', 'ai', 'misskey.vip')).toBe(
+      true
+    );
+    expect(
+      hasLeadingMentionOf('@me @ai@misskey.vip hello', 'ai', 'misskey.vip')
+    ).toBe(true);
+    expect(hasLeadingMentionOf('hello @ai', 'ai', 'misskey.vip')).toBe(false);
+    expect(hasLeadingMentionOf('@aihello', 'ai', 'misskey.vip')).toBe(false);
+    expect(hasLeadingMentionOf('@ai, hello', 'ai', 'misskey.vip')).toBe(true);
+    expect(
+      hasLeadingMentionOf('@ai@example.com hello', 'ai', 'misskey.vip')
+    ).toBe(false);
+  });
+
+  it('Message.extractedTextは先頭メンション群を取り除く', () => {
+    const user = makeUser('user-extract');
+    const { ai } = makeAi(user);
+    const note = {
+      id: 'note-extract',
+      userId: user.id,
+      user,
+      text: '@me @ai hello',
+      replyId: null,
+      renoteId: null,
+      visibility: 'public',
+    } as Note;
+
+    expect(new Message(ai as never, note, false).extractedText).toBe('hello');
+
+    note.text = '@ai';
+    expect(new Message(ai as never, note, false).extractedText).toBe('');
   });
 });

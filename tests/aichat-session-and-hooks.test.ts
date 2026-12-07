@@ -286,6 +286,56 @@ describe('ChatHandler lifecycle, sentinels, image-only, and hashtags', () => {
     expect(removedContexts).toEqual(['p1']);
   });
 
+  it('responds to a mention-only invocation through the LLM', async () => {
+    const db = new loki('chat-empty-mention-test');
+    const history = new ChatHistoryRepository(
+      db.addCollection<AiChatHist>('aichatHist', {
+        indices: ['sessionId', 'postId', 'chatUserId'],
+      })
+    );
+    const exist: AiChatHist = {
+      sessionId: 'sess-empty-mention',
+      postId: 'prev-1',
+      createdAt: 1000,
+      expiresAt: 1000 + 30 * 60_000,
+      type: 'openai',
+      fromMention: true,
+      history: [],
+    };
+    history.insert(exist);
+
+    let capturedQuestion = '';
+    const handler = new ChatHandler({
+      ai: createFakeAi({ id: 'reply-empty' }) as unknown as 藍,
+      moduleName: 'aichat',
+      history,
+      log: () => {},
+      genTextDetailed: async (aiChat) => {
+        capturedQuestion = aiChat.question;
+        return { text: '呼ばれました', metadataSuffix: '' };
+      },
+      subscribeReply: () => {},
+      later: () => {},
+    });
+
+    const result = await handler.handle(
+      exist,
+      createFakeMessage('', { id: 'reply-empty' })
+    );
+
+    expect(result.status).toBe('replied');
+    expect(capturedQuestion).toBe(
+      '（ユーザーがメンションだけで呼び出しました）'
+    );
+    expect(history.findBySessionId('sess-empty-mention')?.history?.[0]).toEqual(
+      expect.objectContaining({
+        role: 'user',
+        content: '（ユーザーがメンションだけで呼び出しました）',
+        contextOnly: true,
+      })
+    );
+  });
+
   it('wraps friend names with plain only when they contain MFM syntax', async () => {
     const db = new loki('chat-mfm-plain-test');
     const history = new ChatHistoryRepository(
