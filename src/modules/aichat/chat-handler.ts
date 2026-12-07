@@ -155,6 +155,10 @@ export class ChatHandler {
       .replace(GROUNDING_TARGET, '')
       .trim();
 
+    if (question.length === 0 && base64Files.length === 0 && msg.hasFiles) {
+      return { status: 'failed' };
+    }
+
     const isEmptyMentionInvocation =
       question.length === 0 && base64Files.length === 0;
     const modelQuestion =

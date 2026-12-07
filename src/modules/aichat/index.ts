@@ -10,6 +10,7 @@ import type Message from '@/message.js';
 import Module from '@/module.js';
 import type Stream from '@/stream.js';
 import includes from '@/utils/includes.js';
+import { hasLeadingMentionOf } from '@/utils/mentions.js';
 import {
   AffinityStore,
   formatAffinityPromptContext,
@@ -874,7 +875,16 @@ export default class extends Module {
     // ノート全体を見ると、botのユーザー名がaiNameと一致する場合に
     // `@bot remind 〜` 等の他モジュールのコマンドまで横取りしてしまう。
     const keywords = [this.name, ...(config.bot.names ?? [])];
-    if (!includes(msg.extractedText, keywords)) {
+    const isBareLeadingBotMention =
+      !msg.isChat &&
+      msg.text != null &&
+      msg.extractedText === '' &&
+      hasLeadingMentionOf(
+        msg.text,
+        this.ai.account.username,
+        new URL(config.server.host).host
+      );
+    if (!isBareLeadingBotMention && !includes(msg.extractedText, keywords)) {
       return false;
     }
     this.log('AiChat requested');

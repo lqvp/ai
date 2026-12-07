@@ -1,10 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
+import { initConfig } from '../src/config/index.js';
 import Message from '../src/message.js';
 import type { Note, User } from '../src/misskey/types.js';
 import {
   extractLeadingMentions,
   hasLeadingMentionOf,
 } from '../src/utils/mentions.js';
+import { resolveTestConfig } from './test-config.js';
+
+initConfig(
+  resolveTestConfig({
+    host: 'https://misskey.vip',
+    i: 'token',
+    master: 'master',
+  })
+);
 
 function makeUser(id: string): User {
   return {
@@ -125,15 +135,27 @@ describe('leading mention parsing', () => {
       id: 'note-extract',
       userId: user.id,
       user,
-      text: '@me @ai hello',
+      text: '@me @bot hello',
       replyId: null,
       renoteId: null,
       visibility: 'public',
     } as Note;
 
-    expect(new Message(ai as never, note, false).extractedText).toBe('hello');
+    expect(new Message(ai as never, note, false).extractedText).toBe(
+      '@me hello'
+    );
 
-    note.text = '@ai';
+    note.text = '@bot';
     expect(new Message(ai as never, note, false).extractedText).toBe('');
+
+    const chatMessage = {
+      id: 'chat-extract',
+      fromUser: user,
+      fromUserId: user.id,
+      text: '@alice の投稿について教えて',
+    };
+    expect(new Message(ai as never, chatMessage, true).extractedText).toBe(
+      '@alice の投稿について教えて'
+    );
   });
 });
