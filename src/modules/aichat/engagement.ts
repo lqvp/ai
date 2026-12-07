@@ -1,6 +1,7 @@
 import type { HandlerResult } from '@/ai.js';
 import config from '@/config/index.js';
 import type Message from '@/message.js';
+import { extractLeadingMentions } from '@/utils/mentions.js';
 import { type AffinityStore, normalizeAcct } from './affinity-store.js';
 
 type UserRef = {
@@ -38,10 +39,13 @@ export function isBlockedAichatUser(user: UserRef): boolean {
   });
 }
 
-export function normalizedCommandText(msg: Message): string {
+export function commandTextWithoutLeadingMentions(msg: Message): string {
   if (msg.text == null) return '';
-  return (msg.extractedText ?? msg.text)
-    .trim()
+  return extractLeadingMentions(msg.extractedText ?? msg.text).body.trim();
+}
+
+export function normalizedCommandText(msg: Message): string {
+  return commandTextWithoutLeadingMentions(msg)
     .replace(/\s+/g, '')
     .toLowerCase();
 }

@@ -11,6 +11,7 @@ import type { User } from '../src/misskey/types.js';
 import { AffinityStore } from '../src/modules/aichat/affinity-store.js';
 import { EmojiCatalog } from '../src/modules/aichat/emoji-catalog.js';
 import {
+  commandTextWithoutLeadingMentions,
   isChatEndCommand,
   normalizedCommandText,
 } from '../src/modules/aichat/engagement.js';
@@ -159,6 +160,28 @@ describe('engagement command helpers', () => {
     expect(normalizedCommandText(chatMsg)).toBe('aichat終了');
     expect(isChatEndCommand(chatMsg)).toBe(true);
     expect(isChatEndCommand(noteMsg)).toBe(true);
+  });
+
+  it('ignores leading mentions when matching commands', () => {
+    const msg = {
+      text: '@me @bot aichat終了',
+      extractedText: '@me aichat終了',
+      isChat: false,
+    } as unknown as Message;
+
+    expect(commandTextWithoutLeadingMentions(msg)).toBe('aichat終了');
+    expect(isChatEndCommand(msg)).toBe(true);
+  });
+
+  it('does not treat leading account names containing aichat as invocation keywords', () => {
+    const msg = {
+      text: '@bot @aichat_fan お知らせです',
+      extractedText: '@aichat_fan お知らせです',
+      isChat: false,
+    } as unknown as Message;
+
+    expect(commandTextWithoutLeadingMentions(msg)).toBe('お知らせです');
+    expect(commandTextWithoutLeadingMentions(msg)).not.toContain('aichat');
   });
 });
 

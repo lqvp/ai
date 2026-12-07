@@ -28,6 +28,7 @@ import { EmojiCatalog, type EmojiCatalogItem } from './emoji-catalog.js';
 import {
   handleEngagementCommand,
   isBlockedAichatUser,
+  commandTextWithoutLeadingMentions,
   isChatEndCommand,
   shouldIgnoreBeforeLlm,
 } from './engagement.js';
@@ -884,7 +885,10 @@ export default class extends Module {
         this.ai.account.username,
         new URL(config.server.host).host
       );
-    if (!isBareLeadingBotMention && !includes(msg.extractedText, keywords)) {
+    if (
+      !isBareLeadingBotMention &&
+      !includes(commandTextWithoutLeadingMentions(msg), keywords)
+    ) {
       return false;
     }
     this.log('AiChat requested');
