@@ -144,7 +144,6 @@ export default class Message {
    */
   public get extractedText(): string {
     if (this.text == null) return '';
-    if (this.isChat) return (this.text as string).trim();
     return removeLeadingMentionsOf(
       this.text as string,
       this.ai.account.username,
