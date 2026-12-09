@@ -183,6 +183,41 @@ describe('callStructuredJson', () => {
     expect(callsAfterFallback - callsBeforeFallback).toBe(2);
   });
 
+  it('counts malformed fallback JSON as one structured failure', async () => {
+    nextResponse = {
+      choices: [{ message: { content: 'not-json-at-all' } }],
+    };
+    const userContent = [
+      { type: 'text', text: '{"candidates":[]}' },
+      {
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,aGVsbG8=' },
+      },
+    ];
+    const usagePath = join(memoryDir, 'aichat-llm-usage.json');
+    const before = JSON.parse(readFileSync(usagePath, 'utf8')) as {
+      structuredConsecutiveErrors: number;
+    };
+
+    failNextRequest = true;
+    const res = await callStructuredJson<{ ok: boolean }>({
+      openaiConfig: { baseUrl, model: 'local-glm' },
+      system: 'sys',
+      user: '{"candidates":[]}',
+      userContent,
+      maxTokens: 256,
+      parse: (obj) => (typeof obj.ok === 'boolean' ? { ok: obj.ok } : null),
+    });
+
+    expect(res).toBeNull();
+    const after = JSON.parse(readFileSync(usagePath, 'utf8')) as {
+      structuredConsecutiveErrors: number;
+    };
+    expect(
+      after.structuredConsecutiveErrors - before.structuredConsecutiveErrors
+    ).toBe(1);
+  });
+
   it('parses OpenAI-compatible content arrays from structured responses', async () => {
     nextResponse = {
       choices: [
