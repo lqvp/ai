@@ -10,10 +10,13 @@ import {
   resolveOpenaiSettings,
 } from './openai-settings.js';
 import { findMatchingBrace } from './tool-call-parser.js';
+import type { OpenaiContentPart } from './types.js';
 
 export type StructuredLlmCallOptions<T> = {
   system: string;
   user: string;
+  /** 画像などを含む場合のユーザーメッセージ本文。省略時は user の文字列のみ。 */
+  userContent?: OpenaiContentPart[];
   maxTokens: number;
   timeoutMs?: number;
   temperature?: number;
@@ -215,28 +218,50 @@ export async function callStructuredJson<T>(
       headers.Authorization = `Bearer ${settings.apiKey}`;
     }
 
-    const body: Record<string, unknown> = {
-      model: settings.model,
-      messages: [
-        { role: 'system', content: options.system },
-        { role: 'user', content: options.user },
-      ],
-      temperature,
-      max_tokens: options.maxTokens,
+    const request = async (userContent?: OpenaiContentPart[]) => {
+      const body: Record<string, unknown> = {
+        model: settings.model,
+        messages: [
+          { role: 'system', content: options.system },
+          { role: 'user', content: userContent ?? options.user },
+        ],
+        temperature,
+        max_tokens: options.maxTokens,
+      };
+
+      if (rawOpenai?.jsonMode === 'json_object') {
+        body.response_format = { type: 'json_object' };
+      }
+
+      return got
+        .post(settings.apiUrl, {
+          headers,
+          json: body,
+          responseType: 'json',
+          timeout: { request: options.timeoutMs ?? settings.timeoutMs },
+        })
+        .json<OpenaiStructuredResponse>();
     };
 
-    if (rawOpenai?.jsonMode === 'json_object') {
-      body.response_format = { type: 'json_object' };
+    let res: OpenaiStructuredResponse;
+    try {
+      res = await request(options.userContent);
+    } catch (err: unknown) {
+      if (!options.userContent) throw err;
+      log(
+        `構造化LLM画像付き呼び出しエラー、テキストのみで再試行します: ${err instanceof Error ? err.message : String(err)}`
+      );
+      try {
+        // 予算はHTTP request単位で確保するが、成否は1回の構造化呼び出しとして1回だけ記録する。
+        await acquireLlmCallBudget(log, 'structured');
+      } catch {
+        log(
+          '構造化LLM: LLM予算を確保できないためテキスト再試行をスキップします'
+        );
+        throw err;
+      }
+      res = await request();
     }
-
-    const res = await got
-      .post(settings.apiUrl, {
-        headers,
-        json: body,
-        responseType: 'json',
-        timeout: { request: options.timeoutMs ?? settings.timeoutMs },
-      })
-      .json<OpenaiStructuredResponse>();
 
     rawText = extractOpenaiContentText(res.choices?.[0]?.message?.content);
   } catch (err: unknown) {

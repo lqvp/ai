@@ -13,6 +13,8 @@ type NoteWithFiles = Partial<Note>;
 export type FetchNoteFilesOptions = {
   /** 取得したファイル URL を結果に含めるか */
   includeUrl?: boolean;
+  /** 1ノートから取得する画像数の上限 */
+  maxFiles?: number;
   /** ログ出力（省略可） */
   log?: (message: string) => void;
 };
@@ -169,6 +171,30 @@ async function fetchImageFile(
 }
 
 /**
+ * DriveFile一覧に含まれる画像を base64 化して返す。
+ * 1ファイルの取得失敗は他のファイルを止めない。
+ */
+export async function fetchImageFiles(
+  driveFiles: readonly DriveFile[],
+  options: FetchNoteFilesOptions = {}
+): Promise<Base64File[]> {
+  const { includeUrl = false, maxFiles = MAX_FILES, log } = options;
+
+  const files = driveFiles
+    .map((file) => pickImageFileInfo(file))
+    .filter((file): file is ImageFileInfo => file != null)
+    .slice(0, maxFiles);
+
+  const results = await mapWithConcurrency(
+    files,
+    MAX_CONCURRENT_FETCHES,
+    (file) => fetchImageFile(file, includeUrl, log)
+  );
+
+  return results.filter((file): file is Base64File => file != null);
+}
+
+/**
  * ノートに添付された画像を base64 化して返す。
  *
  * aichat で同じ処理が重複していたため共通化した。
@@ -179,21 +205,7 @@ export async function fetchNoteFiles(
   noteId: string,
   options: FetchNoteFilesOptions = {}
 ): Promise<Base64File[]> {
-  const { includeUrl = false, log } = options;
-
   const note = await api<NoteWithFiles>('notes/show', { noteId });
   if (!note?.files?.length) return [];
-
-  const files = note.files
-    .map((file) => pickImageFileInfo(file))
-    .filter((file): file is ImageFileInfo => file != null)
-    .slice(0, MAX_FILES);
-
-  const results = await mapWithConcurrency(
-    files,
-    MAX_CONCURRENT_FETCHES,
-    (file) => fetchImageFile(file, includeUrl, log)
-  );
-
-  return results.filter((file): file is Base64File => file != null);
+  return fetchImageFiles(note.files, options);
 }
