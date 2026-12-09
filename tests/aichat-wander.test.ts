@@ -1136,6 +1136,90 @@ describe('WanderRunner', () => {
     expect(reactions).toEqual([{ noteId: 'n-image', emoji: '👍' }]);
   });
 
+  it('does not download candidate images beyond the overall image budget', async () => {
+    const dir = createTempDir();
+    const nowMs = Date.parse('2026-11-24T12:00:00+09:00');
+    const db = new loki('wander-image-budget-test');
+    const history = new ChatHistoryRepository(
+      db.addCollection<AiChatHist>('aichatHist', {
+        indices: ['sessionId', 'postId', 'originalNoteId', 'chatUserId'],
+      })
+    );
+    const imageFile = (id: string) =>
+      ({
+        id,
+        type: 'image/png',
+        url: `https://files.example/${id}.png`,
+        thumbnailUrl: `https://files.example/${id}-thumb.png`,
+        isSensitive: false,
+      }) as DriveFile;
+    const notes = Array.from({ length: 8 }, (_, index) =>
+      makeNote({
+        id: `n-image-${index}`,
+        userId: `u-image-${index}`,
+        user: {
+          id: `u-image-${index}`,
+          username: `imageuser${index}`,
+          host: null,
+          isBot: false,
+        } as User,
+        text: null,
+        files: [imageFile(`f-${index}-1`), imageFile(`f-${index}-2`)],
+      })
+    );
+    const fetchRequests: number[] = [];
+
+    const runner = new WanderRunner({
+      api: async <T>(): Promise<T> => notes as unknown as T,
+      post: async () => ({ id: 'created-1' }) as Note,
+      react: async () => true,
+      lookupFriend: () => null,
+      isFollowing: async () => true,
+      isMasterUser: () => false,
+      fetchImages: async (files, options) => {
+        fetchRequests.push(options.maxFiles);
+        return files.slice(0, options.maxFiles).map((file, index) => ({
+          type: file.type,
+          base64: Buffer.from(`image-${index}`).toString('base64'),
+        }));
+      },
+      affinityStore: new AffinityStore({
+        filePath: join(dir, 'aichat-affinity.json'),
+        now: () => nowMs,
+      }),
+      emojiCatalog: new EmojiCatalog({
+        cacheFilePath: join(dir, 'aichat-emojis-cache.json'),
+        fetchEmojis: async () => [],
+        now: () => nowMs,
+      }),
+      playbookLoader: new PlaybookLoader({
+        filePath: join(dir, 'PLAYBOOK.md'),
+      }),
+      wanderStore: new WanderStore({
+        filePath: join(dir, 'aichat-wander.json'),
+        now: () => nowMs,
+      }),
+      history,
+      subscribeReply: () => {},
+      selfUserId: 'self-ai',
+      config: {
+        timelines: ['local'],
+        replyProbability: 0,
+        postProbability: 0,
+        maxReactionsPerRun: 1,
+      },
+      now: () => nowMs,
+      rng: () => 0.25,
+      callLlm: async () => ({ reactions: [], reply: null, post: null }),
+    });
+
+    await runner.runWanderNow();
+
+    expect(fetchRequests).toHaveLength(6);
+    expect(fetchRequests.reduce((sum, count) => sum + count, 0)).toBe(12);
+    expect(Math.max(...fetchRequests)).toBeLessThanOrEqual(2);
+  });
+
   it('forwards minRunsPerHour and maxRunsPerHour from WanderRunner.runTick()', async () => {
     const nowMs = Date.parse('2026-11-24T12:00:00+09:00');
     const makeRunner = (

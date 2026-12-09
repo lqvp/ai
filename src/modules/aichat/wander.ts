@@ -594,23 +594,61 @@ export class WanderRunner {
     }
 
     const fetchImages = this.deps.fetchImages ?? fetchImageFiles;
-    const imageFetchPromise = mapWithConcurrency(
-      picked.filter((candidate) =>
-        candidate.note.files?.some((file) => isImageAttachment(file))
-      ),
-      MAX_IMAGE_FETCH_CONCURRENCY,
-      async (candidate) => {
-        try {
-          candidate.images = await fetchImages(candidate.note.files ?? [], {
-            maxFiles: MAX_IMAGES_PER_CANDIDATE,
-          });
-        } catch (err: unknown) {
-          this.log(
-            `TL巡回画像取得エラー(${candidate.note.id}): ${err instanceof Error ? err.message : String(err)}`
-          );
-        }
-      }
+    const imageCandidates = picked.filter((candidate) =>
+      candidate.note.files?.some((file) => isImageAttachment(file))
     );
+    const imageFetchPromise = (async () => {
+      let remainingImageBudget = MAX_TOTAL_IMAGES;
+      let nextCandidateIndex = 0;
+
+      while (
+        remainingImageBudget > 0 &&
+        nextCandidateIndex < imageCandidates.length
+      ) {
+        const batch: Array<{
+          candidate: PreparedCandidate;
+          maxFiles: number;
+        }> = [];
+        let reservedFiles = 0;
+
+        while (
+          batch.length < MAX_IMAGE_FETCH_CONCURRENCY &&
+          nextCandidateIndex < imageCandidates.length &&
+          reservedFiles < remainingImageBudget
+        ) {
+          const maxFiles = Math.min(
+            MAX_IMAGES_PER_CANDIDATE,
+            remainingImageBudget - reservedFiles
+          );
+          batch.push({
+            candidate: imageCandidates[nextCandidateIndex],
+            maxFiles,
+          });
+          reservedFiles += maxFiles;
+          nextCandidateIndex += 1;
+        }
+
+        await mapWithConcurrency(
+          batch,
+          MAX_IMAGE_FETCH_CONCURRENCY,
+          async ({ candidate, maxFiles }) => {
+            try {
+              candidate.images = (
+                await fetchImages(candidate.note.files ?? [], { maxFiles })
+              ).slice(0, maxFiles);
+            } catch (err: unknown) {
+              this.log(
+                `TL巡回画像取得エラー(${candidate.note.id}): ${err instanceof Error ? err.message : String(err)}`
+              );
+            }
+          }
+        );
+        remainingImageBudget -= batch.reduce(
+          (sum, item) => sum + item.candidate.images.length,
+          0
+        );
+      }
+    })();
 
     const [playbookText, taskInstructions] = await Promise.all([
       this.deps.playbookLoader.load(),
@@ -619,12 +657,6 @@ export class WanderRunner {
         : Promise.resolve(DEFAULT_PROMPT_TEMPLATES.wander),
     ]);
     await imageFetchPromise;
-
-    let remainingImageBudget = MAX_TOTAL_IMAGES;
-    for (const candidate of picked) {
-      candidate.images = candidate.images.slice(0, remainingImageBudget);
-      remainingImageBudget -= candidate.images.length;
-    }
 
     const combinedContext = picked.map((c) => c.note.text ?? '').join('\n');
     const emojiPalette = await this.deps.emojiCatalog.selectPalette(
