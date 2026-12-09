@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import loki from 'lokijs';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PostParam } from '../src/api/APIClient.js';
-import type { Note, User } from '../src/misskey/types.js';
+import type { DriveFile, Note, User } from '../src/misskey/types.js';
 import { AffinityStore } from '../src/modules/aichat/affinity-store.js';
 import { EmojiCatalog } from '../src/modules/aichat/emoji-catalog.js';
 import {
@@ -982,6 +982,158 @@ describe('WanderRunner', () => {
     );
     expect(carolAffinity.score).toBe(1);
     expect(carolAffinity.notes).toBe('');
+  });
+
+  it('passes timeline neighbor context and candidate images to the wander LLM', async () => {
+    const dir = createTempDir();
+    const nowMs = Date.parse('2026-11-24T12:00:00+09:00');
+    const db = new loki('wander-media-context-test');
+    const history = new ChatHistoryRepository(
+      db.addCollection<AiChatHist>('aichatHist', {
+        indices: ['sessionId', 'postId', 'originalNoteId', 'chatUserId'],
+      })
+    );
+
+    const imageFile = (id: string, comment: string) =>
+      ({
+        id,
+        type: 'image/png',
+        url: `https://files.example/${id}.png`,
+        thumbnailUrl: `https://files.example/${id}-thumb.png`,
+        comment,
+        name: `${id}.png`,
+        isSensitive: false,
+      }) as DriveFile;
+
+    const notes: Note[] = [
+      makeNote({ id: 'n-newer-2', text: 'newer farthest' }),
+      makeNote({
+        id: 'n-newer-restricted',
+        text: 'followers only secret',
+        visibility: 'followers',
+      }),
+      makeNote({ id: 'n-newer-1', text: 'newer nearest' }),
+      makeNote({
+        id: 'n-image',
+        userId: 'u-image',
+        user: {
+          id: 'u-image',
+          username: 'imageuser',
+          host: null,
+          isBot: false,
+          name: 'Image User',
+        } as User,
+        text: null,
+        files: [
+          imageFile('f1', '猫の写真'),
+          imageFile('f2', '別角度の猫'),
+          imageFile('f3', '省略される猫'),
+        ],
+      }),
+      makeNote({ id: 'n-older-1', text: 'older nearest' }),
+      makeNote({ id: 'n-older-2', text: 'older farthest' }),
+    ];
+
+    const reactions: Array<{ noteId: string; emoji: string }> = [];
+    const fetchedFileCounts: number[] = [];
+
+    const runner = new WanderRunner({
+      api: async <T>(): Promise<T> => notes as unknown as T,
+      post: async () => ({ id: 'created-1' }) as Note,
+      react: async (noteId, emoji) => {
+        reactions.push({ noteId, emoji });
+        return true;
+      },
+      lookupFriend: () => null,
+      isFollowing: async () => true,
+      isMasterUser: () => false,
+      fetchImages: async (files, options) => {
+        fetchedFileCounts.push(files.length);
+        expect(options.maxFiles).toBe(2);
+        return files.slice(0, options.maxFiles).map((file, index) => ({
+          type: file.type,
+          base64: Buffer.from(`image-${index}`).toString('base64'),
+        }));
+      },
+      affinityStore: new AffinityStore({
+        filePath: join(dir, 'aichat-affinity.json'),
+        now: () => nowMs,
+      }),
+      emojiCatalog: new EmojiCatalog({
+        cacheFilePath: join(dir, 'aichat-emojis-cache.json'),
+        fetchEmojis: async () => [],
+        now: () => nowMs,
+      }),
+      playbookLoader: new PlaybookLoader({
+        filePath: join(dir, 'PLAYBOOK.md'),
+      }),
+      wanderStore: new WanderStore({
+        filePath: join(dir, 'aichat-wander.json'),
+        now: () => nowMs,
+      }),
+      history,
+      subscribeReply: () => {},
+      selfUserId: 'self-ai',
+      config: {
+        timelines: ['local'],
+        replyProbability: 0,
+        postProbability: 0,
+        maxReactionsPerRun: 1,
+      },
+      now: () => nowMs,
+      rng: () => 0.25,
+      callLlm: async (_sys, userPayload, userContent) => {
+        const parsed = JSON.parse(userPayload) as {
+          candidates: Array<{
+            index: number;
+            acct: string;
+            timeline_context?: { newer: string[]; older: string[] };
+            images?: {
+              total_count: number;
+              included_count: number;
+              omitted_count: number;
+              descriptions: Array<{ comment?: string; name?: string }>;
+            };
+          }>;
+        };
+        const target = parsed.candidates.find((c) => c.acct === '@imageuser');
+        expect(target).toBeDefined();
+        expect(target?.timeline_context).toEqual({
+          newer: ['@alice: newer nearest', '@alice: newer farthest'],
+          older: ['@alice: older nearest', '@alice: older farthest'],
+        });
+        expect(target?.images).toMatchObject({
+          total_count: 3,
+          included_count: 2,
+          omitted_count: 1,
+        });
+        expect(target?.images?.descriptions[0]).toMatchObject({
+          comment: '猫の写真',
+          name: 'f1.png',
+        });
+
+        const imageParts = (userContent ?? []).filter(
+          (part) => part.type === 'image_url'
+        );
+        expect(imageParts).toHaveLength(2);
+        const label = (userContent ?? []).find(
+          (part) =>
+            part.type === 'text' && part.text?.includes('候補index') === true
+        );
+        expect(label?.text).toContain(`候補index ${target?.index}`);
+
+        return {
+          reactions: [{ index: target!.index, emoji: '👍' }],
+          reply: null,
+          post: null,
+        };
+      },
+    });
+
+    await runner.runWanderNow();
+
+    expect(fetchedFileCounts).toEqual([3]);
+    expect(reactions).toEqual([{ noteId: 'n-image', emoji: '👍' }]);
   });
 
   it('forwards minRunsPerHour and maxRunsPerHour from WanderRunner.runTick()', async () => {
