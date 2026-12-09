@@ -156,6 +156,11 @@ describe('callStructuredJson', () => {
     }>;
     expect(messages[1].content).toEqual(userContent);
 
+    const usagePath = join(memoryDir, 'aichat-llm-usage.json');
+    const callsBeforeFallback = (
+      JSON.parse(readFileSync(usagePath, 'utf8')) as { calls: number }
+    ).calls;
+
     failNextRequest = true;
     const fallbackRes = await callStructuredJson<{ ok: boolean }>({
       openaiConfig: { baseUrl, model: 'local-glm' },
@@ -172,6 +177,10 @@ describe('callStructuredJson', () => {
       content: unknown;
     }>;
     expect(fallbackMessages[1].content).toBe('{"candidates":[]}');
+    const callsAfterFallback = (
+      JSON.parse(readFileSync(usagePath, 'utf8')) as { calls: number }
+    ).calls;
+    expect(callsAfterFallback - callsBeforeFallback).toBe(2);
   });
 
   it('parses OpenAI-compatible content arrays from structured responses', async () => {

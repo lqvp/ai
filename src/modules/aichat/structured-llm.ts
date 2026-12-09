@@ -198,13 +198,21 @@ export async function callStructuredJson<T>(
   const log = options.log ?? (() => {});
   const temperature = options.temperature ?? 0.2;
 
-  let recordOutcome: LlmOutcomeRecorder;
+  const outcomeRecorders: LlmOutcomeRecorder[] = [];
   try {
-    recordOutcome = await acquireLlmCallBudget(log, 'structured');
+    outcomeRecorders.push(await acquireLlmCallBudget(log, 'structured'));
   } catch {
     // acquire 側で構造化ログ済み。構造化呼び出しは失敗時 null 契約なので抑制する。
     return null;
   }
+  const recordOutcome = async (
+    success: boolean,
+    failureKind?: Parameters<LlmOutcomeRecorder>[1]
+  ) => {
+    for (const recorder of outcomeRecorders) {
+      await recorder(success, failureKind);
+    }
+  };
 
   let rawText = '';
 
@@ -251,6 +259,14 @@ export async function callStructuredJson<T>(
       log(
         `構造化LLM画像付き呼び出しエラー、テキストのみで再試行します: ${err instanceof Error ? err.message : String(err)}`
       );
+      try {
+        outcomeRecorders.push(await acquireLlmCallBudget(log, 'structured'));
+      } catch {
+        log(
+          '構造化LLM: LLM予算を確保できないためテキスト再試行をスキップします'
+        );
+        throw err;
+      }
       res = await request();
     }
 
