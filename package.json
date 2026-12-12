@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@iarna/toml": "2.2.5",
-    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/client": "2.5.0",
     "@napi-rs/canvas": "1.2.1",
     "@sentry/node": "11.23.0",
     "chalk": "6.0.1",
