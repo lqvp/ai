@@ -207,8 +207,8 @@ importers:
         specifier: 5.12.1
         version: 5.12.1
       got:
-        specifier: 16.2.0
-        version: 16.2.0
+        specifier: 16.3.1
+        version: 16.3.1
       lokijs:
         specifier: 1.5.12
         version: 1.5.12
@@ -1277,8 +1277,8 @@ packages:
     resolution: {integrity: sha512-jhIXaOzy1sb8IyocaruWSn1TjmnBVs8Ayhcy83rmxNJ8q2uWKCAj3CnJY+KpGSXCueAPc0i05kVvVKtP1t9S3g==}
     engines: {node: '>=10'}
 
-  got@16.2.0:
-    resolution: {integrity: sha512-aOgWdlVL/pipu3Cqr9okwOdRZPsWwntgTup+eTn2fE1k4vky6oybjVUZxCSdAfOJkSxoyGKcGlgxf2+LcPdgVg==}
+  got@16.3.1:
+    resolution: {integrity: sha512-H3SyD3m+Fi6JFZumyYcoFsHBwQe0XJCjehROEK58rG9RYsKDjdAafvCuLJUCN8UkmeRSlGbm+ggO5s6pcMs75Q==}
     engines: {node: '>=22'}
 
   has-flag@3.0.0:
@@ -2597,7 +2597,7 @@ snapshots:
       merge2: 1.4.1
       slash: 3.0.0
 
-  got@16.2.0:
+  got@16.3.1:
     dependencies:
       '@sindresorhus/is': 8.1.0
       byte-counter: 0.1.0
