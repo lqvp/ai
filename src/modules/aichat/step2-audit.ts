@@ -118,7 +118,15 @@ export class Step2AuditCoordinator {
     turnSeq: number,
     options: { react: boolean }
   ): Promise<string | null> {
-    if (config.aichat?.audit?.enabled === false) return null;
+    const clearLingeringPresence = async () => {
+      if (!msg.isChat && !this.toolReactedNoteIds.has(msg.id)) {
+        await this.deps.replaceReaction?.(msg.id, null, async () => {});
+      }
+    };
+    if (config.aichat?.audit?.enabled === false) {
+      await clearLingeringPresence();
+      return null;
+    }
     try {
       const allowReaction =
         options.react && !msg.isChat && !this.toolReactedNoteIds.has(msg.id);
@@ -131,9 +139,7 @@ export class Step2AuditCoordinator {
         { allowReaction }
       );
       if (!allowReaction || !validated) {
-        if (!msg.isChat && !this.toolReactedNoteIds.has(msg.id)) {
-          await this.deps.replaceReaction?.(msg.id, null, async () => {});
-        }
+        await clearLingeringPresence();
         return null;
       }
 
@@ -159,6 +165,7 @@ export class Step2AuditCoordinator {
       this.deps.log(
         `Step2監査処理エラー: ${err instanceof Error ? err.message : String(err)}`
       );
+      await clearLingeringPresence();
       return null;
     }
   }

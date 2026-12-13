@@ -23,13 +23,16 @@ const SEARCH_TOOL_PATTERN =
  * 完了後の感情リアクション付与（Step 2）と衝突しないよう差し替えを一元化する（P-03）。
  *
  * Misskeyは1ユーザー1ノートにつき1リアクション制約があるため、
- * 思考中リアクション付与済みのノートは `replaceReaction` で安全に差し替え/解除する。
- * 失敗しても本応答を一切ブロックしない（非ブロッキング）。
+ * ノート単位の直列キューと世代番号（epoch）で並行 create/delete 競合と取り残しを防ぐ。
  */
 export class PresenceSignaler {
   /** 思考中リアクションを付与したノートID -> 付与済み絵文字 */
   private readonly activeReactions = new Map<string, string>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** ノート単位のリアクション操作直列化キュー */
+  private readonly queues = new Map<string, Promise<void>>();
+  /** clear/replace 発火時の世代番号（古い世代の apply は自動スキップ） */
+  private readonly epochs = new Map<string, number>();
 
   constructor(private readonly deps: PresenceSignalerDeps) {}
 
@@ -37,11 +40,14 @@ export class PresenceSignaler {
   public startThinking(noteId: string, isChat: boolean): void {
     if (isChat || !this.isAvailable()) return;
     this.cancelTimer(noteId);
+    const epoch = this.epochs.get(noteId) ?? 0;
     const delayMs = this.deps.getConfig()?.delayMs ?? 2200;
     const emoji = this.deps.getConfig()?.thinkingEmoji ?? '👀';
     const timer = setTimeout(() => {
       this.timers.delete(noteId);
-      void this.applyPresenceReaction(noteId, emoji);
+      void this.enqueue(noteId, () =>
+        this.applyPresenceReaction(noteId, emoji, epoch)
+      );
     }, delayMs);
     this.timers.set(noteId, timer);
   }
@@ -55,8 +61,11 @@ export class PresenceSignaler {
     if (isChat || !this.isAvailable()) return;
     if (!SEARCH_TOOL_PATTERN.test(toolName)) return;
     this.cancelTimer(noteId);
+    const epoch = this.epochs.get(noteId) ?? 0;
     const emoji = this.deps.getConfig()?.searchingEmoji ?? '🔍';
-    void this.applyPresenceReaction(noteId, emoji);
+    void this.enqueue(noteId, () =>
+      this.applyPresenceReaction(noteId, emoji, epoch)
+    );
   }
 
   /** 思考完了時にタイマーを停止する（リアクション自体は後続の差し替え/解除に任せる）。 */
@@ -67,16 +76,19 @@ export class PresenceSignaler {
   /** 思考中リアクションが付与されていれば無音で解除する（`[[IGNORE]]` や中断時用）。 */
   public async clearPresenceReaction(noteId: string): Promise<void> {
     this.cancelTimer(noteId);
-    const existing = this.activeReactions.get(noteId);
-    if (!existing) return;
-    this.activeReactions.delete(noteId);
-    try {
-      await this.deps.api('notes/reactions/delete', { noteId });
-    } catch (err: unknown) {
-      this.deps.log?.(
-        `思考中リアクション解除をスキップしました: ${err instanceof Error ? err.message : String(err)}`
-      );
-    }
+    this.bumpEpoch(noteId);
+    await this.enqueue(noteId, async () => {
+      const existing = this.activeReactions.get(noteId);
+      if (!existing) return;
+      this.activeReactions.delete(noteId);
+      try {
+        await this.deps.api('notes/reactions/delete', { noteId });
+      } catch (err: unknown) {
+        this.deps.log?.(
+          `思考中リアクション解除をスキップしました: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    });
   }
 
   /**
@@ -89,28 +101,31 @@ export class PresenceSignaler {
     createReaction: (emoji: string) => Promise<void>
   ): Promise<void> {
     this.cancelTimer(noteId);
-    const prevEmoji = this.activeReactions.get(noteId);
-    if (prevEmoji) {
-      this.activeReactions.delete(noteId);
-      if (nextEmoji === prevEmoji) {
-        return;
+    this.bumpEpoch(noteId);
+    await this.enqueue(noteId, async () => {
+      const prevEmoji = this.activeReactions.get(noteId);
+      if (prevEmoji) {
+        this.activeReactions.delete(noteId);
+        if (nextEmoji === prevEmoji) {
+          return;
+        }
+        try {
+          await this.deps.api('notes/reactions/delete', { noteId });
+        } catch (err: unknown) {
+          this.deps.log?.(
+            `思考中リアクション差し替え前の削除に失敗しました: ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
       }
+      if (!nextEmoji) return;
       try {
-        await this.deps.api('notes/reactions/delete', { noteId });
+        await createReaction(nextEmoji);
       } catch (err: unknown) {
         this.deps.log?.(
-          `思考中リアクション差し替え前の削除に失敗しました: ${err instanceof Error ? err.message : String(err)}`
+          `最終リアクション付与に失敗しました: ${err instanceof Error ? err.message : String(err)}`
         );
       }
-    }
-    if (!nextEmoji) return;
-    try {
-      await createReaction(nextEmoji);
-    } catch (err: unknown) {
-      this.deps.log?.(
-        `最終リアクション付与に失敗しました: ${err instanceof Error ? err.message : String(err)}`
-      );
-    }
+    });
   }
 
   public hasActivePresence(noteId: string): boolean {
@@ -119,6 +134,24 @@ export class PresenceSignaler {
 
   private isAvailable(): boolean {
     return this.deps.isEnabled() && this.deps.getConfig()?.enabled === true;
+  }
+
+  private bumpEpoch(noteId: string): number {
+    const next = (this.epochs.get(noteId) ?? 0) + 1;
+    this.epochs.set(noteId, next);
+    return next;
+  }
+
+  private enqueue(noteId: string, task: () => Promise<void>): Promise<void> {
+    const prev = this.queues.get(noteId) ?? Promise.resolve();
+    const run = prev.then(task, task);
+    const tail = run.finally(() => {
+      if (this.queues.get(noteId) === tail) {
+        this.queues.delete(noteId);
+      }
+    });
+    this.queues.set(noteId, tail);
+    return run;
   }
 
   private cancelTimer(noteId: string): void {
@@ -131,14 +164,17 @@ export class PresenceSignaler {
 
   private async applyPresenceReaction(
     noteId: string,
-    emoji: string
+    emoji: string,
+    expectedEpoch: number
   ): Promise<void> {
+    if ((this.epochs.get(noteId) ?? 0) !== expectedEpoch) return;
     const current = this.activeReactions.get(noteId);
     if (current === emoji) return;
     try {
       if (current) {
         await this.deps.api('notes/reactions/delete', { noteId });
       }
+      if ((this.epochs.get(noteId) ?? 0) !== expectedEpoch) return;
       await this.deps.api('notes/reactions/create', {
         noteId,
         reaction: emoji,

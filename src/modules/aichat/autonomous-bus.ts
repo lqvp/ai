@@ -245,7 +245,8 @@ export class AutonomousEventBus {
   public async markConsumed(
     memoryId: string,
     userId: string,
-    outcome: 'followed_up' | 'ignored_by_user'
+    outcome: 'followed_up' | 'ignored_by_user',
+    options: { recordBudget?: boolean } = {}
   ): Promise<void> {
     const nowMs = this.now();
     const today = todayKey(new Date(nowMs));
@@ -268,7 +269,7 @@ export class AutonomousEventBus {
       return { next, result: undefined };
     });
 
-    if (outcome === 'followed_up') {
+    if (outcome === 'followed_up' && options.recordBudget !== false) {
       this.deps.safety.recordAutonomousAction(userId, nowMs);
     }
 

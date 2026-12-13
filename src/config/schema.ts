@@ -1409,6 +1409,15 @@ function validateAichatFeatureSection(
         'aichat.wander.minRunsPerHour は maxRunsPerHour 以下で指定してください'
       );
     }
+    validateRange(
+      wander,
+      'maxPollsPerDay',
+      'aichat.wander',
+      0,
+      10,
+      issues,
+      true
+    );
   }
 
   if (isObject(aichat.reactionFollowUp)) {

@@ -305,6 +305,13 @@ export default class extends Module {
         if (toolsConfig?.enabled === false) return null;
         return {
           api: async (endpoint: string, param?: Record<string, unknown>) => {
+            if (
+              endpoint === 'notes/reactions/create' &&
+              typeof param?.noteId === 'string'
+            ) {
+              // 思考中リアクションとMisskeyの1ユーザー1リアクション制約が衝突しないよう先に解除する
+              await this.presenceSignaler.clearPresenceReaction(param.noteId);
+            }
             const result = await this.ai.api(endpoint, param);
             if (
               endpoint === 'notes/reactions/create' &&
@@ -445,9 +452,21 @@ export default class extends Module {
       eventBus: this.eventBus,
       getKiatsuSummary: () => {
         const kiatsuMod = this.ai.modules.find((m) => m.name === 'kiatsu') as
-          | { getCurrentPressureSummary?: () => string | null }
+          | {
+              getCurrentPressureSummary?: () => {
+                locationName?: string;
+                delta3h: number | null;
+                alerting: boolean;
+                observedAtLocal: string | null;
+              } | null;
+            }
           | undefined;
-        return kiatsuMod?.getCurrentPressureSummary?.() ?? null;
+        const summary = kiatsuMod?.getCurrentPressureSummary?.();
+        if (!summary || summary.delta3h == null) return null;
+        const loc = summary.locationName ?? '設定地点';
+        const sign = summary.delta3h >= 0 ? '+' : '';
+        const status = summary.alerting ? '低気圧注意・急降下中' : '通常範囲';
+        return `${loc}の直近3時間気圧変化: ${sign}${summary.delta3h.toFixed(1)}hPa（${status}）`;
       },
       config: {
         timelines: config.aichat?.wander?.timelines,
@@ -487,6 +506,7 @@ export default class extends Module {
         this.subscribeReply(key, isChat, noteId, data),
       postNotPublic: config.posting.forceNonPublic,
       affinityEnabled: config.aichat?.affinity?.enabled !== false,
+      safety: this.safetyController,
       stateStore: createReactionFollowUpStateStore(
         path.join(memoryDir, 'aichat-reaction-followup.json'),
         { log: (m) => this.log(m) }
@@ -576,9 +596,12 @@ export default class extends Module {
       return;
     }
     void this.reactionFollowUp.handleNotification(notification).catch((err) => {
-      this.log(
-        `リアクション通知処理エラー: ${err instanceof Error ? err.message : String(err)}`
+      const errMsg = err instanceof Error ? err.message : String(err);
+      this.safetyController.recordGuardrailTrip(
+        'reaction_followup_error',
+        errMsg
       );
+      this.log(`リアクション通知処理エラー: ${errMsg}`);
     });
   }
 
@@ -847,13 +870,28 @@ export default class extends Module {
       );
       result =
         outcome.status === 'aborted' ? { status: 'aborted' } : outcome.value;
+    } catch (err: unknown) {
+      await this.presenceSignaler.clearPresenceReaction(msg.id);
+      throw err;
     } finally {
       this.presenceSignaler.stopThinkingTimer(msg.id);
     }
 
-    if (result.status === 'aborted') {
+    if (result.status === 'parent_deleted') {
       await this.presenceSignaler.clearPresenceReaction(msg.id);
       discardUnansweredSession();
+      return { reaction: null, immediate: true };
+    }
+
+    if (result.status === 'aborted') {
+      await this.presenceSignaler.clearPresenceReaction(msg.id);
+      // 後続の割り込みターンが待機中ならセッションを破棄せず引き継ぐ
+      const hasSupersedingTurn =
+        this.sessionLifecycle.hasActiveOrQueuedTurn(turnKey) ||
+        this.turnController.isBusy(turnKey);
+      if (!hasSupersedingTurn) {
+        discardUnansweredSession();
+      }
       return { reaction: null, immediate: true };
     }
 
@@ -1304,7 +1342,10 @@ export default class extends Module {
                   turnNotices.length > 0 ? turnNotices.join('\n') : undefined,
                 discardIfUnanswered,
                 mergedText: coalescedMergedText,
-                sessionLockKey: lockKey,
+                sessionLockKey:
+                  resolution.isBranch && executionSession.sessionId
+                    ? executionSession.sessionId
+                    : lockKey,
               });
             };
 

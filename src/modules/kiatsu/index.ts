@@ -944,30 +944,43 @@ export default class extends Module<KiatsuData> {
         },
         risk: 'read',
         execute: async () => {
-          await this.ensureFreshForMention();
-          const snapshot = this.captureSnapshot();
-          const fresh = this.isSnapshotFresh(snapshot);
-          if (!fresh || snapshot.delta3h === null) {
+          if (!this.alertOptions) {
             return {
               status: 'error',
-              summary: '最新の気圧データを取得できませんでした。',
+              summary: '気圧監視モジュールが初期化されていません。',
             };
           }
-          const loc = this.displayLocationName ?? '設定地点';
-          const deltaText = `${snapshot.delta3h >= 0 ? '+' : ''}${snapshot.delta3h.toFixed(1)}hPa`;
-          const alertText = this.alertState.alerting
-            ? '低気圧注意・急降下中'
-            : '通常範囲';
-          return {
-            status: 'ok',
-            summary: `${loc}の直近3時間気圧変化は ${deltaText}（${alertText}、観測: ${snapshot.observedAtLocal ?? '不明'}）です。`,
-            data: {
-              locationName: this.displayLocationName,
-              delta3h: snapshot.delta3h,
-              alerting: this.alertState.alerting,
-              observedAtLocal: snapshot.observedAtLocal,
-            },
-          };
+          try {
+            await this.ensureFreshForMention();
+            const snapshot = this.captureSnapshot();
+            const fresh = this.isSnapshotFresh(snapshot);
+            if (!fresh || snapshot.delta3h === null) {
+              return {
+                status: 'error',
+                summary: '最新の気圧データを取得できませんでした。',
+              };
+            }
+            const loc = this.displayLocationName ?? '設定地点';
+            const deltaText = `${snapshot.delta3h >= 0 ? '+' : ''}${snapshot.delta3h.toFixed(1)}hPa`;
+            const alertText = this.alertState.alerting
+              ? '低気圧注意・急降下中'
+              : '通常範囲';
+            return {
+              status: 'ok',
+              summary: `${loc}の直近3時間気圧変化は ${deltaText}（${alertText}、観測: ${snapshot.observedAtLocal ?? '不明'}）です。`,
+              data: {
+                locationName: this.displayLocationName,
+                delta3h: snapshot.delta3h,
+                alerting: this.alertState.alerting,
+                observedAtLocal: snapshot.observedAtLocal,
+              },
+            };
+          } catch (err: unknown) {
+            return {
+              status: 'error',
+              summary: `気圧情報の取得に失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+            };
+          }
         },
       },
     ];

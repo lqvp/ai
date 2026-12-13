@@ -326,7 +326,22 @@ describe('P-01 & P-02: SessionTurnController & Parent Note Verification', () => 
     expect(controller.tryAbortGenerating('sess-2', 1)).toBe(true);
     expect(await gen1).toEqual({ status: 'aborted' });
 
-    // 2. COMMITTING phase cannot be aborted
+    // 2. Second abort on same session hits maxAbortRetries=1 and is rejected (no livelock)
+    let resolveGen1b: (() => void) | undefined;
+    const gen1b = controller.runAbortableGeneration('sess-2', async () => {
+      await new Promise<void>((resolve) => {
+        resolveGen1b = resolve;
+      });
+      return 'completed-after-cap';
+    });
+    expect(controller.tryAbortGenerating('sess-2', 1)).toBe(false);
+    resolveGen1b?.();
+    expect(await gen1b).toEqual({
+      status: 'completed',
+      value: 'completed-after-cap',
+    });
+
+    // 3. COMMITTING phase cannot be aborted
     let releaseCommit: (() => void) | undefined;
     const gen2 = controller.runAbortableGeneration(
       'sess-3',
@@ -342,6 +357,49 @@ describe('P-01 & P-02: SessionTurnController & Parent Note Verification', () => 
     expect(controller.tryAbortGenerating('sess-3', 2)).toBe(false);
     releaseCommit?.();
     expect(await gen2).toEqual({ status: 'completed', value: 'posted' });
+  });
+
+  it('does not clobber COLLECTING state when an aborted GENERATING turn exits', async () => {
+    vi.useFakeTimers();
+    const controller = new SessionTurnController({ now: () => Date.now() });
+    const cfg = {
+      coalesceWindowMs: 500,
+      coalesceMaxWaitMs: 2000,
+      maxAbortRetries: 2,
+    };
+
+    let finishAborted: (() => void) | undefined;
+    const gen = controller.runAbortableGeneration('sess-race', async () => {
+      await new Promise<void>((resolve) => {
+        finishAborted = resolve;
+      });
+      return 'ignored';
+    });
+
+    expect(controller.tryAbortGenerating('sess-race', 2)).toBe(true);
+    const p1 = controller.collectOrCoalesce(
+      'sess-race',
+      makeMockMessage('m1', 'まず1通目'),
+      cfg
+    );
+
+    // Aborted turn finishes while m1 is still in COLLECTING
+    finishAborted?.();
+    expect(await gen).toEqual({ status: 'aborted' });
+    expect(controller.getPhase('sess-race')).toBe('COLLECTING');
+
+    vi.advanceTimersByTime(200);
+    const p2 = controller.collectOrCoalesce(
+      'sess-race',
+      makeMockMessage('m2', '続けて2通目'),
+      cfg
+    );
+    vi.advanceTimersByTime(800);
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toBeNull();
+    expect(r2?.wasCoalesced).toBe(true);
+    expect(r2?.mergedText).toBe('まず1通目\n続けて2通目');
   });
 
   it('silently aborts on 404/NO_SUCH_NOTE but continues on transient 503', async () => {
@@ -524,7 +582,7 @@ describe('P-07: AutonomousEventBus', () => {
 });
 
 describe('P-06 & P-10: Kiatsu capability, Wander poll parser, and Memory age_hint', () => {
-  it('exposes kiatsu_status as read-only capability', () => {
+  it('exposes kiatsu_status as read-only capability and handles uninitialized execute safely', async () => {
     initConfig(
       resolveTestConfig({
         server: { host: 'https://example.com' },
@@ -536,16 +594,22 @@ describe('P-06 & P-10: Kiatsu capability, Wander poll parser, and Memory age_hin
     expect(caps).toHaveLength(1);
     expect(caps[0]?.name).toBe('kiatsu_status');
     expect(caps[0]?.risk).toBe('read');
+
+    const res = await caps[0]!.execute(
+      {},
+      {} as Parameters<NonNullable<(typeof caps)[0]>['execute']>[1]
+    );
+    expect(res.status).toBe('error');
   });
 
-  it('parses valid wander poll and drops invalid 1-choice poll', () => {
+  it('parses valid wander poll, deduplicates choices, and drops invalid 1-choice poll', () => {
     const valid = parseWanderDecision(
       {
         reactions: [],
         reply: null,
         post: {
           text: '今日のおやつどっち派？',
-          poll: { choices: ['チョコ', 'ポテチ'], multiple: false },
+          poll: { choices: ['チョコ', 'ポテチ', 'チョコ'], multiple: false },
         },
       },
       0

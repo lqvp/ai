@@ -26,7 +26,8 @@ export type MergedTurnBatch = {
 };
 
 type SessionTurnSlot = {
-  phase: TurnPhase;
+  generationPhase: 'IDLE' | 'GENERATING' | 'COMMITTING';
+  collecting: boolean;
   pendingMessages: Message[];
   pendingResolvers: Array<(merged: boolean) => void>;
   debounceTimer: ReturnType<typeof setTimeout> | null;
@@ -86,7 +87,7 @@ export async function verifyParentNoteExists(
 /**
  * セッション単位の `IDLE -> COLLECTING -> GENERATING -> COMMITTING` ステートマシン。
  *
- * - `COLLECTING`: 短時間のデバウンス窓で同一ユーザーの連投を1ターンに合流する。
+ * - `COLLECTING`: 短時間のデバウンス窓で同一ユーザーの連投を1ターンに合流する（生成状態と独立管理）。
  * - `GENERATING`: Read-only 区間中の割り込み到着時は `AbortController` で生成を中断し、
  *   未送信メッセージと合流して再合成する（連続中断は `maxAbortRetries` 回まで）。
  * - `COMMITTING`: 副作用のあるツール実行・投稿フェーズに入ったら中断不可にする。
@@ -100,12 +101,21 @@ export class SessionTurnController {
   }
 
   public getPhase(sessionKey: string): TurnPhase {
-    return this.slots.get(sessionKey)?.phase ?? 'IDLE';
+    const slot = this.slots.get(sessionKey);
+    if (!slot) return 'IDLE';
+    if (slot.generationPhase !== 'IDLE') return slot.generationPhase;
+    return slot.collecting ? 'COLLECTING' : 'IDLE';
   }
 
   public isBusy(sessionKey: string): boolean {
-    const phase = this.getPhase(sessionKey);
-    return phase !== 'IDLE';
+    const slot = this.slots.get(sessionKey);
+    if (!slot) return false;
+    return (
+      slot.generationPhase !== 'IDLE' ||
+      slot.collecting ||
+      slot.pendingMessages.length > 0 ||
+      slot.pendingResolvers.length > 0
+    );
   }
 
   /**
@@ -114,8 +124,8 @@ export class SessionTurnController {
    */
   public markCommitting(sessionKey: string): void {
     const slot = this.slots.get(sessionKey);
-    if (slot && slot.phase === 'GENERATING') {
-      slot.phase = 'COMMITTING';
+    if (slot && slot.generationPhase === 'GENERATING') {
+      slot.generationPhase = 'COMMITTING';
     }
   }
 
@@ -126,7 +136,7 @@ export class SessionTurnController {
    */
   public tryAbortGenerating(sessionKey: string, maxAbortRetries = 2): boolean {
     const slot = this.slots.get(sessionKey);
-    if (!slot || slot.phase !== 'GENERATING' || !slot.activeAbort) {
+    if (!slot || slot.generationPhase !== 'GENERATING' || !slot.activeAbort) {
       return false;
     }
     if (slot.abortCount >= maxAbortRetries) {
@@ -156,23 +166,10 @@ export class SessionTurnController {
       };
     }
 
-    let slot = this.slots.get(sessionKey);
-    if (!slot) {
-      slot = {
-        phase: 'IDLE',
-        pendingMessages: [],
-        pendingResolvers: [],
-        debounceTimer: null,
-        firstEnqueuedAt: this.now(),
-        activeAbort: null,
-        abortCount: 0,
-        generationEpoch: 0,
-      };
-      this.slots.set(sessionKey, slot);
-    }
+    const slot = this.getOrCreateSlot(sessionKey);
 
     // 既に COLLECTING 中なら既存バッチへ合流する
-    if (slot.phase === 'COLLECTING') {
+    if (slot.collecting) {
       slot.pendingMessages.push(msg);
       const elapsed = this.now() - slot.firstEnqueuedAt;
       const remainingCap = Math.max(0, cfg.coalesceMaxWaitMs - elapsed);
@@ -182,21 +179,21 @@ export class SessionTurnController {
       );
       if (slot.debounceTimer) {
         clearTimeout(slot.debounceTimer);
+        slot.debounceTimer = null;
       }
       return await new Promise<MergedTurnBatch | null>((resolve) => {
-        // 先行していた待機者は「合流された (null)」として解放する
-        while (slot!.pendingResolvers.length > 0) {
-          const prevResolve = slot!.pendingResolvers.shift();
+        while (slot.pendingResolvers.length > 0) {
+          const prevResolve = slot.pendingResolvers.shift();
           prevResolve?.(true);
         }
-        slot!.pendingResolvers.push((superseded) => {
+        slot.pendingResolvers.push((superseded) => {
           if (superseded) {
             resolve(null);
           } else {
             resolve(this.drainCollectedBatch(sessionKey));
           }
         });
-        slot!.debounceTimer = setTimeout(() => {
+        slot.debounceTimer = setTimeout(() => {
           const current = this.slots.get(sessionKey);
           if (!current) return;
           current.debounceTimer = null;
@@ -206,8 +203,12 @@ export class SessionTurnController {
       });
     }
 
-    // 新規 COLLECTING 開始
-    slot.phase = 'COLLECTING';
+    // 新規 COLLECTING 開始（進行中の generationPhase とは独立して保持する）
+    if (slot.debounceTimer) {
+      clearTimeout(slot.debounceTimer);
+      slot.debounceTimer = null;
+    }
+    slot.collecting = true;
     slot.pendingMessages = [msg];
     slot.firstEnqueuedAt = this.now();
     const delay = Math.min(
@@ -216,14 +217,14 @@ export class SessionTurnController {
     );
 
     return await new Promise<MergedTurnBatch | null>((resolve) => {
-      slot!.pendingResolvers.push((superseded) => {
+      slot.pendingResolvers.push((superseded) => {
         if (superseded) {
           resolve(null);
         } else {
           resolve(this.drainCollectedBatch(sessionKey));
         }
       });
-      slot!.debounceTimer = setTimeout(() => {
+      slot.debounceTimer = setTimeout(() => {
         const current = this.slots.get(sessionKey);
         if (!current) return;
         current.debounceTimer = null;
@@ -240,23 +241,10 @@ export class SessionTurnController {
     sessionKey: string,
     task: (signal: AbortSignal, markCommitting: () => void) => Promise<T>
   ): Promise<{ status: 'completed'; value: T } | { status: 'aborted' }> {
-    let slot = this.slots.get(sessionKey);
-    if (!slot) {
-      slot = {
-        phase: 'IDLE',
-        pendingMessages: [],
-        pendingResolvers: [],
-        debounceTimer: null,
-        firstEnqueuedAt: this.now(),
-        activeAbort: null,
-        abortCount: 0,
-        generationEpoch: 0,
-      };
-      this.slots.set(sessionKey, slot);
-    }
+    const slot = this.getOrCreateSlot(sessionKey);
 
     const controller = new AbortController();
-    slot.phase = 'GENERATING';
+    slot.generationPhase = 'GENERATING';
     slot.activeAbort = controller;
     slot.generationEpoch++;
 
@@ -264,6 +252,9 @@ export class SessionTurnController {
       const value = await task(controller.signal, () => {
         this.markCommitting(sessionKey);
       });
+      if (controller.signal.aborted) {
+        return { status: 'aborted' };
+      }
       slot.abortCount = 0;
       return { status: 'completed', value };
     } catch (err: unknown) {
@@ -274,11 +265,43 @@ export class SessionTurnController {
     } finally {
       if (slot.activeAbort === controller) {
         slot.activeAbort = null;
-        slot.phase = 'IDLE';
+        slot.generationPhase = 'IDLE';
       }
-      if (slot.phase === 'IDLE' && slot.pendingMessages.length === 0) {
-        this.slots.delete(sessionKey);
-      }
+      this.cleanupSlotIfIdle(sessionKey);
+    }
+  }
+
+  private getOrCreateSlot(sessionKey: string): SessionTurnSlot {
+    let slot = this.slots.get(sessionKey);
+    if (!slot) {
+      slot = {
+        generationPhase: 'IDLE',
+        collecting: false,
+        pendingMessages: [],
+        pendingResolvers: [],
+        debounceTimer: null,
+        firstEnqueuedAt: this.now(),
+        activeAbort: null,
+        abortCount: 0,
+        generationEpoch: 0,
+      };
+      this.slots.set(sessionKey, slot);
+    }
+    return slot;
+  }
+
+  private cleanupSlotIfIdle(sessionKey: string): void {
+    const slot = this.slots.get(sessionKey);
+    if (!slot) return;
+    if (
+      slot.generationPhase === 'IDLE' &&
+      !slot.collecting &&
+      slot.debounceTimer == null &&
+      slot.pendingMessages.length === 0 &&
+      slot.pendingResolvers.length === 0 &&
+      slot.abortCount === 0
+    ) {
+      this.slots.delete(sessionKey);
     }
   }
 
@@ -293,10 +316,17 @@ export class SessionTurnController {
 
   private drainCollectedBatch(sessionKey: string): MergedTurnBatch | null {
     const slot = this.slots.get(sessionKey);
-    if (!slot || slot.pendingMessages.length === 0) return null;
+    if (!slot || slot.pendingMessages.length === 0) {
+      if (slot) {
+        slot.collecting = false;
+        this.cleanupSlotIfIdle(sessionKey);
+      }
+      return null;
+    }
     const messages = [...slot.pendingMessages];
     slot.pendingMessages = [];
-    slot.phase = 'IDLE';
+    slot.collecting = false;
+    this.cleanupSlotIfIdle(sessionKey);
     const latestMessage = messages[messages.length - 1];
     const mergedText = messages
       .map((m) => (m.extractedText ?? m.text ?? '').trim())

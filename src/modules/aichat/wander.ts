@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PostParam } from '@/api/APIClient.js';
 import type Friend from '@/friend.js';
 import type { DriveFile, Note, User } from '@/misskey/types.js';
+import { todayKey } from '@/services/clock.js';
 import { fetchImageFiles } from '@/services/media.js';
 import {
   type AffinityEntry,
@@ -351,11 +352,14 @@ export function parseWanderDecision(
       ) {
         const pollObj = p.poll as Record<string, unknown>;
         if (Array.isArray(pollObj.choices)) {
-          const choices = pollObj.choices
-            .filter((c): c is string => typeof c === 'string')
-            .map((c) => c.trim().slice(0, 30))
-            .filter((c) => c.length > 0)
-            .slice(0, 4);
+          const choices = [
+            ...new Set(
+              pollObj.choices
+                .filter((c): c is string => typeof c === 'string')
+                .map((c) => c.trim().slice(0, 30))
+                .filter((c) => c.length > 0)
+            ),
+          ].slice(0, 4);
           if (choices.length >= 2) {
             poll = {
               choices,
@@ -641,7 +645,7 @@ export class WanderRunner {
       elapsedPostMin >= postCooldownMin &&
       this.rng() < effectivePostProb;
 
-    const todayStr = new Date(nowMs).toISOString().slice(0, 10);
+    const todayStr = todayKey(new Date(nowMs));
     if (this.pollCountDay !== todayStr) {
       this.pollCountDay = todayStr;
       this.pollCountToday = 0;
@@ -949,151 +953,170 @@ export class WanderRunner {
           ? await this.deps.hasExistingConversationInChain(target.note.id)
           : false;
 
-        const replyGuard = safety
-          ? safety.checkAutonomousAction('wanderReply', {
-              targetUserId: target.note.userId,
-            })
-          : { allowed: true as const, dryRun: false };
+        if (!alreadyInChain) {
+          const replyGuard = safety
+            ? safety.checkAutonomousAction('wanderReply', {
+                targetUserId: target.note.userId,
+              })
+            : { allowed: true as const, dryRun: false };
 
-        if (!alreadyInChain && replyGuard.allowed) {
-          const textBody = decision.reply.text.trim();
-          const finalText = cfg.appendHashtag
-            ? `${textBody} #aichat`
-            : textBody;
-          const visibility = this.deps.postNotPublic
-            ? 'home'
-            : target.note.visibility === 'home'
+          if (replyGuard.allowed) {
+            const textBody = decision.reply.text.trim();
+            const finalText = cfg.appendHashtag
+              ? `${textBody} #aichat`
+              : textBody;
+            const visibility = this.deps.postNotPublic
               ? 'home'
-              : 'public';
+              : target.note.visibility === 'home'
+                ? 'home'
+                : 'public';
 
-          if (replyGuard.dryRun) {
-            safety?.logDryRunAction('wanderReply', {
-              noteId: target.note.id,
-              targetAcct: target.acct,
-              textPreview: textBody.slice(0, 40),
-            });
-          } else {
-            try {
-              const created = await this.deps.post({
-                replyId: target.note.id,
-                visibility,
-                text: finalText,
+            if (replyGuard.dryRun) {
+              safety?.logDryRunAction('wanderReply', {
+                noteId: target.note.id,
+                targetAcct: target.acct,
+                textPreview: textBody.slice(0, 40),
               });
-              replied = true;
-              actedNoteIds.push(target.note.id);
-              repliedAccts.push(target.acct);
-              if (target.eventFollowUp && this.deps.eventBus) {
-                await this.deps.eventBus.markConsumed(
-                  target.eventFollowUp.memoryId,
-                  target.note.userId,
-                  'followed_up'
-                );
-              }
+            } else {
+              try {
+                const created = await this.deps.post({
+                  replyId: target.note.id,
+                  visibility,
+                  text: finalText,
+                });
+                replied = true;
+                actedNoteIds.push(target.note.id);
+                repliedAccts.push(target.acct);
 
-              const sessionId = randomUUID();
-              const historyItems = [
-                {
-                  role: 'user',
-                  content: target.note.text ?? '',
-                  speakerUserId: target.note.userId,
-                  at: Number.isNaN(Date.parse(target.note.createdAt))
-                    ? nowMs
-                    : Date.parse(target.note.createdAt),
-                },
-                { role: 'model', content: textBody, at: nowMs },
-              ];
-              while (historyItems.length > DEFAULTS.MAX_HISTORY_LENGTH) {
-                historyItems.shift();
-              }
+                const sessionId = randomUUID();
+                const historyItems = [
+                  {
+                    role: 'user',
+                    content: target.note.text ?? '',
+                    speakerUserId: target.note.userId,
+                    at: Number.isNaN(Date.parse(target.note.createdAt))
+                      ? nowMs
+                      : Date.parse(target.note.createdAt),
+                  },
+                  { role: 'model', content: textBody, at: nowMs },
+                ];
+                while (historyItems.length > DEFAULTS.MAX_HISTORY_LENGTH) {
+                  historyItems.shift();
+                }
 
-              const record: AiChatHist = {
-                sessionId,
-                postId: created.id,
-                postIds: [created.id],
-                createdAt: nowMs,
-                updatedAt: nowMs,
-                expiresAt: nowMs + TIMEOUT_TIME,
-                type: TYPE_AICHAT,
-                fromMention: false,
-                originalNoteId: target.note.id,
-                ownerUserId: target.note.userId,
-                ownerAcct: target.acct,
-                visibility,
-                history: historyItems,
-                historySnapshots: {
-                  [created.id]: historyItems.map((item) => ({ ...item })),
-                },
-              };
-              this.deps.history.insert(record);
-              this.deps.recordObservation?.({
-                action: 'wander_reply',
-                text: textBody,
-                noteId: created.id,
-                visibility,
-              });
-              this.deps.subscribeReply(sessionId, false, created.id, {
-                sessionId,
-                historyLength: historyItems.length,
-              });
-              this.log(
-                formatOperationalEvent('wander_action', {
-                  kind: 'reply',
-                  targetAcct: target.acct,
+                const record: AiChatHist = {
                   sessionId,
-                })
-              );
+                  postId: created.id,
+                  postIds: [created.id],
+                  createdAt: nowMs,
+                  updatedAt: nowMs,
+                  expiresAt: nowMs + TIMEOUT_TIME,
+                  type: TYPE_AICHAT,
+                  fromMention: false,
+                  originalNoteId: target.note.id,
+                  ownerUserId: target.note.userId,
+                  ownerAcct: target.acct,
+                  visibility,
+                  history: historyItems,
+                  historySnapshots: {
+                    [created.id]: historyItems.map((item) => ({ ...item })),
+                  },
+                };
+                this.deps.history.insert(record);
+                this.deps.recordObservation?.({
+                  action: 'wander_reply',
+                  text: textBody,
+                  noteId: created.id,
+                  visibility,
+                });
+                this.deps.subscribeReply(sessionId, false, created.id, {
+                  sessionId,
+                  historyLength: historyItems.length,
+                });
+                if (target.eventFollowUp && this.deps.eventBus) {
+                  await this.deps.eventBus
+                    .markConsumed(
+                      target.eventFollowUp.memoryId,
+                      target.note.userId,
+                      'followed_up',
+                      { recordBudget: false }
+                    )
+                    .catch((err: unknown) => {
+                      this.log(
+                        `イベントフォロー消化記録をスキップしました: ${err instanceof Error ? err.message : String(err)}`
+                      );
+                    });
+                }
+                this.log(
+                  formatOperationalEvent('wander_action', {
+                    kind: 'reply',
+                    targetAcct: target.acct,
+                    sessionId,
+                  })
+                );
 
-              if (
-                decision.reply.reaction &&
-                !reactedNoteSet.has(target.note.id) &&
-                reactedNoteSet.size < maxReactions &&
-                target.canReact &&
-                !reactedAccts.includes(target.acct)
-              ) {
-                const validatedReplyReaction =
-                  await this.deps.emojiCatalog.validateReaction(
-                    decision.reply.reaction,
-                    {
-                      isRemoteNote: target.note.user.host != null,
-                      fallback: '👍',
+                if (
+                  decision.reply.reaction &&
+                  !reactedNoteSet.has(target.note.id) &&
+                  reactedNoteSet.size < maxReactions &&
+                  target.canReact &&
+                  !reactedAccts.includes(target.acct)
+                ) {
+                  const validatedReplyReaction =
+                    await this.deps.emojiCatalog.validateReaction(
+                      decision.reply.reaction,
+                      {
+                        isRemoteNote: target.note.user.host != null,
+                        fallback: '👍',
+                      }
+                    );
+                  if (validatedReplyReaction) {
+                    const replyReactionGuard = safety
+                      ? safety.checkAutonomousAction('wanderReaction', {
+                          targetUserId: target.note.userId,
+                        })
+                      : { allowed: true as const, dryRun: false };
+                    if (
+                      replyReactionGuard.allowed &&
+                      !replyReactionGuard.dryRun
+                    ) {
+                      const friend = this.deps.lookupFriend(target.note.userId);
+                      const ok = await this.deps.react(
+                        target.note.id,
+                        validatedReplyReaction,
+                        friend
+                      );
+                      if (ok) {
+                        reactedNoteSet.add(target.note.id);
+                        if (!reactedAccts.includes(target.acct)) {
+                          reactedAccts.push(target.acct);
+                        }
+                        usedEmojis.push(validatedReplyReaction);
+                      }
                     }
-                  );
-                if (validatedReplyReaction) {
-                  const friend = this.deps.lookupFriend(target.note.userId);
-                  const ok = await this.deps.react(
-                    target.note.id,
-                    validatedReplyReaction,
-                    friend
-                  );
-                  if (ok) {
-                    reactedNoteSet.add(target.note.id);
-                    if (!reactedAccts.includes(target.acct)) {
-                      reactedAccts.push(target.acct);
-                    }
-                    usedEmojis.push(validatedReplyReaction);
                   }
                 }
+
+                await this.deps.affinityStore.applyInteractionUpdate({
+                  user: target.note.user,
+                  isMaster: target.isMaster,
+                  delta: decision.reply.delta ?? 0,
+                  note: null,
+                  userText: target.note.text ?? '',
+                  source: 'wander',
+                });
+
+                recentItems.push({
+                  at: nowIso,
+                  kind: 'reply',
+                  targetAcct: target.acct,
+                  summary: textBody.slice(0, 40),
+                });
+              } catch (err: unknown) {
+                const errMsg = err instanceof Error ? err.message : String(err);
+                safety?.recordGuardrailTrip('wander_reply_post_failed', errMsg);
+                this.log(`TL巡回リプライ送信エラー: ${errMsg}`);
               }
-
-              await this.deps.affinityStore.applyInteractionUpdate({
-                user: target.note.user,
-                isMaster: target.isMaster,
-                delta: decision.reply.delta ?? 0,
-                note: null,
-                userText: target.note.text ?? '',
-                source: 'wander',
-              });
-
-              recentItems.push({
-                at: nowIso,
-                kind: 'reply',
-                targetAcct: target.acct,
-                summary: textBody.slice(0, 40),
-              });
-            } catch (err: unknown) {
-              this.log(
-                `TL巡回リプライ送信エラー: ${err instanceof Error ? err.message : String(err)}`
-              );
             }
           }
         }
@@ -1103,79 +1126,83 @@ export class WanderRunner {
     // 3. 独り言の実行（リプライ未実施かつ許可時のみ）
     if (!replied && allowPost && decision.post) {
       const textBody = decision.post.text.trim();
-      const postGuard = safety
-        ? safety.checkAutonomousAction('wanderPost')
-        : { allowed: true as const, dryRun: false };
-      if (textBody && postGuard.allowed) {
-        const finalText = cfg.appendHashtag ? `${textBody} #aichat` : textBody;
-        const postVisibility = this.deps.postNotPublic
-          ? 'home'
-          : (this.deps.defaultPostVisibility ?? 'public');
-        const pollSpec =
-          allowPoll && decision.post.poll ? decision.post.poll : undefined;
-        if (postGuard.dryRun) {
-          safety?.logDryRunAction('wanderPost', {
-            textPreview: textBody.slice(0, 40),
-            hasPoll: pollSpec != null,
-          });
-        } else {
-          try {
-            const created = await this.deps.post({
-              text: finalText,
-              visibility: postVisibility,
-              ...(pollSpec
-                ? {
-                    poll: {
-                      choices: pollSpec.choices,
-                      multiple: pollSpec.multiple ?? false,
-                      expiredAfter: 24 * 60 * 60 * 1000,
-                    },
-                  }
-                : {}),
+      if (textBody) {
+        const postGuard = safety
+          ? safety.checkAutonomousAction('wanderPost')
+          : { allowed: true as const, dryRun: false };
+        if (postGuard.allowed) {
+          const finalText = cfg.appendHashtag
+            ? `${textBody} #aichat`
+            : textBody;
+          const postVisibility = this.deps.postNotPublic
+            ? 'home'
+            : (this.deps.defaultPostVisibility ?? 'public');
+          const pollSpec =
+            allowPoll && decision.post.poll ? decision.post.poll : undefined;
+          if (postGuard.dryRun) {
+            safety?.logDryRunAction('wanderPost', {
+              textPreview: textBody.slice(0, 40),
+              hasPoll: pollSpec != null,
             });
-            if (pollSpec) {
-              this.pollCountToday++;
+          } else {
+            try {
+              const created = await this.deps.post({
+                text: finalText,
+                visibility: postVisibility,
+                ...(pollSpec
+                  ? {
+                      poll: {
+                        choices: pollSpec.choices,
+                        multiple: pollSpec.multiple ?? false,
+                        expiredAfter: 24 * 60 * 60 * 1000,
+                      },
+                    }
+                  : {}),
+              });
+              if (pollSpec) {
+                this.pollCountToday++;
+              }
+              lastPostAt = nowIso;
+
+              const sessionId = randomUUID();
+              const historyItems = [{ role: 'model', content: textBody }];
+              const record: AiChatHist = {
+                sessionId,
+                postId: created.id,
+                postIds: [created.id],
+                createdAt: nowMs,
+                updatedAt: nowMs,
+                expiresAt: nowMs + TIMEOUT_TIME,
+                type: TYPE_AICHAT,
+                fromMention: false,
+                visibility: postVisibility,
+                history: historyItems,
+                historySnapshots: {
+                  [created.id]: historyItems.map((item) => ({ ...item })),
+                },
+              };
+              this.deps.history.insert(record);
+              this.deps.recordObservation?.({
+                action: 'wander_post',
+                text: textBody,
+                noteId: created.id,
+                visibility: postVisibility,
+              });
+              this.deps.subscribeReply(sessionId, false, created.id, {
+                sessionId,
+                historyLength: historyItems.length,
+              });
+
+              recentItems.push({
+                at: nowIso,
+                kind: 'post',
+                summary: textBody.slice(0, 40),
+              });
+            } catch (err: unknown) {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              safety?.recordGuardrailTrip('wander_post_failed', errMsg);
+              this.log(`TL巡回独り言送信エラー: ${errMsg}`);
             }
-            lastPostAt = nowIso;
-
-            const sessionId = randomUUID();
-            const historyItems = [{ role: 'model', content: textBody }];
-            const record: AiChatHist = {
-              sessionId,
-              postId: created.id,
-              postIds: [created.id],
-              createdAt: nowMs,
-              updatedAt: nowMs,
-              expiresAt: nowMs + TIMEOUT_TIME,
-              type: TYPE_AICHAT,
-              fromMention: false,
-              visibility: postVisibility,
-              history: historyItems,
-              historySnapshots: {
-                [created.id]: historyItems.map((item) => ({ ...item })),
-              },
-            };
-            this.deps.history.insert(record);
-            this.deps.recordObservation?.({
-              action: 'wander_post',
-              text: textBody,
-              noteId: created.id,
-              visibility: postVisibility,
-            });
-            this.deps.subscribeReply(sessionId, false, created.id, {
-              sessionId,
-              historyLength: historyItems.length,
-            });
-
-            recentItems.push({
-              at: nowIso,
-              kind: 'post',
-              summary: textBody.slice(0, 40),
-            });
-          } catch (err: unknown) {
-            this.log(
-              `TL巡回独り言送信エラー: ${err instanceof Error ? err.message : String(err)}`
-            );
           }
         }
       }

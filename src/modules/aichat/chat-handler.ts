@@ -66,6 +66,7 @@ export type ChatHandleResult =
   | { status: 'react_only'; userText: string; isMaster: boolean }
   | { status: 'ignored'; userText: string; isMaster: boolean }
   | { status: 'aborted' }
+  | { status: 'parent_deleted' }
   | { status: 'failed' };
 
 export type ChatHandleOptions = {
@@ -363,7 +364,7 @@ export class ChatHandler {
     if (shouldVerifyParentNote) {
       const parentExists = await verifyParentNoteExists(ai.api, msg.id, log);
       if (!parentExists) {
-        return { status: 'aborted' };
+        return { status: 'parent_deleted' };
       }
     }
 
