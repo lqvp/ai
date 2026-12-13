@@ -1098,28 +1098,53 @@ export default class extends Module {
                 );
             }
 
-            // 分岐した場合は、分岐前セッションIDで先行登録した入力ノートのコンテキストを
-            // 実際に応答するセッションへ張り替える。
-            if (resolution.session.sessionId) {
-              this.subscribeUserNoteAsContext(
+            const executeResolvedTurn = async () => {
+              let executionSession = resolution.session;
+              if (
+                resolution.isBranch &&
+                executionSession.sessionId &&
+                this.history.findBySessionId(executionSession.sessionId) == null
+              ) {
+                // 分岐直後の生成中割り込みも拾えるよう、初回セッションと同じく先に永続化する。
+                this.history.insert(executionSession);
+                executionSession =
+                  this.history.findBySessionId(executionSession.sessionId) ??
+                  executionSession;
+              }
+
+              // 分岐した場合は、分岐前セッションIDで先行登録した入力ノートのコンテキストを
+              // 実際に応答するセッションへ張り替える。
+              if (executionSession.sessionId) {
+                this.subscribeUserNoteAsContext(
+                  executionSession.sessionId,
+                  msg,
+                  data
+                );
+              }
+
+              const turnNotices: string[] = [];
+              if (interruptedByActiveTurn) {
+                turnNotices.push(INTERRUPTED_REPLY_NOTICE);
+              }
+              if (resolution.isUserNoteReply || resolution.isOldTurnReply) {
+                turnNotices.push(THREAD_REPLY_NOTICE);
+              }
+
+              return await this.executeChatTurn(executionSession, msg, {
+                turnNotice:
+                  turnNotices.length > 0 ? turnNotices.join('\n') : undefined,
+              });
+            };
+
+            if (resolution.isBranch && resolution.session.sessionId) {
+              // 分岐セッションの初回生成も後続入力と直列化する。
+              // 新規IDのロックなので、外側の親セッションロックとデッドロックしない。
+              return await this.sessionLifecycle.runWithSessionLock(
                 resolution.session.sessionId,
-                msg,
-                data
+                executeResolvedTurn
               );
             }
-
-            const turnNotices: string[] = [];
-            if (interruptedByActiveTurn) {
-              turnNotices.push(INTERRUPTED_REPLY_NOTICE);
-            }
-            if (resolution.isUserNoteReply || resolution.isOldTurnReply) {
-              turnNotices.push(THREAD_REPLY_NOTICE);
-            }
-
-            return await this.executeChatTurn(resolution.session, msg, {
-              turnNotice:
-                turnNotices.length > 0 ? turnNotices.join('\n') : undefined,
-            });
+            return await executeResolvedTurn();
           }
         );
       }
