@@ -39,7 +39,8 @@ import type {
   OpenaiToolCall,
   ProviderDetailedResponse,
 } from '../types.js';
-import type { ProviderContext } from './types.js';
+import { isAbortLikeError } from '../turn-controller.js';
+import type { GenTextRuntimeOptions, ProviderContext } from './types.js';
 
 /** OpenAI互換API (chat/completions) のレスポンス。利用フィールドのみ定義。 */
 export type OpenaiChatCompletion = {
@@ -104,8 +105,13 @@ async function postChatCompletion(
   settings: OpenaiSettings,
   body: OpenaiOptions,
   log?: (message: string) => void,
-  reservedOutcome?: LlmOutcomeRecorder
+  reservedOutcome?: LlmOutcomeRecorder,
+  abortSignal?: AbortSignal
 ): Promise<OpenaiChatCompletion> {
+  if (abortSignal?.aborted) {
+    throw abortSignal.reason ?? new Error('Aborted');
+  }
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -135,6 +141,7 @@ async function postChatCompletion(
             json: body,
             responseType: 'json',
             timeout: { request: settings.timeoutMs },
+            ...(abortSignal ? { signal: abortSignal } : {}),
           })
           .json<OpenaiChatCompletion>();
         span.setAttributes(buildLlmResponseSpanAttributes(response));
@@ -144,10 +151,27 @@ async function postChatCompletion(
     await recordOutcome(true);
     return result;
   } catch (err: unknown) {
-    await recordOutcome(false);
+    // 割り込みによる Read-only 中断は API 障害ではないためエラーカウントへ計上しない
+    if (!isAbortLikeError(err) && !abortSignal?.aborted) {
+      await recordOutcome(false);
+    }
     throw err;
   }
 }
+
+const KNOWN_READ_ONLY_TOOLS = new Set([
+  'exa_search',
+  'exa_read',
+  'kagi_search',
+  'kagi_read',
+  'kagi_fastgpt',
+  'kagi_summarize',
+  'web_source_read',
+  'misskey_show_note',
+  'misskey_user_notes',
+  'misskey_search_notes',
+  'kiatsu_status',
+]);
 
 const RESIDUAL_TOOL_MARKUP_PATTERN =
   /functions\.[a-zA-Z_][a-zA-Z0-9_]*:\d+|<tool_call>|\{\s*"tool_calls"\s*:/i;
@@ -207,9 +231,14 @@ export async function genTextByOpenaiDetailed(
   aiChat: AiChat,
   files: Base64File[],
   msg: Message | undefined,
-  ctx: ProviderContext
+  ctx: ProviderContext,
+  runtimeOptions?: GenTextRuntimeOptions
 ): Promise<ProviderDetailedResponse> {
   ctx.log('Generate Text By OpenAI Compatible API...');
+  const abortSignal = runtimeOptions?.abortSignal;
+  if (abortSignal?.aborted) {
+    throw abortSignal.reason ?? new Error('Aborted');
+  }
 
   const settings = resolveOpenaiSettings();
   const isMaster = msg != null && ctx.isMasterUser(msg);
@@ -369,7 +398,8 @@ export async function genTextByOpenaiDetailed(
             : {}),
         },
         ctx.log,
-        reservedOutcome
+        reservedOutcome,
+        abortSignal
       );
       const finalMessage = res.choices?.[0]?.message;
       const rawText = extractOpenaiContentText(finalMessage?.content);
@@ -394,7 +424,13 @@ export async function genTextByOpenaiDetailed(
     try {
       return await requestText(firstReservedOutcome);
     } catch (firstErr: unknown) {
-      if (firstErr instanceof LlmBudgetBlockedError) throw firstErr;
+      if (
+        firstErr instanceof LlmBudgetBlockedError ||
+        isAbortLikeError(firstErr) ||
+        abortSignal?.aborted
+      ) {
+        throw firstErr;
+      }
       let err = firstErr;
       if (isInputLimitError(err)) {
         const compactedCount = compactOldToolMessages(messages);
@@ -406,7 +442,13 @@ export async function genTextByOpenaiDetailed(
           try {
             return await requestText();
           } catch (retryErr: unknown) {
-            if (retryErr instanceof LlmBudgetBlockedError) throw retryErr;
+            if (
+              retryErr instanceof LlmBudgetBlockedError ||
+              isAbortLikeError(retryErr) ||
+              abortSignal?.aborted
+            ) {
+              throw retryErr;
+            }
             err = retryErr;
           }
         }
@@ -447,13 +489,18 @@ export async function genTextByOpenaiDetailed(
       openaiOptions.tool_choice = 'auto';
     }
 
+    if (abortSignal?.aborted) {
+      throw abortSignal.reason ?? new Error('Aborted');
+    }
+
     let resData: OpenaiChatCompletion;
     try {
       resData = await postChatCompletion(
         settings,
         openaiOptions,
         ctx.log,
-        reservedNextRequest
+        reservedNextRequest,
+        abortSignal
       );
       reservedNextRequest = undefined;
 
@@ -461,7 +508,13 @@ export async function genTextByOpenaiDetailed(
         `OpenAI互換APIレスポンス(round=${round}): ${JSON.stringify(resData).slice(0, 1000)}`
       );
     } catch (err: unknown) {
-      if (err instanceof LlmBudgetBlockedError) throw err;
+      if (
+        err instanceof LlmBudgetBlockedError ||
+        isAbortLikeError(err) ||
+        abortSignal?.aborted
+      ) {
+        throw err;
+      }
       ctx.log('Error By Call OpenAI Compatible API');
       if (err instanceof Error) {
         ctx.log(`${err.name}\n${err.message}\n${err.stack}`);
@@ -578,8 +631,20 @@ export async function genTextByOpenaiDetailed(
       batchKeys.add(key);
     }
 
+    if (abortSignal?.aborted) {
+      throw abortSignal.reason ?? new Error('Aborted');
+    }
+
+    const hasPotentialWriteTool = effectiveToolCalls.some(
+      (call) => !KNOWN_READ_ONLY_TOOLS.has(call.function.name)
+    );
+    if (hasPotentialWriteTool) {
+      runtimeOptions?.onWriteToolStart?.();
+    }
+
     const results = await Promise.all(
       effectiveToolCalls.map(async (call) => {
+        runtimeOptions?.onToolCallStart?.(call.function.name);
         if (duplicateInBatch.has(call.id)) {
           ctx.log(
             `同一round内の重複ツール呼び出しを抑制(${call.function.name}, id=${call.id})`
@@ -677,9 +742,16 @@ export async function genTextByOpenai(
   aiChat: AiChat,
   files: Base64File[],
   msg: Message | undefined,
-  ctx: ProviderContext
+  ctx: ProviderContext,
+  runtimeOptions?: GenTextRuntimeOptions
 ): Promise<AiTextResponse> {
-  const res = await genTextByOpenaiDetailed(aiChat, files, msg, ctx);
+  const res = await genTextByOpenaiDetailed(
+    aiChat,
+    files,
+    msg,
+    ctx,
+    runtimeOptions
+  );
   if (res == null || 'error' in res) return res;
   return `${res.text}${res.metadataSuffix}`;
 }

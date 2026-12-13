@@ -29,3 +29,12 @@ export type ProviderContext = {
   /** 外部MCPサーバーへの接続 manager を返す。未設定時は null。 */
   getMcpToolRuntimeProvider?: () => McpToolRuntimeProvider | null;
 };
+
+export type GenTextRuntimeOptions = {
+  /** Read-only 区間での生成中断用シグナル */
+  abortSignal?: AbortSignal;
+  /** ツール呼び出し開始時の通知フック（思考中リアクション用） */
+  onToolCallStart?: (toolName: string) => void;
+  /** 副作用のあるツール実行直前に呼ばれるフック（COMMITTING昇格用） */
+  onWriteToolStart?: () => void;
+};

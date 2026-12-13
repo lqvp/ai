@@ -18,6 +18,11 @@ export type Step2AuditDeps = {
     reaction: string,
     friend?: Friend | null
   ) => Promise<boolean>;
+  replaceReaction?: (
+    noteId: string,
+    nextEmoji: string | null,
+    createReaction: (emoji: string) => Promise<void>
+  ) => Promise<void>;
   log: (message: string) => void;
 };
 
@@ -125,7 +130,24 @@ export class Step2AuditCoordinator {
         turnSeq,
         { allowReaction }
       );
-      if (!allowReaction || !validated) return null;
+      if (!allowReaction || !validated) {
+        if (!msg.isChat && !this.toolReactedNoteIds.has(msg.id)) {
+          await this.deps.replaceReaction?.(msg.id, null, async () => {});
+        }
+        return null;
+      }
+
+      if (this.deps.replaceReaction) {
+        let finalApplied = validated;
+        await this.deps.replaceReaction(msg.id, validated, async (emoji) => {
+          const reacted = await this.deps.react(msg.id, emoji, msg.friend);
+          if (!reacted && emoji.startsWith(':')) {
+            await this.deps.react(msg.id, 'like', msg.friend);
+            finalApplied = 'like';
+          }
+        });
+        return finalApplied;
+      }
 
       const reacted = await this.deps.react(msg.id, validated, msg.friend);
       if (!reacted && validated.startsWith(':')) {

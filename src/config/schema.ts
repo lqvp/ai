@@ -160,6 +160,10 @@ export type AichatConfig = {
     userReplyCooldownMinutes?: number;
     userReactionCooldownMinutes?: number;
     appendHashtag?: boolean;
+    /** 独り言で低頻度アンケート（poll）を許可するか（既定: false） */
+    allowPoll?: boolean;
+    /** 1日あたりのアンケート投稿上限（既定: 1） */
+    maxPollsPerDay?: number;
   };
   reactionFollowUp?: {
     enabled?: boolean;
@@ -168,6 +172,55 @@ export type AichatConfig = {
     delaySeconds?: number;
     userCooldownMinutes?: number;
     noteMaxAgeMinutes?: number;
+  };
+  /** 会話の連投合流・割り込み・引き際制御（P-01 / P-02 / P-04） */
+  conversation?: {
+    /** 連投合流の待機窓（ms、0で無効、推奨: 3000） */
+    coalesceWindowMs?: number;
+    /** 連投合流の最大延長時間（ms、既定: 6000） */
+    coalesceMaxWaitMs?: number;
+    /** Read-only生成中の連続中断上限回数（既定: 2） */
+    maxAbortRetries?: number;
+    /** 投稿直前に親ノート削除を確認して無音中断するか（既定: true） */
+    verifyParentNoteBeforeReply?: boolean;
+    /** 公開スレッドがこのターン数以上に続いたら home へ縮小する（0で無効、既定: 3） */
+    autoDowngradeVisibilityAfterTurns?: number;
+    /** 引き際・撤回・複数人スレッド配慮ガイドを有効にするか（既定: true） */
+    enableHorizonGuidance?: boolean;
+  };
+  /** 自律行動の安全ガードレール（Kill Switch / Dry-run / ハード予算 / サーキットブレーカー） */
+  guardrails?: {
+    dryRun?: boolean;
+    features?: {
+      wanderReply?: boolean;
+      wanderPost?: boolean;
+      wanderReaction?: boolean;
+      wanderPoll?: boolean;
+      reactionFollowUp?: boolean;
+      coalesceInterrupt?: boolean;
+      presenceReaction?: boolean;
+      eventFollowUp?: boolean;
+    };
+    maxAutonomousActionsPerHour?: number;
+    maxAutonomousActionsPerDay?: number;
+    maxAutonomousPerUserPerDay?: number;
+    circuitBreakerTripCount?: number;
+    circuitBreakerCooldownMinutes?: number;
+  };
+  /** 思考中・調査中の微細なリアクション表示（P-03） */
+  presenceReaction?: {
+    enabled?: boolean;
+    delayMs?: number;
+    thinkingEmoji?: string;
+    searchingEmoji?: string;
+  };
+  /** 記憶由来の1回限りイベントフォロー（P-07） */
+  eventFollowUp?: {
+    enabled?: boolean;
+    userCooldownHours?: number;
+    maxPerDay?: number;
+    minAgeHours?: number;
+    maxAgeDays?: number;
   };
 };
 
@@ -539,6 +592,8 @@ const CONFIG_SCHEMA: SchemaNode = {
       userReplyCooldownMinutes: 'number',
       userReactionCooldownMinutes: 'number',
       appendHashtag: 'boolean',
+      allowPoll: 'boolean',
+      maxPollsPerDay: 'integer',
     },
     reactionFollowUp: {
       enabled: 'boolean',
@@ -547,6 +602,45 @@ const CONFIG_SCHEMA: SchemaNode = {
       delaySeconds: 'number',
       userCooldownMinutes: 'number',
       noteMaxAgeMinutes: 'number',
+    },
+    conversation: {
+      coalesceWindowMs: 'integer',
+      coalesceMaxWaitMs: 'integer',
+      maxAbortRetries: 'integer',
+      verifyParentNoteBeforeReply: 'boolean',
+      autoDowngradeVisibilityAfterTurns: 'integer',
+      enableHorizonGuidance: 'boolean',
+    },
+    guardrails: {
+      dryRun: 'boolean',
+      features: {
+        wanderReply: 'boolean',
+        wanderPost: 'boolean',
+        wanderReaction: 'boolean',
+        wanderPoll: 'boolean',
+        reactionFollowUp: 'boolean',
+        coalesceInterrupt: 'boolean',
+        presenceReaction: 'boolean',
+        eventFollowUp: 'boolean',
+      },
+      maxAutonomousActionsPerHour: 'integer',
+      maxAutonomousActionsPerDay: 'integer',
+      maxAutonomousPerUserPerDay: 'integer',
+      circuitBreakerTripCount: 'integer',
+      circuitBreakerCooldownMinutes: 'integer',
+    },
+    presenceReaction: {
+      enabled: 'boolean',
+      delayMs: 'integer',
+      thinkingEmoji: 'string',
+      searchingEmoji: 'string',
+    },
+    eventFollowUp: {
+      enabled: 'boolean',
+      userCooldownHours: 'number',
+      maxPerDay: 'integer',
+      minAgeHours: 'number',
+      maxAgeDays: 'number',
     },
   },
   integrations: {
@@ -1352,6 +1446,134 @@ function validateAichatFeatureSection(
       'aichat.reactionFollowUp',
       issues
     );
+  }
+
+  if (isObject(aichat.conversation)) {
+    const conv = aichat.conversation;
+    validateRange(
+      conv,
+      'coalesceWindowMs',
+      'aichat.conversation',
+      0,
+      15000,
+      issues,
+      true
+    );
+    validateRange(
+      conv,
+      'coalesceMaxWaitMs',
+      'aichat.conversation',
+      0,
+      30000,
+      issues,
+      true
+    );
+    validateRange(
+      conv,
+      'maxAbortRetries',
+      'aichat.conversation',
+      0,
+      5,
+      issues,
+      true
+    );
+    validateRange(
+      conv,
+      'autoDowngradeVisibilityAfterTurns',
+      'aichat.conversation',
+      0,
+      20,
+      issues,
+      true
+    );
+  }
+
+  if (isObject(aichat.guardrails)) {
+    const guard = aichat.guardrails;
+    validateRange(
+      guard,
+      'maxAutonomousActionsPerHour',
+      'aichat.guardrails',
+      1,
+      120,
+      issues,
+      true
+    );
+    validateRange(
+      guard,
+      'maxAutonomousActionsPerDay',
+      'aichat.guardrails',
+      1,
+      500,
+      issues,
+      true
+    );
+    validateRange(
+      guard,
+      'maxAutonomousPerUserPerDay',
+      'aichat.guardrails',
+      1,
+      50,
+      issues,
+      true
+    );
+    validateRange(
+      guard,
+      'circuitBreakerTripCount',
+      'aichat.guardrails',
+      1,
+      50,
+      issues,
+      true
+    );
+    validateRange(
+      guard,
+      'circuitBreakerCooldownMinutes',
+      'aichat.guardrails',
+      1,
+      240,
+      issues,
+      true
+    );
+  }
+
+  if (isObject(aichat.presenceReaction)) {
+    const presence = aichat.presenceReaction;
+    validateRange(
+      presence,
+      'delayMs',
+      'aichat.presenceReaction',
+      0,
+      30000,
+      issues,
+      true
+    );
+  }
+
+  if (isObject(aichat.eventFollowUp)) {
+    const eventFollow = aichat.eventFollowUp;
+    validatePositive(
+      eventFollow,
+      'userCooldownHours',
+      'aichat.eventFollowUp',
+      issues
+    );
+    validateRange(
+      eventFollow,
+      'maxPerDay',
+      'aichat.eventFollowUp',
+      1,
+      20,
+      issues,
+      true
+    );
+    validatePositive(
+      eventFollow,
+      'minAgeHours',
+      'aichat.eventFollowUp',
+      issues
+    );
+    validatePositive(eventFollow, 'maxAgeDays', 'aichat.eventFollowUp', issues);
   }
 }
 
