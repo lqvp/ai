@@ -76,6 +76,11 @@ export { buildReplyChainContext };
 const WANDER_TICK_MS = 5 * MINUTES_TO_MS;
 const SESSION_SWEEP_INTERVAL_MS = 60_000;
 
+const INTERRUPTED_REPLY_NOTICE =
+  'この発言は前の返答を生成している途中に送信された割り込み/追記リプライです。前の発言とは別の入力として扱い、直前のやり取りも踏まえて今回の発言に応答してください。';
+const THREAD_REPLY_NOTICE =
+  'この発言はあなたの最新返信ではなく、会話途中のユーザーノートまたは古いターンへの返信です。連続した複数リプライの一部の可能性があるため、重複として無視せず今回の発言に応答してください。';
+
 export default class extends Module {
   public readonly name = 'aichat';
   private history!: ChatHistoryRepository;
@@ -709,22 +714,53 @@ export default class extends Module {
     );
   }
 
+  private subscribeUserNoteAsContext(
+    sessionId: string,
+    msg: Message,
+    data?: unknown
+  ): void {
+    if (msg.isChat) return;
+    const baseData =
+      data != null && typeof data === 'object'
+        ? (data as Record<string, unknown>)
+        : {};
+    this.subscribeReply(sessionId, false, msg.id, {
+      ...baseData,
+      sessionId,
+    });
+  }
+
   private async executeChatTurn(
     targetHist: AiChatHist,
-    msg: Message
+    msg: Message,
+    options: { turnNotice?: string; discardIfUnanswered?: boolean } = {}
   ): Promise<HandlerResult> {
     // ユーザー発言自体が活動なので、LLM応答を待たずに期限を延長する。
     // 長い生成中にスイーパーが進行中セッションを削除するのを防ぐ。
     targetHist.expiresAt = Date.now() + TIMEOUT_TIME;
 
+    const discardUnansweredSession = () => {
+      if (!options.discardIfUnanswered || !targetHist.sessionId) return;
+      const stored = this.history.findBySessionId(targetHist.sessionId);
+      if (stored) this.history.remove(stored);
+      this.sessionLifecycle.unsubscribeSession(
+        targetHist,
+        targetHist.sessionId
+      );
+    };
+
     const turnSeq = this.affinityStore.issueTurnSeq(msg.user);
-    const result = await this.chatHandler.handle(targetHist, msg);
+    const result = await this.chatHandler.handle(targetHist, msg, {
+      turnNotice: options.turnNotice,
+    });
 
     if (result.status === 'failed') {
+      discardUnansweredSession();
       return { reaction: null, immediate: true };
     }
 
     if (result.status === 'ignored') {
+      discardUnansweredSession();
       void this.runStep2Audit(msg, result.userText, result.isMaster, turnSeq, {
         react: false,
       });
@@ -732,6 +768,7 @@ export default class extends Module {
     }
 
     if (result.status === 'react_only') {
+      discardUnansweredSession();
       if (msg.isChat) {
         void this.runStep2Audit(
           msg,
@@ -807,7 +844,8 @@ export default class extends Module {
           return { reaction: null, immediate: true };
         }
 
-        const sessionKey = msg.isChat ? `chat:${msg.userId}` : `note:${msg.id}`;
+        const noteSessionId = randomUUID();
+        const sessionKey = msg.isChat ? `chat:${msg.userId}` : noteSessionId;
         return await this.sessionLifecycle.runWithSessionLock(
           sessionKey,
           async () => {
@@ -828,7 +866,7 @@ export default class extends Module {
 
             const nowMs = Date.now();
             const current: AiChatHist = {
-              sessionId: randomUUID(),
+              sessionId: msg.isChat ? randomUUID() : noteSessionId,
               postId: msg.id,
               createdAt: nowMs,
               updatedAt: nowMs,
@@ -862,7 +900,22 @@ export default class extends Module {
               (m) => this.log(m)
             );
 
-            return await this.executeChatTurn(current, msg);
+            // 返信生成中にユーザーが自分のノートへ連続リプライをぶら下げても拾えるように、
+            // bot返信だけでなく入力ノート自体も同じ会話コンテキストへ登録する。
+            if (current.sessionId) {
+              this.subscribeUserNoteAsContext(current.sessionId, msg);
+            }
+
+            // 初回生成中の割り込みも同じセッションへ乗せるため、応答完了を待たずに
+            // セッションを永続化する。失敗時は期限切れ掃除に任せる。
+            this.history.insert(current);
+            const storedCurrent = current.sessionId
+              ? (this.history.findBySessionId(current.sessionId) ?? current)
+              : current;
+
+            return await this.executeChatTurn(storedCurrent, msg, {
+              discardIfUnanswered: true,
+            });
           }
         );
       }
@@ -926,6 +979,21 @@ export default class extends Module {
         const sessionId = ctxData.sessionId ?? key ?? undefined;
         const lockKey =
           sessionId ?? (msg.isChat ? `chat:${msg.userId}` : msg.id);
+        const interruptedByActiveTurn =
+          this.sessionLifecycle.hasActiveOrQueuedTurn(lockKey);
+
+        // bot返信ではなくユーザー発言へぶら下がる連続リプライも、同じ会話の入力として拾う。
+        // セッションロックを待つ前に登録しないと、生成中の割り込みを取りこぼす。
+        if (!msg.isChat) {
+          const anchorSession = this.sessionLifecycle.findContextSession(
+            sessionId,
+            msg
+          );
+          const anchorSessionId = anchorSession?.sessionId ?? sessionId;
+          if (anchorSessionId) {
+            this.subscribeUserNoteAsContext(anchorSessionId, msg, data);
+          }
+        }
 
         return await this.sessionLifecycle.runWithSessionLock(
           lockKey,
@@ -1031,7 +1099,8 @@ export default class extends Module {
 
             const resolution = this.sessionLifecycle.resolveReplySession(
               exist,
-              msg
+              msg,
+              { preferLinearContinuation: interruptedByActiveTurn }
             );
             if (resolution.status === 'snapshot_missing') {
               return { reaction: null, immediate: true };
@@ -1043,7 +1112,57 @@ export default class extends Module {
                   this.log(m)
                 );
             }
-            return await this.executeChatTurn(resolution.session, msg);
+
+            const executeResolvedTurn = async () => {
+              let executionSession = resolution.session;
+              let discardIfUnanswered = false;
+              if (
+                resolution.isBranch &&
+                executionSession.sessionId &&
+                this.history.findBySessionId(executionSession.sessionId) == null
+              ) {
+                // 分岐直後の生成中割り込みも拾えるよう、初回セッションと同じく先に永続化する。
+                this.history.insert(executionSession);
+                discardIfUnanswered = true;
+                executionSession =
+                  this.history.findBySessionId(executionSession.sessionId) ??
+                  executionSession;
+              }
+
+              // 分岐した場合は、分岐前セッションIDで先行登録した入力ノートのコンテキストを
+              // 実際に応答するセッションへ張り替える。
+              if (executionSession.sessionId) {
+                this.subscribeUserNoteAsContext(
+                  executionSession.sessionId,
+                  msg,
+                  data
+                );
+              }
+
+              const turnNotices: string[] = [];
+              if (interruptedByActiveTurn) {
+                turnNotices.push(INTERRUPTED_REPLY_NOTICE);
+              }
+              if (resolution.isUserNoteReply || resolution.isOldTurnReply) {
+                turnNotices.push(THREAD_REPLY_NOTICE);
+              }
+
+              return await this.executeChatTurn(executionSession, msg, {
+                turnNotice:
+                  turnNotices.length > 0 ? turnNotices.join('\n') : undefined,
+                discardIfUnanswered,
+              });
+            };
+
+            if (resolution.isBranch && resolution.session.sessionId) {
+              // 分岐セッションの初回生成も後続入力と直列化する。
+              // 新規IDのロックなので、外側の親セッションロックとデッドロックしない。
+              return await this.sessionLifecycle.runWithSessionLock(
+                resolution.session.sessionId,
+                executeResolvedTurn
+              );
+            }
+            return await executeResolvedTurn();
           }
         );
       }

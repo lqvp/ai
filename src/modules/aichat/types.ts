@@ -11,6 +11,8 @@ export type ChatHistoryItem = {
   contextOnly?: boolean;
   /** 発言を履歴へ追加した時刻(ms) */
   at?: number;
+  /** LLMにだけ見せる、発言の配送経路に関するシステム補足 */
+  systemNote?: string;
 };
 
 /** 投稿文脈として保持するノート情報（プロンプトでは text のみ使用） */
@@ -51,6 +53,8 @@ export type AiChat = {
   allowWebTools?: boolean;
   /** [[IGNORE]] / [[REACT_ONLY]] センチネル出力を許可するか */
   allowSentinels?: boolean;
+  /** このターンの発言が割り込み等の特殊経路で届いた場合のシステム補足 */
+  turnNotice?: string;
 };
 
 export type ApiErrorResponse = {

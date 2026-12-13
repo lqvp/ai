@@ -132,6 +132,34 @@ describe('buildOpenaiMessages', () => {
     expect(messages[3]).toEqual({ role: 'user', content: 'こんにちは' });
   });
 
+  it('prefixes turn notices and historical system notes only for the LLM payload', () => {
+    const messages = buildOpenaiMessages(
+      baseChat({
+        turnNotice: '割り込みとして扱う',
+        history: [
+          {
+            role: 'user',
+            content: '前の発言',
+            systemNote: 'ユーザーノート経由',
+          },
+          { role: 'model', content: '前の返答' },
+        ],
+      }),
+      [],
+      'sys'
+    );
+
+    expect(messages[1]).toEqual({
+      role: 'user',
+      content: '[システム補足: ユーザーノート経由]\n前の発言',
+    });
+    expect(messages[2]).toEqual({ role: 'assistant', content: '前の返答' });
+    expect(messages[3]).toEqual({
+      role: 'user',
+      content: '[システム補足: 割り込みとして扱う]\nこんにちは',
+    });
+  });
+
   it('builds multimodal content when files exist', () => {
     const messages = buildOpenaiMessages(
       baseChat(),

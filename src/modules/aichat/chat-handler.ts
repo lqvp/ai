@@ -60,6 +60,11 @@ export type ChatHandleResult =
   | { status: 'ignored'; userText: string; isMaster: boolean }
   | { status: 'failed' };
 
+export type ChatHandleOptions = {
+  /** LLMにだけ見せる、このターンの配送経路に関する補足 */
+  turnNotice?: string;
+};
+
 const MAX_ACTIVE_POST_IDS = 3;
 
 function visibilityRank(visibility: string | undefined): number {
@@ -103,7 +108,8 @@ export class ChatHandler {
 
   public async handle(
     exist: AiChatHist,
-    msg: Message
+    msg: Message,
+    options: ChatHandleOptions = {}
   ): Promise<ChatHandleResult> {
     const { ai, history, log } = this.deps;
 
@@ -231,6 +237,7 @@ export class ChatHandler {
       memoryContext,
       allowWebTools: webToolsEnabled,
       allowSentinels: true,
+      turnNotice: options.turnNotice,
     };
 
     const result = await this.deps.genTextDetailed(aiChat, base64Files, msg);
@@ -314,6 +321,7 @@ export class ChatHandler {
       content: modelQuestion,
       speakerUserId: msg.userId,
       contextOnly: isEmptyMentionInvocation || undefined,
+      systemNote: options.turnNotice,
       at: nowMs,
     });
     historyItems.push({ role: 'model', content: cleanModelText, at: nowMs });
