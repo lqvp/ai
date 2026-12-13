@@ -733,11 +733,21 @@ export default class extends Module {
   private async executeChatTurn(
     targetHist: AiChatHist,
     msg: Message,
-    options: { turnNotice?: string } = {}
+    options: { turnNotice?: string; discardIfUnanswered?: boolean } = {}
   ): Promise<HandlerResult> {
     // ユーザー発言自体が活動なので、LLM応答を待たずに期限を延長する。
     // 長い生成中にスイーパーが進行中セッションを削除するのを防ぐ。
     targetHist.expiresAt = Date.now() + TIMEOUT_TIME;
+
+    const discardUnansweredSession = () => {
+      if (!options.discardIfUnanswered || !targetHist.sessionId) return;
+      const stored = this.history.findBySessionId(targetHist.sessionId);
+      if (stored) this.history.remove(stored);
+      this.sessionLifecycle.unsubscribeSession(
+        targetHist,
+        targetHist.sessionId
+      );
+    };
 
     const turnSeq = this.affinityStore.issueTurnSeq(msg.user);
     const result = await this.chatHandler.handle(targetHist, msg, {
@@ -745,10 +755,12 @@ export default class extends Module {
     });
 
     if (result.status === 'failed') {
+      discardUnansweredSession();
       return { reaction: null, immediate: true };
     }
 
     if (result.status === 'ignored') {
+      discardUnansweredSession();
       void this.runStep2Audit(msg, result.userText, result.isMaster, turnSeq, {
         react: false,
       });
@@ -756,6 +768,7 @@ export default class extends Module {
     }
 
     if (result.status === 'react_only') {
+      discardUnansweredSession();
       if (msg.isChat) {
         void this.runStep2Audit(
           msg,
@@ -900,7 +913,9 @@ export default class extends Module {
               ? (this.history.findBySessionId(current.sessionId) ?? current)
               : current;
 
-            return await this.executeChatTurn(storedCurrent, msg);
+            return await this.executeChatTurn(storedCurrent, msg, {
+              discardIfUnanswered: true,
+            });
           }
         );
       }
@@ -1100,6 +1115,7 @@ export default class extends Module {
 
             const executeResolvedTurn = async () => {
               let executionSession = resolution.session;
+              let discardIfUnanswered = false;
               if (
                 resolution.isBranch &&
                 executionSession.sessionId &&
@@ -1107,6 +1123,7 @@ export default class extends Module {
               ) {
                 // 分岐直後の生成中割り込みも拾えるよう、初回セッションと同じく先に永続化する。
                 this.history.insert(executionSession);
+                discardIfUnanswered = true;
                 executionSession =
                   this.history.findBySessionId(executionSession.sessionId) ??
                   executionSession;
@@ -1133,6 +1150,7 @@ export default class extends Module {
               return await this.executeChatTurn(executionSession, msg, {
                 turnNotice:
                   turnNotices.length > 0 ? turnNotices.join('\n') : undefined,
+                discardIfUnanswered,
               });
             };
 

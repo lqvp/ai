@@ -716,6 +716,37 @@ describe('aichat contextHook branching and ignore boundaries', () => {
     mod.dispose();
   });
 
+  it('discards a precreated first session when the model ignores it', async () => {
+    const dir = createTempDir();
+    const db = new loki('context-first-ignore-test');
+    const { mod, hooks, contexts } = installModuleForContextTest(dir, db);
+    const historyCollection = db.getCollection<AiChatHist>('aichatHist')!;
+
+    (mod as unknown as { chatHandler: ChatHandler }).chatHandler = {
+      handle: async () => ({
+        status: 'ignored',
+        userText: '最初の質問',
+        isMaster: false,
+      }),
+    } as unknown as ChatHandler;
+    (
+      mod as unknown as {
+        runStep2Audit: () => Promise<null>;
+      }
+    ).runStep2Audit = async () => null;
+
+    const initialMsg = createFakeMessage(
+      'aichat 最初の質問',
+      { id: 'unused-root-reply' },
+      { id: 'user-ignored-root-note' }
+    );
+    await hooks.mentionHook!(initialMsg);
+
+    expect(historyCollection.count()).toBe(0);
+    expect(contexts.findForNote('user-ignored-root-note')).toBeNull();
+    mod.dispose();
+  });
+
   it('serializes an interruption hanging off the user note and tells the LLM', async () => {
     const dir = createTempDir();
     const db = new loki('context-user-note-interruption-test');
@@ -765,9 +796,20 @@ describe('aichat contextHook branching and ignore boundaries', () => {
           };
           history.update(hist);
         }
-        return { status: 'failed' };
+        return { status: 'replied', userText: '最初の質問', isMaster: false };
       },
     } as unknown as ChatHandler;
+    (
+      mod as unknown as {
+        runStep2Audit: () => Promise<null>;
+        maybeExtractSessionMemory: () => Promise<void>;
+      }
+    ).runStep2Audit = async () => null;
+    (
+      mod as unknown as {
+        maybeExtractSessionMemory: () => Promise<void>;
+      }
+    ).maybeExtractSessionMemory = async () => undefined;
 
     const initialMsg = createFakeMessage(
       'aichat 最初の質問',
