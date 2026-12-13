@@ -16,6 +16,10 @@ import {
   formatAffinityPromptContext,
 } from './affinity-store.js';
 import { postAutoNote } from './auto-note.js';
+import {
+  AutonomousEventBus,
+  createEventFollowUpStore,
+} from './autonomous-bus.js';
 import { ChatHandler } from './chat-handler.js';
 import {
   DEFAULTS,
@@ -32,6 +36,7 @@ import {
   isChatEndCommand,
   shouldIgnoreBeforeLlm,
 } from './engagement.js';
+import { AutonomySafetyController } from './guardrails/provenance-gate.js';
 import {
   type AiChatHist,
   ChatHistoryRepository,
@@ -54,7 +59,9 @@ import {
   findExistingHistoryInChain,
 } from './note-context.js';
 import { PlaybookLoader } from './playbook.js';
+import { PresenceSignaler } from './presence-signaler.js';
 import { PromptTemplateLoader } from './prompt-templates.js';
+import type { GenTextRuntimeOptions } from './providers/types.js';
 import {
   createReactionFollowUpStateStore,
   ReactionFollowUpHandler,
@@ -62,6 +69,7 @@ import {
 import { SessionLifecycleManager } from './session-lifecycle.js';
 import { Step2AuditCoordinator } from './step2-audit.js';
 import { TextGenerator } from './text-generator.js';
+import { SessionTurnController } from './turn-controller.js';
 import type { AiChat, Base64File } from './types.js';
 import {
   collectUrlInfo,
@@ -99,6 +107,10 @@ export default class extends Module {
   private reactionFollowUp!: ReactionFollowUpHandler;
   private step2Audit!: Step2AuditCoordinator;
   private sessionLifecycle!: SessionLifecycleManager;
+  private safetyController!: AutonomySafetyController;
+  private turnController!: SessionTurnController;
+  private presenceSignaler!: PresenceSignaler;
+  private eventBus?: AutonomousEventBus;
   private mcpClientManager?: McpClientManager;
   private mainStream?: ReturnType<Stream['useSharedConnection']>;
   /** keyword module 所有の学習済み単語コレクション(作文ノート用に参照) */
@@ -207,6 +219,31 @@ export default class extends Module {
       log: (m) => this.log(m),
     });
 
+    this.safetyController = new AutonomySafetyController({
+      getConfig: () => config.aichat?.guardrails,
+      log: (m) => this.log(m),
+    });
+    this.turnController = new SessionTurnController();
+    this.presenceSignaler = new PresenceSignaler({
+      api: (endpoint, param) => this.ai.api(endpoint, param),
+      isEnabled: () =>
+        this.safetyController.isFeatureEnabled('presenceReaction'),
+      getConfig: () => config.aichat?.presenceReaction,
+      log: (m) => this.log(m),
+    });
+    if (this.memoryStore) {
+      this.eventBus = new AutonomousEventBus({
+        memoryStore: this.memoryStore,
+        stateStore: createEventFollowUpStore(
+          path.join(memoryDir, 'aichat-event-followup.json'),
+          { log: (m) => this.log(m) }
+        ),
+        safety: this.safetyController,
+        getConfig: () => config.aichat?.eventFollowUp,
+        log: (m) => this.log(m),
+      });
+    }
+
     this.step2Audit = new Step2AuditCoordinator({
       affinityStore: this.affinityStore,
       emojiCatalog: this.emojiCatalog,
@@ -214,6 +251,12 @@ export default class extends Module {
       lookupFriend: (userId) => this.ai.lookupFriend(userId),
       react: (noteId, reaction, friend) =>
         this.ai.reactions.react(noteId, reaction, friend),
+      replaceReaction: (noteId, nextEmoji, createReaction) =>
+        this.presenceSignaler.replaceWithFinalReaction(
+          noteId,
+          nextEmoji,
+          createReaction
+        ),
       log: (m) => this.log(m),
     });
 
@@ -262,6 +305,13 @@ export default class extends Module {
         if (toolsConfig?.enabled === false) return null;
         return {
           api: async (endpoint: string, param?: Record<string, unknown>) => {
+            if (
+              endpoint === 'notes/reactions/create' &&
+              typeof param?.noteId === 'string'
+            ) {
+              // 思考中リアクションとMisskeyの1ユーザー1リアクション制約が衝突しないよう先に解除する
+              await this.presenceSignaler.clearPresenceReaction(param.noteId);
+            }
             const result = await this.ai.api(endpoint, param);
             if (
               endpoint === 'notes/reactions/create' &&
@@ -298,8 +348,8 @@ export default class extends Module {
       moduleName: this.name,
       history: this.history,
       log: (message) => this.log(message),
-      genTextDetailed: (aiChat, files, msg) =>
-        this.genTextDetailed(aiChat, files, msg),
+      genTextDetailed: (aiChat, files, msg, runtimeOptions) =>
+        this.genTextDetailed(aiChat, files, msg, runtimeOptions),
       subscribeReply: (key, isChat, id, data) =>
         this.subscribeReply(key, isChat, id, data),
       removeOldNoteContext: (noteId) =>
@@ -398,6 +448,26 @@ export default class extends Module {
       selfUserId: this.ai.account.id,
       postNotPublic: config.posting.forceNonPublic,
       defaultPostVisibility: config.posting.defaultVisibility,
+      safety: this.safetyController,
+      eventBus: this.eventBus,
+      getKiatsuSummary: () => {
+        const kiatsuMod = this.ai.modules.find((m) => m.name === 'kiatsu') as
+          | {
+              getCurrentPressureSummary?: () => {
+                locationName?: string;
+                delta3h: number | null;
+                alerting: boolean;
+                observedAtLocal: string | null;
+              } | null;
+            }
+          | undefined;
+        const summary = kiatsuMod?.getCurrentPressureSummary?.();
+        if (!summary || summary.delta3h == null) return null;
+        const loc = summary.locationName ?? '設定地点';
+        const sign = summary.delta3h >= 0 ? '+' : '';
+        const status = summary.alerting ? '低気圧注意・急降下中' : '通常範囲';
+        return `${loc}の直近3時間気圧変化: ${sign}${summary.delta3h.toFixed(1)}hPa（${status}）`;
+      },
       config: {
         timelines: config.aichat?.wander?.timelines,
         followingOnly: config.aichat?.wander?.followingOnly,
@@ -417,6 +487,8 @@ export default class extends Module {
         userReactionCooldownMinutes:
           config.aichat?.wander?.userReactionCooldownMinutes,
         appendHashtag: config.aichat?.wander?.appendHashtag,
+        allowPoll: config.aichat?.wander?.allowPoll,
+        maxPollsPerDay: config.aichat?.wander?.maxPollsPerDay,
       },
       log: (m) => this.log(m),
     });
@@ -434,6 +506,7 @@ export default class extends Module {
         this.subscribeReply(key, isChat, noteId, data),
       postNotPublic: config.posting.forceNonPublic,
       affinityEnabled: config.aichat?.affinity?.enabled !== false,
+      safety: this.safetyController,
       stateStore: createReactionFollowUpStateStore(
         path.join(memoryDir, 'aichat-reaction-followup.json'),
         { log: (m) => this.log(m) }
@@ -510,10 +583,25 @@ export default class extends Module {
   @bindThis
   private onNotification(notification: Misskey.entities.Notification): void {
     if (notification.type !== 'reaction') return;
+    if (
+      !this.safetyController.isFeatureEnabled('reactionFollowUp') ||
+      this.safetyController.isCircuitOpen()
+    ) {
+      return;
+    }
+    if (this.safetyController.isDryRun()) {
+      this.safetyController.logDryRunAction('reactionFollowUp', {
+        notificationId: notification.id,
+      });
+      return;
+    }
     void this.reactionFollowUp.handleNotification(notification).catch((err) => {
-      this.log(
-        `リアクション通知処理エラー: ${err instanceof Error ? err.message : String(err)}`
+      const errMsg = err instanceof Error ? err.message : String(err);
+      this.safetyController.recordGuardrailTrip(
+        'reaction_followup_error',
+        errMsg
       );
+      this.log(`リアクション通知処理エラー: ${errMsg}`);
     });
   }
 
@@ -668,10 +756,11 @@ export default class extends Module {
   private async genTextDetailed(
     aiChat: AiChat,
     files: Base64File[],
-    msg?: Message
+    msg?: Message,
+    runtimeOptions?: GenTextRuntimeOptions
   ) {
     this.step2Audit.pruneToolReactedNoteIds();
-    return this.generator.genTextDetailed(aiChat, files, msg);
+    return this.generator.genTextDetailed(aiChat, files, msg, runtimeOptions);
   }
 
   private async genTextWithMetadata(aiChat: AiChat, files: Base64File[]) {
@@ -733,7 +822,12 @@ export default class extends Module {
   private async executeChatTurn(
     targetHist: AiChatHist,
     msg: Message,
-    options: { turnNotice?: string; discardIfUnanswered?: boolean } = {}
+    options: {
+      turnNotice?: string;
+      discardIfUnanswered?: boolean;
+      mergedText?: string;
+      sessionLockKey?: string;
+    } = {}
   ): Promise<HandlerResult> {
     // ユーザー発言自体が活動なので、LLM応答を待たずに期限を延長する。
     // 長い生成中にスイーパーが進行中セッションを削除するのを防ぐ。
@@ -749,17 +843,66 @@ export default class extends Module {
       );
     };
 
+    const turnKey =
+      options.sessionLockKey ??
+      targetHist.sessionId ??
+      (msg.isChat ? `chat:${msg.userId}` : msg.id);
     const turnSeq = this.affinityStore.issueTurnSeq(msg.user);
-    const result = await this.chatHandler.handle(targetHist, msg, {
-      turnNotice: options.turnNotice,
-    });
+
+    this.presenceSignaler.startThinking(msg.id, msg.isChat);
+    let result: Awaited<ReturnType<ChatHandler['handle']>>;
+    try {
+      const outcome = await this.turnController.runAbortableGeneration(
+        turnKey,
+        (signal, markCommitting) =>
+          this.chatHandler.handle(targetHist, msg, {
+            turnNotice: options.turnNotice,
+            mergedText: options.mergedText,
+            abortSignal: signal,
+            onToolCallStart: (toolName) =>
+              this.presenceSignaler.onToolCallStart(
+                msg.id,
+                msg.isChat,
+                toolName
+              ),
+            onCommitting: markCommitting,
+          })
+      );
+      result =
+        outcome.status === 'aborted' ? { status: 'aborted' } : outcome.value;
+    } catch (err: unknown) {
+      await this.presenceSignaler.clearPresenceReaction(msg.id);
+      throw err;
+    } finally {
+      this.presenceSignaler.stopThinkingTimer(msg.id);
+    }
+
+    if (result.status === 'parent_deleted') {
+      await this.presenceSignaler.clearPresenceReaction(msg.id);
+      discardUnansweredSession();
+      return { reaction: null, immediate: true };
+    }
+
+    if (result.status === 'aborted') {
+      await this.presenceSignaler.clearPresenceReaction(msg.id);
+      // 後続の割り込みターンが待機中ならセッションを破棄せず引き継ぐ
+      const hasSupersedingTurn =
+        this.sessionLifecycle.hasActiveOrQueuedTurn(turnKey) ||
+        this.turnController.isBusy(turnKey);
+      if (!hasSupersedingTurn) {
+        discardUnansweredSession();
+      }
+      return { reaction: null, immediate: true };
+    }
 
     if (result.status === 'failed') {
+      await this.presenceSignaler.clearPresenceReaction(msg.id);
       discardUnansweredSession();
       return { reaction: null, immediate: true };
     }
 
     if (result.status === 'ignored') {
+      await this.presenceSignaler.clearPresenceReaction(msg.id);
       discardUnansweredSession();
       void this.runStep2Audit(msg, result.userText, result.isMaster, turnSeq, {
         react: false,
@@ -789,6 +932,16 @@ export default class extends Module {
         result.isMaster,
         turnSeq
       );
+      if (this.presenceSignaler.hasActivePresence(msg.id)) {
+        await this.presenceSignaler.replaceWithFinalReaction(
+          msg.id,
+          reaction,
+          async (emoji) => {
+            await this.ai.reactions.react(msg.id, emoji, msg.friend);
+          }
+        );
+        return { reaction: null, immediate: true };
+      }
       return { reaction };
     }
 
@@ -995,9 +1148,46 @@ export default class extends Module {
           }
         }
 
+        const convCfg = config.aichat?.conversation;
+        const coalesceWindowMs = convCfg?.coalesceWindowMs ?? 0;
+        const coalesceMaxWaitMs = convCfg?.coalesceMaxWaitMs ?? 6000;
+        const maxAbortRetries = convCfg?.maxAbortRetries ?? 2;
+        const coalesceEnabled =
+          this.safetyController.isFeatureEnabled('coalesceInterrupt');
+
+        if (
+          coalesceEnabled &&
+          interruptedByActiveTurn &&
+          this.turnController.getPhase(lockKey) === 'GENERATING'
+        ) {
+          this.turnController.tryAbortGenerating(lockKey, maxAbortRetries);
+        }
+
+        let effectiveMsg = msg;
+        let coalescedMergedText: string | undefined;
+        if (coalesceEnabled && coalesceWindowMs > 0) {
+          const batch = await this.turnController.collectOrCoalesce(
+            lockKey,
+            msg,
+            {
+              coalesceWindowMs,
+              coalesceMaxWaitMs,
+              maxAbortRetries,
+            }
+          );
+          if (batch == null) {
+            return { reaction: null, immediate: true };
+          }
+          effectiveMsg = batch.latestMessage;
+          if (batch.wasCoalesced) {
+            coalescedMergedText = batch.mergedText;
+          }
+        }
+
         return await this.sessionLifecycle.runWithSessionLock(
           lockKey,
           async () => {
+            const msg = effectiveMsg;
             const memoryCommandResult = await handleMemoryCommand(msg, {
               memoryStore: this.memoryStore,
               affinityStore: this.affinityStore,
@@ -1151,6 +1341,11 @@ export default class extends Module {
                 turnNotice:
                   turnNotices.length > 0 ? turnNotices.join('\n') : undefined,
                 discardIfUnanswered,
+                mergedText: coalescedMergedText,
+                sessionLockKey:
+                  resolution.isBranch && executionSession.sessionId
+                    ? executionSession.sessionId
+                    : lockKey,
               });
             };
 

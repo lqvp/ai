@@ -4,6 +4,7 @@ import type { Note, User } from '@/misskey/types.js';
 import { acct } from '@/utils/acct.js';
 import type { AffinityStore } from './affinity-store.js';
 import { DEFAULTS, MINUTES_TO_MS, TIMEOUT_TIME } from './constants.js';
+import type { AutonomySafetyController } from './guardrails/provenance-gate.js';
 import type {
   AiChatHist,
   ChatHistoryRepository,
@@ -90,6 +91,7 @@ export type ReactionFollowUpDeps = {
   postNotPublic?: boolean;
   /** false の場合はリアクションによる好感度微増を行わない */
   affinityEnabled?: boolean;
+  safety?: AutonomySafetyController;
   stateStore?: JsonFileStore<ReactionFollowUpState>;
   config?: ReactionFollowUpConfig;
   log?: (message: string) => void;
@@ -420,11 +422,37 @@ export class ReactionFollowUpHandler {
         ? 'home'
         : 'public';
 
-    const created = await this.deps.post({
-      replyId: note.id,
-      visibility,
-      text: replyText,
-    });
+    if (this.deps.safety) {
+      const guard = this.deps.safety.checkAutonomousAction('reactionFollowUp', {
+        targetUserId: reactor.id,
+      });
+      if (!guard.allowed) {
+        return false;
+      }
+      if (guard.dryRun) {
+        this.deps.safety.logDryRunAction('reactionFollowUp', {
+          noteId: note.id,
+          userId: reactor.id,
+          textPreview: body.slice(0, 40),
+        });
+        return false;
+      }
+    }
+
+    let created: Note;
+    try {
+      created = await this.deps.post({
+        replyId: note.id,
+        visibility,
+        text: replyText,
+      });
+    } catch (err: unknown) {
+      this.deps.safety?.recordGuardrailTrip(
+        'reaction_followup_post_failed',
+        err instanceof Error ? err.message : String(err)
+      );
+      throw err;
+    }
 
     const nowMs = this.now();
     try {

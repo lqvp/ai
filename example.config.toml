@@ -202,6 +202,8 @@ reactionMaxAgeMinutes = 180   # リアクション対象の最大経過時間（
 userReplyCooldownMinutes = 360    # 同一ユーザーへの巡回リプライ間隔（分、親しい相手は短縮）
 userReactionCooldownMinutes = 60  # 同一ユーザーへの巡回リアクション間隔（分）
 appendHashtag = false         # 巡回リプライ・独り言に #aichat を付けるか
+allowPoll = false             # 独り言で低頻度アンケート（poll）を許可するか
+maxPollsPerDay = 1            # 1日あたりのアンケート投稿上限
 
 [aichat.wander.activeHours]
 start = 9  # 巡回開始時刻 (JST 0-23)
@@ -215,6 +217,39 @@ probability = 0.25        # 追いリプ検討の発火確率
 delaySeconds = 10         # 追いリプ前の待機秒数（間にテキスト返信があれば中止）
 userCooldownMinutes = 360 # 同一ユーザーへの追いリプ最短間隔（分）
 noteMaxAgeMinutes = 15    # リアクション対象ノートが追いリプ可能な経過時間（分）
+
+# 会話の連投合流・割り込み・引き際制御
+[aichat.conversation]
+coalesceWindowMs = 0                  # 連投を1ターンに合流する待機窓（ms、0で無効・推奨: 3000）
+coalesceMaxWaitMs = 6000              # 句点なし連投時の最大延長待機時間（ms）
+maxAbortRetries = 2                   # Read-only生成中の連続中断上限回数
+verifyParentNoteBeforeReply = true    # 投稿直前に親ノート削除を確認して無音中断する
+autoDowngradeVisibilityAfterTurns = 3 # 公開スレッドがこのターン数以上に続いたら home へ縮小（0で無効）
+enableHorizonGuidance = true          # 引き際・撤回・複数人スレッド配慮ガイドを有効にする
+
+# 自律行動の安全ガードレール（Kill Switch / Dry-run / ハード予算 / サーキットブレーカー）
+[aichat.guardrails]
+dryRun = false                    # true にすると自律行動を実行せずログのみ記録
+maxAutonomousActionsPerHour = 12  # 1時間あたりの自律アクション総上限
+maxAutonomousActionsPerDay = 48   # 1日あたりの自律アクション総上限
+maxAutonomousPerUserPerDay = 4    # 同一ユーザーへの1日あたり自律介入上限
+circuitBreakerTripCount = 5       # 10分間の異常遮断回数で自律機能を一時停止
+circuitBreakerCooldownMinutes = 30
+
+# 思考中・調査中の微細なリアクション表示（完了後にStep2リアクションへ安全に差し替え）
+[aichat.presenceReaction]
+enabled = false
+delayMs = 2200
+thinkingEmoji = "👀"
+searchingEmoji = "🔍"
+
+# 本人との直接会話で覚えた予定・出来事への1回限りTL浮上フォロー
+[aichat.eventFollowUp]
+enabled = false
+userCooldownHours = 72
+maxPerDay = 3
+minAgeHours = 12
+maxAgeDays = 7
 
 # 自動ノート投稿機能（レガシー。通常は [aichat.wander] が代替します）
 [aichat.autoNote]

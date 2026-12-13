@@ -18,6 +18,11 @@ export type Step2AuditDeps = {
     reaction: string,
     friend?: Friend | null
   ) => Promise<boolean>;
+  replaceReaction?: (
+    noteId: string,
+    nextEmoji: string | null,
+    createReaction: (emoji: string) => Promise<void>
+  ) => Promise<void>;
   log: (message: string) => void;
 };
 
@@ -113,7 +118,15 @@ export class Step2AuditCoordinator {
     turnSeq: number,
     options: { react: boolean }
   ): Promise<string | null> {
-    if (config.aichat?.audit?.enabled === false) return null;
+    const clearLingeringPresence = async () => {
+      if (!msg.isChat && !this.toolReactedNoteIds.has(msg.id)) {
+        await this.deps.replaceReaction?.(msg.id, null, async () => {});
+      }
+    };
+    if (config.aichat?.audit?.enabled === false) {
+      await clearLingeringPresence();
+      return null;
+    }
     try {
       const allowReaction =
         options.react && !msg.isChat && !this.toolReactedNoteIds.has(msg.id);
@@ -125,7 +138,22 @@ export class Step2AuditCoordinator {
         turnSeq,
         { allowReaction }
       );
-      if (!allowReaction || !validated) return null;
+      if (!allowReaction || !validated) {
+        await clearLingeringPresence();
+        return null;
+      }
+
+      if (this.deps.replaceReaction) {
+        let finalApplied = validated;
+        await this.deps.replaceReaction(msg.id, validated, async (emoji) => {
+          const reacted = await this.deps.react(msg.id, emoji, msg.friend);
+          if (!reacted && emoji.startsWith(':')) {
+            await this.deps.react(msg.id, 'like', msg.friend);
+            finalApplied = 'like';
+          }
+        });
+        return finalApplied;
+      }
 
       const reacted = await this.deps.react(msg.id, validated, msg.friend);
       if (!reacted && validated.startsWith(':')) {
@@ -137,6 +165,7 @@ export class Step2AuditCoordinator {
       this.deps.log(
         `Step2監査処理エラー: ${err instanceof Error ? err.message : String(err)}`
       );
+      await clearLingeringPresence();
       return null;
     }
   }

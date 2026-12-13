@@ -8,12 +8,18 @@ import serifs from '@/serifs.js';
 import { fetchNoteFiles } from '@/services/media.js';
 import { containsMfmSyntax, plain } from '@/utils/mfm.js';
 import { DEFAULTS, GROUNDING_TARGET, TIMEOUT_TIME } from './constants.js';
+import {
+  computeSafeReplyVisibility,
+  evaluateConversationHorizon,
+} from './conversation-horizon.js';
 import type {
   AiChatHist,
   ChatHistoryRepository,
 } from './history-repository.js';
 import { resolveOpenaiSettings } from './openai-settings.js';
 import { sanitizeFriendName } from './prompt-builder.js';
+import type { GenTextRuntimeOptions } from './providers/types.js';
+import { isAbortLikeError, verifyParentNoteExists } from './turn-controller.js';
 import type { AiChat, Base64File, ProviderDetailedResponse } from './types.js';
 import {
   extractUrls,
@@ -24,7 +30,8 @@ import {
 export type GenerateTextDetailed = (
   aiChat: AiChat,
   files: Base64File[],
-  msg?: Message
+  msg?: Message,
+  runtimeOptions?: GenTextRuntimeOptions
 ) => Promise<ProviderDetailedResponse>;
 
 const EMPTY_MENTION_INVOCATION_TEXT =
@@ -58,11 +65,21 @@ export type ChatHandleResult =
   | { status: 'replied'; userText: string; isMaster: boolean }
   | { status: 'react_only'; userText: string; isMaster: boolean }
   | { status: 'ignored'; userText: string; isMaster: boolean }
+  | { status: 'aborted' }
+  | { status: 'parent_deleted' }
   | { status: 'failed' };
 
 export type ChatHandleOptions = {
   /** LLMにだけ見せる、このターンの配送経路に関する補足 */
   turnNotice?: string;
+  /** 連投合流時の連結済みユーザー発言テキスト */
+  mergedText?: string;
+  /** Read-only生成区間の中断用 AbortSignal */
+  abortSignal?: AbortSignal;
+  /** ツール呼び出し開始時のコールバック（思考中リアクション切替用） */
+  onToolCallStart?: (toolName: string) => void;
+  /** 副作用ツールや投稿開始時のコミット遷移コールバック */
+  onCommitting?: () => void;
 };
 
 const MAX_ACTIVE_POST_IDS = 3;
@@ -155,7 +172,7 @@ export class ChatHandler {
       msg.isChat ? 'specified' : msg.visibility
     );
 
-    const rawExtracted = msg.extractedText ?? '';
+    const rawExtracted = options.mergedText ?? msg.extractedText ?? '';
     const question = rawExtracted
       .replace(new RegExp(this.deps.moduleName, 'i'), '')
       .replace(GROUNDING_TARGET, '')
@@ -222,6 +239,28 @@ export class ChatHandler {
       }) ?? Promise.resolve(''),
     ]);
 
+    const convCfg = config.aichat.conversation;
+    const autoDowngradeTurns = convCfg?.autoDowngradeVisibilityAfterTurns ?? 3;
+    const horizon = evaluateConversationHorizon({
+      history: exist.history,
+      ownerUserId: exist.ownerUserId,
+      currentSpeakerUserId: msg.userId,
+      currentText: question,
+      isDirectMention: Boolean(exist.fromMention && !exist.isFallbackMention),
+      isChat: msg.isChat,
+      nowMs: this.now(),
+      downgradePublicAfterTurns:
+        autoDowngradeTurns > 0 ? autoDowngradeTurns : Number.POSITIVE_INFINITY,
+    });
+
+    const noticeParts: string[] = [];
+    if (options.turnNotice) noticeParts.push(options.turnNotice);
+    if (convCfg?.enableHorizonGuidance !== false && horizon.horizonNotice) {
+      noticeParts.push(horizon.horizonNotice);
+    }
+    const effectiveTurnNotice =
+      noticeParts.length > 0 ? noticeParts.join('\n') : undefined;
+
     const aiChat: AiChat = {
       question: modelQuestion,
       prompt,
@@ -237,10 +276,30 @@ export class ChatHandler {
       memoryContext,
       allowWebTools: webToolsEnabled,
       allowSentinels: true,
-      turnNotice: options.turnNotice,
+      turnNotice: effectiveTurnNotice,
     };
 
-    const result = await this.deps.genTextDetailed(aiChat, base64Files, msg);
+    const genStartedAt = this.now();
+    let result: ProviderDetailedResponse;
+    try {
+      result = await this.deps.genTextDetailed(aiChat, base64Files, msg, {
+        abortSignal: options.abortSignal,
+        onToolCallStart: options.onToolCallStart,
+        onWriteToolStart: options.onCommitting,
+      });
+    } catch (err: unknown) {
+      if (isAbortLikeError(err) || options.abortSignal?.aborted) {
+        log('割り込みにより進行中の応答生成を中断しました');
+        return { status: 'aborted' };
+      }
+      throw err;
+    }
+    const genElapsedMs = this.now() - genStartedAt;
+
+    if (options.abortSignal?.aborted) {
+      log('割り込みにより応答投稿を中断しました');
+      return { status: 'aborted' };
+    }
 
     if (result != null && 'error' in result) {
       log('The result is invalid due to an HTTP error.');
@@ -295,14 +354,45 @@ export class ChatHandler {
       outgoingText = `${outgoingText}\n${suffix}`;
     }
 
+    options.onCommitting?.();
+
+    const shouldVerifyParentNote =
+      !msg.isChat &&
+      (convCfg?.verifyParentNoteBeforeReply === true ||
+        (convCfg?.verifyParentNoteBeforeReply !== false &&
+          genElapsedMs >= 1000));
+    if (shouldVerifyParentNote) {
+      const parentExists = await verifyParentNoteExists(ai.api, msg.id, log);
+      if (!parentExists) {
+        return { status: 'parent_deleted' };
+      }
+    }
+
+    const safeVisibility = computeSafeReplyVisibility(msg.visibility, {
+      downgradePublicToHome:
+        autoDowngradeTurns > 0 && horizon.shouldDowngradeVisibility,
+    });
+    const shouldOverrideVisibility =
+      !msg.isChat &&
+      safeVisibility != null &&
+      safeVisibility !== msg.visibility;
+
     let replyNote: { id: string } | undefined;
     try {
       const attachments = result.attachments ?? [];
+      const replyOpts: {
+        files?: { id: string }[];
+        visibility?: 'public' | 'home' | 'followers' | 'specified';
+      } = {};
+      if (attachments.length > 0) {
+        replyOpts.files = attachments.map((artifact) => ({ id: artifact.id }));
+      }
+      if (shouldOverrideVisibility) {
+        replyOpts.visibility = safeVisibility;
+      }
       replyNote = (await msg.reply(
         outgoingText,
-        attachments.length > 0
-          ? { files: attachments.map((artifact) => ({ id: artifact.id })) }
-          : undefined
+        Object.keys(replyOpts).length > 0 ? replyOpts : undefined
       )) as { id: string } | undefined;
     } catch (err: unknown) {
       log(

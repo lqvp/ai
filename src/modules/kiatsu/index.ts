@@ -1,4 +1,5 @@
 import type { InstallerResult } from '@/ai.js';
+import type { ModuleCapability } from '@/capabilities/types.js';
 import config from '@/config/index.js';
 import { bindThis } from '@/decorators.js';
 import Message from '@/message.js';
@@ -907,5 +908,81 @@ export default class extends Module<KiatsuData> {
     }
 
     return true;
+  }
+
+  /** wander 等から現在の気圧トレンドを軽量に参照するためのサマリー。 */
+  public getCurrentPressureSummary(): {
+    locationName?: string;
+    delta3h: number | null;
+    alerting: boolean;
+    observedAtLocal: string | null;
+  } | null {
+    const snapshot = this.captureSnapshot();
+    if (!this.isSnapshotFresh(snapshot) || snapshot.delta3h === null) {
+      return null;
+    }
+    return {
+      locationName: this.displayLocationName,
+      delta3h: snapshot.delta3h,
+      alerting: this.alertState.alerting,
+      observedAtLocal: snapshot.observedAtLocal,
+    };
+  }
+
+  public getModuleCapabilities(): ModuleCapability[] {
+    if (config.kiatsu?.enabled === false) return [];
+    return [
+      {
+        name: 'kiatsu_status',
+        moduleName: this.name,
+        description:
+          '現在の気圧変化（3時間変化量 ΔP hPa）と低気圧警報状態を取得します。頭痛・だるさ・気圧の話題が出たときに使ってください。',
+        examples: ['今の気圧どう？', '低気圧きてる？'],
+        parameters: {
+          type: 'object',
+          properties: {},
+        },
+        risk: 'read',
+        execute: async () => {
+          if (!this.alertOptions) {
+            return {
+              status: 'error',
+              summary: '気圧監視モジュールが初期化されていません。',
+            };
+          }
+          try {
+            await this.ensureFreshForMention();
+            const snapshot = this.captureSnapshot();
+            const fresh = this.isSnapshotFresh(snapshot);
+            if (!fresh || snapshot.delta3h === null) {
+              return {
+                status: 'error',
+                summary: '最新の気圧データを取得できませんでした。',
+              };
+            }
+            const loc = this.displayLocationName ?? '設定地点';
+            const deltaText = `${snapshot.delta3h >= 0 ? '+' : ''}${snapshot.delta3h.toFixed(1)}hPa`;
+            const alertText = this.alertState.alerting
+              ? '低気圧注意・急降下中'
+              : '通常範囲';
+            return {
+              status: 'ok',
+              summary: `${loc}の直近3時間気圧変化は ${deltaText}（${alertText}、観測: ${snapshot.observedAtLocal ?? '不明'}）です。`,
+              data: {
+                locationName: this.displayLocationName,
+                delta3h: snapshot.delta3h,
+                alerting: this.alertState.alerting,
+                observedAtLocal: snapshot.observedAtLocal,
+              },
+            };
+          } catch (err: unknown) {
+            return {
+              status: 'error',
+              summary: `気圧情報の取得に失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+            };
+          }
+        },
+      },
+    ];
   }
 }
