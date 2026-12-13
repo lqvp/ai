@@ -208,6 +208,10 @@ const OPENAI_SUPPORTED_IMAGE_TYPES = new Set([
   'image/gif',
 ]);
 
+function contentWithSystemNote(content: string, systemNote?: string): string {
+  return systemNote ? `[システム補足: ${systemNote}]\n${content}` : content;
+}
+
 /**
  * OpenAI 互換 API の `messages` を組み立てる。
  * 画像がある場合はマルチモーダル形式にする。
@@ -228,7 +232,7 @@ export function buildOpenaiMessages(
           entry.role === 'model'
             ? 'assistant'
             : (entry.role as 'user' | 'system'),
-        content: entry.content,
+        content: contentWithSystemNote(entry.content, entry.systemNote),
       });
     }
   }
@@ -242,7 +246,12 @@ export function buildOpenaiMessages(
       type: string;
       text?: string;
       image_url?: { url: string };
-    }> = [{ type: 'text', text: aiChat.question || '' }];
+    }> = [
+      {
+        type: 'text',
+        text: contentWithSystemNote(aiChat.question || '', aiChat.turnNotice),
+      },
+    ];
 
     for (const file of imageFiles) {
       content.push({
@@ -252,7 +261,10 @@ export function buildOpenaiMessages(
     }
     messages.push({ role: 'user', content });
   } else {
-    messages.push({ role: 'user', content: aiChat.question || '' });
+    messages.push({
+      role: 'user',
+      content: contentWithSystemNote(aiChat.question || '', aiChat.turnNotice),
+    });
   }
 
   return messages;

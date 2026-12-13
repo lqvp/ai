@@ -25,6 +25,7 @@ import {
   createReactionFollowUpStateStore,
   ReactionFollowUpHandler,
 } from '../src/modules/aichat/reaction-followup.js';
+import { SessionLifecycleManager } from '../src/modules/aichat/session-lifecycle.js';
 
 const dirs: string[] = [];
 
@@ -712,6 +713,161 @@ describe('aichat contextHook branching and ignore boundaries', () => {
     expect(captured[1].expiresAt).toBeGreaterThanOrEqual(
       Date.now() + TIMEOUT_TIME - 1000
     );
+    mod.dispose();
+  });
+
+  it('serializes an interruption hanging off the user note and tells the LLM', async () => {
+    const dir = createTempDir();
+    const db = new loki('context-user-note-interruption-test');
+    const { mod, hooks, contexts } = installModuleForContextTest(dir, db);
+    const history = new ChatHistoryRepository(
+      db.getCollection<AiChatHist>('aichatHist')!
+    );
+
+    let releaseLlm!: () => void;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const llmGate = new Promise<void>((resolve) => {
+      releaseLlm = resolve;
+    });
+    const captured: Array<{
+      hist: AiChatHist;
+      options?: { turnNotice?: string };
+    }> = [];
+
+    (mod as unknown as { chatHandler: ChatHandler }).chatHandler = {
+      handle: async (
+        hist: AiChatHist,
+        _msg: Message,
+        options?: { turnNotice?: string }
+      ) => {
+        captured.push({
+          hist: {
+            ...hist,
+            history: hist.history?.map((item) => ({ ...item })),
+          },
+          options,
+        });
+        if (captured.length === 1) {
+          markStarted();
+          await llmGate;
+          hist.postId = 'bot-first-reply';
+          hist.latestPostId = 'bot-first-reply';
+          hist.postIds = ['user-root-note', 'bot-first-reply'];
+          hist.history = [
+            { role: 'user', content: '最初の質問' },
+            { role: 'model', content: '最初の返答' },
+          ];
+          hist.historySnapshots = {
+            'bot-first-reply': hist.history.map((item) => ({ ...item })),
+          };
+          history.update(hist);
+        }
+        return { status: 'failed' };
+      },
+    } as unknown as ChatHandler;
+
+    const initialMsg = createFakeMessage(
+      'aichat 最初の質問',
+      { id: 'unused-root-reply' },
+      { id: 'user-root-note' }
+    );
+    const pendingMention = hooks.mentionHook!(initialMsg);
+    await started;
+
+    const sessionId = captured[0].hist.sessionId;
+    expect(sessionId).toBeDefined();
+    expect(contexts.findForNote('user-root-note')?.key).toBe(sessionId);
+
+    const interruptionMsg = createReplyMessage({
+      id: 'user-interruption-note',
+      replyId: 'user-root-note',
+      userId: 'u-1',
+      user: {
+        id: 'u-1',
+        username: 'alice',
+        host: null,
+        isBot: false,
+      } as User,
+      text: '割り込みの訂正です',
+      extractedText: '割り込みの訂正です',
+    });
+    const pendingInterruption = hooks.contextHook!(
+      sessionId ?? null,
+      interruptionMsg,
+      { sessionId }
+    );
+    expect(contexts.findForNote('user-interruption-note')?.key).toBe(sessionId);
+
+    releaseLlm();
+    await Promise.all([pendingMention, pendingInterruption]);
+
+    expect(captured).toHaveLength(2);
+    expect(captured[1].hist.sessionId).toBe(sessionId);
+    expect(captured[1].hist.history?.map((item) => item.content)).toContain(
+      '最初の返答'
+    );
+    expect(captured[1].options?.turnNotice).toContain('割り込み');
+    expect(captured[1].options?.turnNotice).toContain('ユーザーノート');
+    mod.dispose();
+  });
+
+  it('keeps queued same-user replies to an older bot note in the same session', () => {
+    const dir = createTempDir();
+    const db = new loki('context-interrupted-old-bot-target-test');
+    const { mod } = installModuleForContextTest(dir, db);
+    const lifecycle = (
+      mod as unknown as { sessionLifecycle: SessionLifecycleManager }
+    ).sessionLifecycle;
+    const baseHistory = [
+      { role: 'user', content: '最初の質問' },
+      { role: 'model', content: '最初の回答' },
+    ];
+    const exist: AiChatHist = {
+      sessionId: 'sess-old-bot-target',
+      postId: 'bot-reply-2',
+      latestPostId: 'bot-reply-2',
+      postIds: ['bot-reply-1', 'bot-reply-2'],
+      createdAt: 1,
+      updatedAt: 2,
+      expiresAt: Date.now() + 60_000,
+      type: 'openai',
+      fromMention: true,
+      ownerUserId: 'u-alice',
+      history: [
+        ...baseHistory,
+        { role: 'user', content: '二つ目の質問' },
+        { role: 'model', content: '二つ目の回答' },
+      ],
+      historySnapshots: {
+        'bot-reply-1': baseHistory,
+        'bot-reply-2': [
+          ...baseHistory,
+          { role: 'user', content: '二つ目の質問' },
+          { role: 'model', content: '二つ目の回答' },
+        ],
+      },
+    };
+    const msg = createReplyMessage({ replyId: 'bot-reply-1' });
+
+    const interrupted = lifecycle.resolveReplySession(exist, msg, {
+      preferLinearContinuation: true,
+    });
+    expect(interrupted.status).toBe('ok');
+    if (interrupted.status === 'ok') {
+      expect(interrupted.session.sessionId).toBe('sess-old-bot-target');
+      expect(interrupted.isBranch).toBe(false);
+      expect(interrupted.isOldTurnReply).toBe(true);
+    }
+
+    const deliberate = lifecycle.resolveReplySession(exist, msg);
+    expect(deliberate.status).toBe('ok');
+    if (deliberate.status === 'ok') {
+      expect(deliberate.session.sessionId).not.toBe('sess-old-bot-target');
+      expect(deliberate.isBranch).toBe(true);
+    }
     mod.dispose();
   });
 

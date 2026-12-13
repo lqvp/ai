@@ -21,7 +21,13 @@ export type SessionLifecycleDeps = {
 };
 
 export type ReplySessionResolution =
-  | { status: 'ok'; session: AiChatHist; isBranch: boolean }
+  | {
+      status: 'ok';
+      session: AiChatHist;
+      isBranch: boolean;
+      isUserNoteReply: boolean;
+      isOldTurnReply: boolean;
+    }
   | { status: 'snapshot_missing'; replyTargetId: string };
 
 /**
@@ -76,6 +82,11 @@ export class SessionLifecycleManager {
     }
   }
 
+  /** このセッションで実行中または待機中のターンがあるか */
+  public hasActiveOrQueuedTurn(lockKey: string): boolean {
+    return this.sessionLocks.has(lockKey);
+  }
+
   public unsubscribeSession(
     session: Pick<AiChatHist, 'sessionId'>,
     key?: string | null
@@ -103,19 +114,36 @@ export class SessionLifecycleManager {
 
   public resolveReplySession(
     exist: AiChatHist,
-    msg: Message
+    msg: Message,
+    options: { preferLinearContinuation?: boolean } = {}
   ): ReplySessionResolution {
-    // ノート上で別ユーザーからの返信、または古いターンへの返信が来た場合は新セッションへ分岐する。
+    // ノート上で別ユーザーからの返信、または古いbot返信ターンへの返信が来た場合は新セッションへ分岐する。
     // 履歴長ではなく返信先ノートIDに紐付けたスナップショットを使い、履歴上限到達後の取り違えを防ぐ。
+    // 一方、ユーザーノートへの返信はスレッド上の連続入力なので、古いターン分岐ではなく最新履歴の継続として扱う。
     const replyTargetId = !msg.isChat ? (msg.replyId ?? null) : null;
     const latestPostId = exist.latestPostId ?? exist.postId;
+    const botReplyTargetIds = new Set(
+      [
+        exist.latestPostId,
+        exist.postId,
+        ...Object.keys(exist.historySnapshots ?? {}),
+      ].filter((id): id is string => typeof id === 'string')
+    );
+    const isBotReplyTarget = Boolean(
+      replyTargetId && botReplyTargetIds.has(replyTargetId)
+    );
+    const isUserNoteReply = Boolean(replyTargetId && !isBotReplyTarget);
     const isDifferentUser =
       exist.ownerUserId != null && exist.ownerUserId !== msg.userId;
     const isOldTurnReply = Boolean(
-      replyTargetId && replyTargetId !== latestPostId
+      isBotReplyTarget && replyTargetId && replyTargetId !== latestPostId
+    );
+    const preferLinearContinuation = Boolean(
+      options.preferLinearContinuation && !isDifferentUser
     );
     const isBranch = Boolean(
-      replyTargetId && (isDifferentUser || isOldTurnReply)
+      replyTargetId &&
+      (isDifferentUser || (isOldTurnReply && !preferLinearContinuation))
     );
 
     if (!exist.fromMention && exist.ownerUserId === msg.userId) {
@@ -126,9 +154,10 @@ export class SessionLifecycleManager {
     let targetSession = exist;
     if (isBranch && replyTargetId) {
       const snapshot = exist.historySnapshots?.[replyTargetId];
-      const baseHistory =
-        snapshot ??
-        (replyTargetId === latestPostId ? exist.history : undefined);
+      const baseHistory = isBotReplyTarget
+        ? (snapshot ??
+          (replyTargetId === latestPostId ? exist.history : undefined))
+        : exist.history;
       if (!baseHistory) {
         this.deps.log(
           `返信先ターン(${replyTargetId})の履歴スナップショットが保持範囲外のため分岐しません`
@@ -157,7 +186,13 @@ export class SessionLifecycleManager {
       targetSession.ownerResponded = true;
     }
 
-    return { status: 'ok', session: targetSession, isBranch };
+    return {
+      status: 'ok',
+      session: targetSession,
+      isBranch,
+      isUserNoteReply,
+      isOldTurnReply,
+    };
   }
 
   public sweepOrphanContexts(): void {
