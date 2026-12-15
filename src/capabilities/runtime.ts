@@ -91,7 +91,16 @@ export class ModuleCapabilityRegistry {
     },
     options: ModuleCapabilityRuntimeOptions = {}
   ): ModuleCapabilityRuntime {
-    return new ModuleCapabilityRuntime(this.capabilities, baseCtx, options);
+    return new ModuleCapabilityRuntime(
+      this.capabilities,
+      {
+        ...baseCtx,
+        ...(options.hasThirdPartyContext !== undefined
+          ? { hasThirdPartyContext: options.hasThirdPartyContext === true }
+          : {}),
+      },
+      options
+    );
   }
 }
 
@@ -112,6 +121,12 @@ export class ModuleCapabilityRuntime {
 
   private isAvailable(capability: ModuleCapability): boolean {
     if (capability.masterOnly === true && !this.baseCtx.isMaster) return false;
+    if (
+      capability.requiresMasterUserId === true &&
+      this.baseCtx.isVerifiedMasterUserId !== true
+    ) {
+      return false;
+    }
     if (
       this.options.allowedRisks != null &&
       !this.options.allowedRisks.includes(capability.risk)

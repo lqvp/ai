@@ -12,6 +12,10 @@ import type { AiChat, TimelineContext } from '../types.js';
 export type ProviderContext = {
   log: (message: string) => void;
   isMasterUser: (msg: Message) => boolean;
+  /** bot自身のMisskeyユーザーID。返信チェーンの参加者と第三者を区別する。 */
+  botUserId?: string;
+  /** 設定済み masterUserId と厳密一致するか。高権限のMisskey操作公開判定に使う。 */
+  isVerifiedMasterUserId?: (msg: Message) => boolean;
   isYoutubeUrl: (url: string) => boolean;
   collectUrlInfo: (aiChat: AiChat) => Promise<{
     youtubeURLs: string[];

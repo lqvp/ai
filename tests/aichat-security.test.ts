@@ -410,6 +410,7 @@ describe('Security invariants', () => {
     const ctx: ProviderContext = {
       log: () => {},
       isMasterUser: () => true,
+      isVerifiedMasterUserId: () => true,
       isYoutubeUrl: () => false,
       collectUrlInfo: async () => ({
         youtubeURLs: [],
@@ -451,6 +452,118 @@ describe('Security invariants', () => {
       ctx
     );
     toolNames = (
+      (lastOpenaiRequestBody?.tools as Array<{
+        function?: { name?: string };
+      }>) ?? []
+    ).map((tool) => tool.function?.name);
+    expect(toolNames).toContain('misskey_show_note');
+    expect(toolNames).not.toContain('misskey_create_reaction');
+  });
+
+  it('treats branch history written by another user as third-party context', async () => {
+    nextOpenaiReply = '了解です';
+    const seenThirdPartyContext: Array<boolean | undefined> = [];
+    const ctx: ProviderContext = {
+      log: () => {},
+      isMasterUser: () => true,
+      isVerifiedMasterUserId: () => true,
+      botUserId: 'bot-id',
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getModuleCapabilityRuntime: (_msg, options) => {
+        seenThirdPartyContext.push(options?.hasThirdPartyContext);
+        return null;
+      },
+    };
+    const masterMsg = {
+      userId: 'master-uid',
+      user: { id: 'master-uid', username: 'admin', host: null } as User,
+      isChat: false,
+    } as Message;
+    const baseChat = {
+      question: 'このノートにリアクションして',
+      prompt: 'sys',
+      api: baseUrl,
+      key: '',
+      fromMention: true,
+    };
+
+    await genTextByOpenaiDetailed(
+      {
+        ...baseChat,
+        history: [
+          {
+            role: 'user',
+            content: '別ユーザーの発言',
+            speakerUserId: 'other-user',
+          },
+        ],
+      },
+      [],
+      masterMsg,
+      ctx
+    );
+    expect(seenThirdPartyContext.at(-1)).toBe(true);
+
+    await genTextByOpenaiDetailed(
+      {
+        ...baseChat,
+        history: [
+          {
+            role: 'user',
+            content: 'masterの発言',
+            speakerUserId: 'master-uid',
+          },
+        ],
+      },
+      [],
+      masterMsg,
+      ctx
+    );
+    expect(seenThirdPartyContext.at(-1)).toBe(false);
+  });
+
+  it('omits the legacy reaction tool without verified master user ID', async () => {
+    nextOpenaiReply = '了解です';
+    const ctx: ProviderContext = {
+      log: () => {},
+      isMasterUser: () => true,
+      isVerifiedMasterUserId: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMisskeyTools: () => ({
+        api: async () => [],
+        allowReaction: true,
+      }),
+    };
+    const masterMsg = {
+      user: { id: 'master-uid', username: 'admin', host: null } as User,
+    } as Message;
+
+    await genTextByOpenaiDetailed(
+      {
+        question: 'リアクションして',
+        prompt: 'sys',
+        api: baseUrl,
+        key: '',
+        fromMention: true,
+      },
+      [],
+      masterMsg,
+      ctx
+    );
+
+    const toolNames = (
       (lastOpenaiRequestBody?.tools as Array<{
         function?: { name?: string };
       }>) ?? []

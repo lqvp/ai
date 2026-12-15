@@ -12,7 +12,7 @@ host = "https://example.com"
 token = "token" # Misskeyアクセストークン
 names = ["藍", "三須木"]
 master = "admin" # ローカルの管理者のusername
-# masterUserId = "userId" # 任意: ローカル管理者のuserId（指定時はusername変更の影響を受けません）
+# masterUserId = "userId" # 任意だが高権限Misskey操作では必須: ローカル管理者のuserId（指定時はusername変更の影響を受けません）
 memoryDir = "data" # メモリファイルの保存先
 
 [bot.userAgent]
@@ -92,7 +92,9 @@ maxRounds = 6 # 1回の生成で許可するツール呼び出しラウンド数
 # enabled=true の場合、既存keywordに一致しなかった自然文メンションをaichat fallbackへ通し、
 # 対応モジュールをOpenAI互換tool calling経由で実行します。hybrid は既存exact keywordを優先し、
 # full はcapability化済みモジュールの旧keyword hookを止めて完全一致語もLLM経由にします。
-# 現在のcapability対象: fortune / dice / weather / timer
+# 現在のcapability対象: fortune / dice / weather / timer / kiatsu / misskey-actions
+# misskey-actions（フォロー・ノート作成/RN/リアクション等）は bot.masterUserId 設定必須のmaster専用です
+# 返信/引用など第三者文脈でのwrite操作は確認プロンプトを挟み、ノートでは確認文への直接返信で「実行」とだけ返された場合だけ実行します
 # [aichat.orchestrator]
 # enabled = false
 # mode = "hybrid"

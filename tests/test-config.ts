@@ -93,7 +93,9 @@ export function resolveTestConfig(raw: Obj = {}) {
       chat: objOrUndefined(gemini.chat),
       tools: {
         maxRounds: aichatTools.maxRounds ?? exaTool.maxRounds,
-        misskey: objOrUndefined(aichatInput.misskeyTools),
+        misskey:
+          objOrUndefined(aichatTools.misskey) ??
+          objOrUndefined(aichatInput.misskeyTools),
         mcpServers: objOrUndefined(aichatTools.mcpServers),
       },
     },

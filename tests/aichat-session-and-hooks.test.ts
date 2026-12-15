@@ -5,7 +5,7 @@ import loki from 'lokijs';
 import type * as Misskey from 'misskey-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 藍, { type HandlerResult } from '../src/ai.js';
-import { initConfig } from '../src/config/index.js';
+import config, { initConfig } from '../src/config/index.js';
 import { resolveTestConfig } from './test-config.js';
 import { ContextRepository } from '../src/database/repositories.js';
 import type Message from '../src/message.js';
@@ -20,6 +20,13 @@ import {
 import AiChatModule, {
   buildReplyChainContext,
 } from '../src/modules/aichat/index.js';
+import MisskeyActionsModule from '../src/modules/misskey-actions/index.js';
+import {
+  bindPendingMisskeyActionConfirmationNote,
+  clearPendingMisskeyActionConfirmations,
+  getPendingMisskeyActionConfirmation,
+  setPendingMisskeyActionConfirmation,
+} from '../src/modules/misskey-actions/pending-confirmations.js';
 import { PlaybookLoader } from '../src/modules/aichat/playbook.js';
 import {
   createReactionFollowUpStateStore,
@@ -36,6 +43,7 @@ function createTempDir(): string {
 }
 
 beforeEach(() => {
+  clearPendingMisskeyActionConfirmations();
   initConfig(
     resolveTestConfig({
       host: 'https://example.com',
@@ -112,6 +120,7 @@ function installModuleForContextTest(
   );
   const fakeAi = {
     account: { id: 'bot-id', username: 'ai', name: '藍' },
+    modules: [new MisskeyActionsModule()],
     log: () => {},
     repos: {
       contexts,
@@ -124,7 +133,11 @@ function installModuleForContextTest(
       name: string,
       opts?: { indices?: (keyof T)[] }
     ) => db.getCollection<T>(name) ?? db.addCollection<T>(name, opts),
-    relationship: { isMaster: () => false, isFollowing: async () => true },
+    relationship: {
+      isMaster: () => false,
+      isFollowing: async () => true,
+      isVerifiedMasterUserId: () => false,
+    },
     reactions: { react: async () => true },
     lookupFriend: () => null,
     subscribeReply: (
@@ -157,7 +170,7 @@ function installModuleForContextTest(
   const mod = new AiChatModule();
   mod.init(fakeAi);
   const hooks = mod.getHooks();
-  return { mod, hooks, contexts };
+  return { mod, hooks, contexts, fakeAi };
 }
 
 function createReplyMessage(overrides: Partial<Message>): Message {
@@ -1623,6 +1636,115 @@ describe('aichat engagement commands and streaming contract', () => {
     await hooks.mentionHook!(mention);
 
     expect(history.findChat('u-alice')).not.toBeNull();
+    mod.dispose();
+  });
+
+  it('executes a pending Misskey action deterministically after exact master confirmation', async () => {
+    const dir = createTempDir();
+    const db = new loki('confirmation-test');
+    const { mod, fakeAi } = installModuleForContextTest(dir, db);
+    (fakeAi as unknown as { relationship: unknown }).relationship = {
+      isMaster: () => true,
+      isFollowing: async () => true,
+      isVerifiedMasterUserId: () => true,
+    };
+    const api = vi.fn(async () => ({ files: [] }));
+    (fakeAi as unknown as { api: unknown }).api = api;
+    setPendingMisskeyActionConfirmation(
+      'master-uid',
+      'source-msg-1',
+      'misskey_react_note',
+      {
+        noteId: 'note1',
+        reaction: '👍',
+      }
+    );
+    bindPendingMisskeyActionConfirmationNote(
+      'master-uid',
+      'source-msg-1',
+      'confirmation-prompt-1'
+    );
+
+    const replies: string[] = [];
+    const msg = createReplyMessage({
+      replyId: 'confirmation-prompt-1',
+      userId: 'master-uid',
+      user: {
+        id: 'master-uid',
+        username: 'admin',
+        host: null,
+        isBot: false,
+      } as User,
+      text: '@ai 実行',
+      extractedText: '実行',
+      reply: async (text) => {
+        replies.push(String(text));
+        return { id: 'confirmation-reply' };
+      },
+    });
+    const targetHist = {
+      postId: 'mention-1',
+      createdAt: Date.now(),
+      type: 'openai',
+      fromMention: true,
+    } satisfies AiChatHist;
+    const result = await (
+      mod as unknown as {
+        executeChatTurn: (
+          targetHist: AiChatHist,
+          msg: Message
+        ) => Promise<HandlerResult>;
+      }
+    ).executeChatTurn(targetHist, msg);
+
+    expect(result).toEqual({ reaction: 'like' });
+    expect(api).toHaveBeenCalledWith('notes/reactions/create', {
+      noteId: 'note1',
+      reaction: '👍',
+    });
+    expect(getPendingMisskeyActionConfirmation('master-uid')).toBeNull();
+    expect(replies.join('\n')).toContain('確認済みのMisskey操作を実行しました');
+    mod.dispose();
+  });
+
+  it('passes third-party context through the module capability runtime factory', () => {
+    const dir = createTempDir();
+    const db = new loki('capability-runtime-context-test');
+    const { mod } = installModuleForContextTest(dir, db);
+    config.aichat.orchestrator = { enabled: true };
+
+    const msg = createReplyMessage({
+      userId: 'master-uid',
+      user: {
+        id: 'master-uid',
+        username: 'admin',
+        host: null,
+        isBot: false,
+      } as User,
+    });
+    const providerCtx = (
+      mod as unknown as {
+        generator: {
+          ctx: {
+            getModuleCapabilityRuntime?: (
+              msg: Message,
+              options?: { hasThirdPartyContext?: boolean }
+            ) => unknown;
+          };
+        };
+      }
+    ).generator.ctx;
+    const runtime = providerCtx.getModuleCapabilityRuntime?.(msg, {
+      hasThirdPartyContext: true,
+    });
+
+    expect(
+      (
+        runtime as {
+          baseCtx: { hasThirdPartyContext?: boolean };
+        }
+      ).baseCtx.hasThirdPartyContext
+    ).toBe(true);
     mod.dispose();
   });
 

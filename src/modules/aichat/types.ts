@@ -16,7 +16,11 @@ export type ChatHistoryItem = {
 };
 
 /** 投稿文脈として保持するノート情報（プロンプトでは text のみ使用） */
-export type TimelineContextNote = { text?: string | null };
+export type TimelineContextNote = {
+  text?: string | null;
+  /** 返信チェーンの著者。第三者文脈の判定にだけ使い、プロンプトへは出さない。 */
+  userId?: string;
+};
 
 export type TimelineContext = {
   before?: TimelineContextNote[];

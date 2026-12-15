@@ -36,7 +36,7 @@ export function buildReplyChainContext(
   replyTarget: Note | undefined,
   currentNoteId: string,
   limit = REPLY_CHAIN_CONTEXT_LIMIT
-): { text: string }[] {
+): { text: string; userId: string }[] {
   // notes/conversation は指定ノート自身を返さず、近い祖先から古い順に返す。
   // 古い順へ並べ直し、直接の返信先を必ず末尾（最新）へ追加する。
   const chainNotes = [...conversationNotes].reverse();
@@ -50,10 +50,12 @@ export function buildReplyChainContext(
 
   return uniqueChainNotes
     .filter((note) => note.id !== currentNoteId)
-    .map((note) => contextNoteText(note))
-    .filter((text): text is string => text != null)
-    .slice(-limit)
-    .map((text) => ({ text }));
+    .map((note) => {
+      const text = contextNoteText(note);
+      return text == null ? null : { text, userId: note.userId };
+    })
+    .filter((note): note is { text: string; userId: string } => note != null)
+    .slice(-limit);
 }
 
 export async function fetchInitialTimelineContext(

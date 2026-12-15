@@ -46,6 +46,14 @@ export default class extends Module {
     return this.ai.relationship.isMaster(msg.user);
   }
 
+  private canDeferToOrchestrator(): boolean {
+    if (config.aichat.orchestrator?.enabled !== true) return false;
+    const aichatModule = this.ai.modules.find(
+      (module) => module.name === 'aichat'
+    );
+    return aichatModule?.getInstallState() === 'active';
+  }
+
   @bindThis
   private extractTargetMentions(
     text: string
@@ -53,13 +61,20 @@ export default class extends Module {
     const mentionPattern = /@([a-zA-Z0-9_-]+)(?:@([a-zA-Z0-9.-]+))?/g;
     const matches = [...text.matchAll(mentionPattern)];
     const aiName = this.ai.account.username;
+    const localHost = new URL(config.server.host).host.toLowerCase();
 
     return matches
       .map((match) => ({
         username: match[1],
         host: match[2] || undefined,
       }))
-      .filter((mention) => !(mention.username === aiName && !mention.host));
+      .filter((mention) => {
+        const mentionHost = mention.host?.toLowerCase();
+        const isAiMention =
+          mention.username === aiName &&
+          (mentionHost == null || mentionHost === localHost);
+        return !isAiMention;
+      });
   }
 
   @bindThis
@@ -280,10 +295,23 @@ export default class extends Module {
       }
     }
 
-    // 既存の一般ユーザー向けフォロー処理
+    // 既存の一般ユーザー向けフォロー処理。
+    // orchestrator有効時にbot以外のユーザーmentionを含む場合、または厳密確認済みmasterが
+    // 返信/引用先を指しうる文脈の場合は、第三者フォロー指示の可能性があるため
+    // 発言者自身のフォローとは解釈せず aichat fallback へ委ねる。
+    const isVerifiedMasterUserId = this.ai.relationship.isVerifiedMasterUserId(
+      msg.user
+    );
+    const hasNoteTargetContext = msg.replyId != null || msg.quoteId != null;
+    const deferTargetedFollowToOrchestrator =
+      this.canDeferToOrchestrator() &&
+      msg.text != null &&
+      (this.extractTargetMentions(msg.text).length > 0 ||
+        (isVerifiedMasterUserId && hasNoteTargetContext));
     if (
       msg.text &&
-      KEYWORDS.FOLLOW.some((keyword) => msg.text.includes(keyword))
+      KEYWORDS.FOLLOW.some((keyword) => msg.text.includes(keyword)) &&
+      !deferTargetedFollowToOrchestrator
     ) {
       // ユーザーの詳細情報を取得
       let detailedUser: UserDetailed;

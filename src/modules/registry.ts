@@ -16,6 +16,7 @@ import KazutoriModule from './kazutori/index.js';
 import KeywordModule from './keyword/index.js';
 import KiatsuModule from './kiatsu/index.js';
 import MazeModule from './maze/index.js';
+import MisskeyActionsModule from './misskey-actions/index.js';
 import NotingModule from './noting/index.js';
 import PingModule from './ping/index.js';
 import PollModule from './poll/index.js';
@@ -42,6 +43,7 @@ export function createModules(): Module[] {
   return [
     new CoreModule(),
     new AiChatModule(),
+    new MisskeyActionsModule(),
     new ReminderModule(),
     new ReactionConfigModule(),
     new TalkModule(),

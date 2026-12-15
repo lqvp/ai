@@ -7,6 +7,7 @@ import type { User } from '@/misskey/types.js';
 import serifs from '@/serifs.js';
 import { fetchNoteFiles } from '@/services/media.js';
 import { containsMfmSyntax, plain } from '@/utils/mfm.js';
+import { bindPendingMisskeyActionConfirmationNote } from '../misskey-actions/pending-confirmations.js';
 import { DEFAULTS, GROUNDING_TARGET, TIMEOUT_TIME } from './constants.js';
 import {
   computeSafeReplyVisibility,
@@ -399,6 +400,14 @@ export class ChatHandler {
         `返信投稿に失敗しました（履歴は保持します）: ${err instanceof Error ? err.message : String(err)}`
       );
       return { status: 'failed' };
+    }
+
+    if (!msg.isChat && replyNote?.id != null) {
+      bindPendingMisskeyActionConfirmationNote(
+        msg.userId,
+        msg.id,
+        replyNote.id
+      );
     }
 
     const replyId = replyNote?.id ?? randomUUID();
