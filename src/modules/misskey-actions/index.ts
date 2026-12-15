@@ -474,8 +474,20 @@ export default class MisskeyActionsModule extends Module {
     if (!text) return errorResult('text を指定してください。');
     const visibility = optionalString(args, 'visibility');
     const cw = optionalString(args, 'cw');
+    const rawReplyId = optionalString(args, 'replyId');
+    const rawRenoteId = optionalString(args, 'renoteId');
     const replyId = optionalNoteId(args, 'replyId');
     const renoteId = optionalNoteId(args, 'renoteId');
+    if (rawReplyId && !replyId) {
+      return errorResult(
+        'replyId が不正です。ノートIDまたは /notes/... URLを指定してください。'
+      );
+    }
+    if (rawRenoteId && !renoteId) {
+      return errorResult(
+        'renoteId が不正です。ノートIDまたは /notes/... URLを指定してください。'
+      );
+    }
     const localOnly = args.localOnly === true;
 
     try {

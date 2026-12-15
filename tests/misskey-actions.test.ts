@@ -186,6 +186,21 @@ describe('misskey-actions capabilities', () => {
     });
   });
 
+  it('does not post a standalone note when reply or quote IDs are invalid', async () => {
+    const { runtime, post } = createRuntime();
+
+    const result = await runtime.execute(
+      toolCall('misskey_create_note', {
+        text: '投稿テスト',
+        replyId: 'not-a-note-id',
+      })
+    );
+
+    expect(JSON.parse(result).status).toBe('error');
+    expect(result).toContain('replyId が不正');
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('renotes and unrenotes the target note', async () => {
     const { runtime, calls, post } = createRuntime();
 
