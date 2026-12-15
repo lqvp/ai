@@ -5,7 +5,7 @@ import loki from 'lokijs';
 import type * as Misskey from 'misskey-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 藍, { type HandlerResult } from '../src/ai.js';
-import { initConfig } from '../src/config/index.js';
+import config, { initConfig } from '../src/config/index.js';
 import { resolveTestConfig } from './test-config.js';
 import { ContextRepository } from '../src/database/repositories.js';
 import type Message from '../src/message.js';
@@ -132,7 +132,11 @@ function installModuleForContextTest(
       name: string,
       opts?: { indices?: (keyof T)[] }
     ) => db.getCollection<T>(name) ?? db.addCollection<T>(name, opts),
-    relationship: { isMaster: () => false, isFollowing: async () => true },
+    relationship: {
+      isMaster: () => false,
+      isFollowing: async () => true,
+      isVerifiedMasterUserId: () => false,
+    },
     reactions: { react: async () => true },
     lookupFriend: () => null,
     subscribeReply: (
@@ -1693,6 +1697,47 @@ describe('aichat engagement commands and streaming contract', () => {
     });
     expect(getPendingMisskeyActionConfirmation('master-uid')).toBeNull();
     expect(replies.join('\n')).toContain('確認済みのMisskey操作を実行しました');
+    mod.dispose();
+  });
+
+  it('passes third-party context through the module capability runtime factory', () => {
+    const dir = createTempDir();
+    const db = new loki('capability-runtime-context-test');
+    const { mod } = installModuleForContextTest(dir, db);
+    config.aichat.orchestrator = { enabled: true };
+
+    const msg = createReplyMessage({
+      userId: 'master-uid',
+      user: {
+        id: 'master-uid',
+        username: 'admin',
+        host: null,
+        isBot: false,
+      } as User,
+    });
+    const providerCtx = (
+      mod as unknown as {
+        generator: {
+          ctx: {
+            getModuleCapabilityRuntime?: (
+              msg: Message,
+              options?: { hasThirdPartyContext?: boolean }
+            ) => unknown;
+          };
+        };
+      }
+    ).generator.ctx;
+    const runtime = providerCtx.getModuleCapabilityRuntime?.(msg, {
+      hasThirdPartyContext: true,
+    });
+
+    expect(
+      (
+        runtime as {
+          baseCtx: { hasThirdPartyContext?: boolean };
+        }
+      ).baseCtx.hasThirdPartyContext
+    ).toBe(true);
     mod.dispose();
   });
 

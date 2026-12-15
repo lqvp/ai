@@ -347,6 +347,7 @@ export default class extends Module {
             maxActionsPerTurn:
               config.aichat.orchestrator.maxActionsPerTurn ?? 2,
             allowedRisks: runtimeOptions?.allowedRisks,
+            hasThirdPartyContext: runtimeOptions?.hasThirdPartyContext,
           }
         );
       },
