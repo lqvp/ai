@@ -277,18 +277,23 @@ export async function genTextByOpenaiDetailed(
   };
   const baseMisskeyTools =
     msg != null ? (ctx.getMisskeyTools?.() ?? null) : null;
-  const hasReplyChainContext =
-    (aiChat.timelineContext?.replyChain?.length ?? 0) > 0;
+  const hasThirdPartyReplyChainContext = (
+    aiChat.timelineContext?.replyChain ?? []
+  ).some((note) => {
+    // userId が無い旧セッションの文脈は判別できないため第三者扱いにする。
+    // botとの通常会話に含まれる本人/botの投稿は第三者文脈ではない。
+    if (note.userId == null) return true;
+    if (note.userId === msg?.userId) return false;
+    if (ctx.botUserId != null && note.userId === ctx.botUserId) return false;
+    return true;
+  });
   const hasQuotedContext = (aiChat.history ?? []).some(
     (item) =>
       item.role === 'user' &&
       item.content.startsWith('ユーザーが与えた前情報である、引用された文章:')
   );
   const hasThirdPartyContext =
-    hasReplyChainContext ||
-    hasQuotedContext ||
-    msg?.replyId != null ||
-    msg?.quoteId != null;
+    hasThirdPartyReplyChainContext || hasQuotedContext || msg?.quoteId != null;
   const misskeyTools = baseMisskeyTools
     ? {
         ...baseMisskeyTools,

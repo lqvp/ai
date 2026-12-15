@@ -301,6 +301,7 @@ export default class extends Module {
     this.generator = new TextGenerator({
       log: (message) => this.log(message),
       isMasterUser: (msg) => this.isMasterUser(msg),
+      botUserId: this.ai.account.id,
       isVerifiedMasterUserId: (msg) =>
         this.ai.relationship.isVerifiedMasterUserId(msg.user),
       isYoutubeUrl,

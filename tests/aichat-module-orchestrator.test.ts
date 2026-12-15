@@ -346,6 +346,104 @@ it('keeps generated artifacts when the budget stops a later tool round', async (
   expect(openaiRequestBodies).toHaveLength(2);
 });
 
+it('keeps private-write capabilities available in a reply chain containing only the user and bot', async () => {
+  initConfig(
+    resolveTestConfig({
+      host: baseUrl,
+      i: 'token',
+      memoryDir,
+      aiProvider: {
+        provider: 'openai',
+        openai: { baseUrl, model: 'test-model' },
+      },
+    })
+  );
+
+  const registry = new ModuleCapabilityRegistry([
+    {
+      getModuleCapabilities: () => [
+        {
+          name: 'test_private_write',
+          moduleName: 'test',
+          description: 'private write action',
+          parameters: { type: 'object', properties: {}, required: [] },
+          risk: 'private-write',
+          execute: async () => ({ status: 'ok' as const, summary: 'done' }),
+        },
+      ],
+    },
+  ]);
+  const msg = {
+    id: 'reply-note-id',
+    userId: 'user1',
+    user: { id: 'user1', username: 'user', host: null },
+    isChat: false,
+    replyId: 'bot-reply-note-id',
+    quoteId: null,
+  } as Message;
+
+  async function toolNamesForReplyChain(
+    replyChain: { text: string; userId?: string }[]
+  ) {
+    openaiResponseMessages = [{ content: '了解です' }];
+    openaiRequestBodies = [];
+    await genTextByOpenaiDetailed(
+      {
+        question: '10分後に教えて',
+        prompt: 'system',
+        api: baseUrl,
+        key: '',
+        fromMention: true,
+        allowWebTools: false,
+        timelineContext: { replyChain },
+      },
+      [],
+      msg,
+      {
+        log: () => {},
+        isMasterUser: () => false,
+        botUserId: 'bot-id',
+        isYoutubeUrl: () => false,
+        collectUrlInfo: async () => ({
+          youtubeURLs: [],
+          hasYoutubeUrl: false,
+          fallbackUrlInfo: '',
+        }),
+        formatTimelineContext: () => 'reply chain',
+        getModuleCapabilityRuntime: (runtimeMsg, options) =>
+          registry.createRuntime(
+            {
+              ai: {} as never,
+              msg: runtimeMsg,
+              isMaster: false,
+              log: () => {},
+            },
+            options
+          ),
+      }
+    );
+    return (
+      (openaiRequestBodies[0]?.tools as
+        | Array<{ function?: { name?: string } }>
+        | undefined) ?? []
+    ).map((tool) => tool.function?.name);
+  }
+
+  await expect(
+    toolNamesForReplyChain([
+      { text: 'ユーザーの投稿', userId: 'user1' },
+      { text: 'botの返信', userId: 'bot-id' },
+    ])
+  ).resolves.toContain('test_private_write');
+
+  await expect(
+    toolNamesForReplyChain([
+      { text: 'ユーザーの投稿', userId: 'user1' },
+      { text: '第三者の投稿', userId: 'user2' },
+    ])
+  ).resolves.not.toContain('test_private_write');
+});
+
 it('exposes write capabilities with target IDs only to a verified master in reply context', async () => {
   async function run(verifiedMasterUserId: boolean) {
     initConfig(
