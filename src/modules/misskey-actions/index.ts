@@ -8,6 +8,11 @@ import Module from '@/module.js';
 import type { Note, UserDetailed } from '@/misskey/types.js';
 import { stringifyError } from '@/services/errors.js';
 import { UserFormatter } from '@/utils/user-formatter.js';
+import {
+  MISSKEY_ACTION_CANCEL_TEXT,
+  MISSKEY_ACTION_CONFIRM_TEXT,
+  setPendingMisskeyActionConfirmation,
+} from './pending-confirmations.js';
 
 const MAX_NOTE_TEXT_CHARS = 3000;
 const MAX_CW_CHARS = 100;
@@ -390,7 +395,17 @@ export default class MisskeyActionsModule extends Module {
         execute: async (args, ctx) => this.executeReaction(args, ctx, false),
       },
     ];
-    return capabilities.filter(
+    const confirmableCapabilities = capabilities.map((capability) => ({
+      ...capability,
+      execute: (
+        args: Record<string, unknown>,
+        ctx: CapabilityExecutionContext
+      ) =>
+        this.executeWithConfirmation(capability.name, args, ctx, () =>
+          capability.execute(args, ctx)
+        ),
+    }));
+    return confirmableCapabilities.filter(
       (capability) =>
         capability.name !== 'misskey_react_note' ||
         config.aichat.tools?.misskey?.allowReaction !== false
@@ -399,6 +414,40 @@ export default class MisskeyActionsModule extends Module {
 
   public install() {
     return {};
+  }
+
+  private async executeWithConfirmation(
+    capabilityName: string,
+    args: Record<string, unknown>,
+    ctx: CapabilityExecutionContext,
+    execute: () => Promise<CapabilityResult>
+  ): Promise<CapabilityResult> {
+    if (
+      ctx.hasThirdPartyContext !== true ||
+      ctx.isConfirmedWriteAction === true
+    ) {
+      return execute();
+    }
+
+    setPendingMisskeyActionConfirmation(
+      ctx.msg.userId,
+      ctx.msg.id,
+      capabilityName,
+      args
+    );
+    return {
+      status: 'needs_confirmation',
+      summary:
+        `確認待ちです。${capabilityName} はまだ実行されていません。` +
+        `masterに操作内容を示し、実行する場合は「${MISSKEY_ACTION_CONFIRM_TEXT}」、` +
+        `止める場合は「${MISSKEY_ACTION_CANCEL_TEXT}」とだけ返信するよう案内してください。`,
+      data: {
+        capabilityName,
+        args,
+        confirmText: MISSKEY_ACTION_CONFIRM_TEXT,
+        cancelText: MISSKEY_ACTION_CANCEL_TEXT,
+      },
+    };
   }
 
   private async resolveTargetUser(

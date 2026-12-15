@@ -47,9 +47,9 @@ aichat の基礎 system prompt は、毎ターン生成した `[システム時�
 - **Capability分離**: 各モジュールは `getModuleCapabilities()` で tool schema・説明・実行関数を公開する。capability は `msg.reply()` せず、`status/summary/data/artifacts` の構造化結果だけを返す。最終的な言い換えと返信投稿は従来どおり aichat が担当する。
 - **Registry/Runtime**: `src/capabilities/runtime.ts` が module instance から capability を集約し、OpenAI tool spec 生成・JSON Schema subset 検証・masterOnly / `requiresMasterUserId` フィルタ・1ターン実行数上限・同一ターン内の重複実行抑制・artifact 収集・機械可読ログを行う。LLMの判断は権限根拠にせず、実行直前にruntimeが再検証する。
 - **hybrid/full**: `mode = "hybrid"` では既存 exact keyword hook を優先し、自然文や言い換えだけをLLM経路で補う。`mode = "full"` では capability 化済みモジュールの legacy mentionHook が無効化され、完全一致コマンドもLLM tool loopへ入る。現行の capability 対象は `fortune` / `dice` / `weather` / `timer` / `kiatsu` / `misskey-actions` で、それ以外のモジュールは full でも従来 hook を継続する。
-- **master限定Misskey操作**: `misskey-actions` はフォロー/解除、ノート作成/削除、RN/解除、リアクション/解除を公開する。これらは `requiresMasterUserId` により `bot.masterUserId` 未設定・usernameだけの一致・リモートユーザーでは tool 自体を公開しない。masterが返信・引用した対象を操作できるよう、masterUserId厳密一致時には返信チェーン文脈でも write capability を公開し、現在/返信先/引用元の note ID を第三者本文と分離したシステムメタデータとして渡す。
+- **master限定Misskey操作**: `misskey-actions` はフォロー/解除、ノート作成/削除、RN/解除、リアクション/解除を公開する。これらは `requiresMasterUserId` により `bot.masterUserId` 未設定・usernameだけの一致・リモートユーザーでは tool 自体を公開しない。masterが返信・引用した対象を操作できるよう、masterUserId厳密一致時には返信チェーン文脈でも write capability を公開し、現在/返信先/引用元の note ID を第三者本文と分離したシステムメタデータとして渡す。返信/引用など第三者本文を含む文脈では write capability を直接実行せず、capability/argsを5分間のpending confirmationとして保存し、botが決定論的な確認文を返す。masterが `実行` とだけ返した場合だけ、aichatがLLMを介さず保存済みcapability/argsを実行する。`キャンセル`、期限切れ、プロセス再起動時は実行しない。
 - **結果の返し方**: tool result には装飾済みの最終返信ではなく事実を入れる。例えば天気なら地点・対象日・天気・気温・降水確率を返し、LLMがPLAYBOOKの人格で自然に言い換える。画像などの artifact は runtime が収集し、`ChatHandler` が最終返信へ添付する。
-- **副作用の扱い**: 状態変更は LLM 本文生成で模倣せず、必ず capability 内で API 実行または永続化タイマー登録を行う。高権限操作は masterUserId 境界と risk フィルタで制御し、対象が曖昧な場合は LLM へ推測実行ではなく確認させる。複数ターン継続ゲームや運用系の不可逆操作は、別途 confirmation token / capability session / rate limit を追加してから capability化する。
+- **副作用の扱い**: 状態変更は LLM 本文生成で模倣せず、必ず capability 内で API 実行または永続化タイマー登録を行う。高権限操作は masterUserId 境界と risk フィルタで制御し、対象が曖昧な場合は LLM へ推測実行ではなく確認させる。第三者文脈のMisskey write操作は上記のpending confirmationを通す。複数ターン継続ゲームや運用系の不可逆操作は、別途 confirmation token / capability session / rate limit を追加してから capability化する。
 
 ## 外部MCPツールクライアント
 

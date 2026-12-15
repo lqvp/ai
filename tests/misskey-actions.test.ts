@@ -5,6 +5,12 @@ import { ModuleCapabilityRegistry } from '../src/capabilities/runtime.js';
 import type { CapabilityExecutionContext } from '../src/capabilities/types.js';
 import type Message from '../src/message.js';
 import MisskeyActionsModule from '../src/modules/misskey-actions/index.js';
+import {
+  clearPendingMisskeyActionConfirmations,
+  consumePendingMisskeyActionConfirmation,
+  getPendingMisskeyActionConfirmation,
+  setPendingMisskeyActionConfirmation,
+} from '../src/modules/misskey-actions/pending-confirmations.js';
 import { resolveTestConfig } from './test-config.js';
 
 type ApiCall = {
@@ -35,6 +41,8 @@ function createRuntime(
       param?: Record<string, unknown>
     ) => Promise<unknown>;
     postImpl?: (param: Record<string, unknown>) => Promise<unknown>;
+    hasThirdPartyContext?: boolean;
+    isConfirmedWriteAction?: boolean;
   } = {}
 ) {
   const calls: ApiCall[] = [];
@@ -61,11 +69,14 @@ function createRuntime(
   const ctx: CapabilityExecutionContext = {
     ai,
     msg: {
+      id: 'msg-1',
       userId: 'master-uid',
       user: { id: 'master-uid', username: 'admin', host: null },
     } as Message,
     isMaster: true,
     isVerifiedMasterUserId: options.verifiedMasterUserId !== false,
+    hasThirdPartyContext: options.hasThirdPartyContext === true,
+    isConfirmedWriteAction: options.isConfirmedWriteAction === true,
     log: () => {},
   };
   const registry = new ModuleCapabilityRegistry([new MisskeyActionsModule()]);
@@ -74,6 +85,7 @@ function createRuntime(
 
 describe('misskey-actions capabilities', () => {
   beforeEach(() => {
+    clearPendingMisskeyActionConfirmations();
     initConfig(resolveTestConfig({ host: 'https://example.com' }));
   });
 
@@ -300,6 +312,117 @@ describe('misskey-actions capabilities', () => {
       endpoint: 'notes/reactions/delete',
       param: { noteId: 'note1' },
     });
+  });
+
+  it('defers write actions in third-party context until explicit confirmation', async () => {
+    const initial = createRuntime({ hasThirdPartyContext: true });
+
+    const initialResult = await initial.runtime.execute(
+      toolCall('misskey_react_note', { noteId: 'note1', reaction: '👍' })
+    );
+
+    const parsedInitial = JSON.parse(initialResult);
+    expect(parsedInitial.status).toBe('needs_confirmation');
+    expect(parsedInitial.data.args).toEqual({
+      noteId: 'note1',
+      reaction: '👍',
+    });
+    expect(initial.api).not.toHaveBeenCalled();
+
+    const pending = getPendingMisskeyActionConfirmation('master-uid');
+    expect(pending?.sourceMessageId).toBe('msg-1');
+    expect(pending?.items).toEqual([
+      {
+        capabilityName: 'misskey_react_note',
+        args: { noteId: 'note1', reaction: '👍' },
+      },
+    ]);
+
+    const confirmed = createRuntime({
+      hasThirdPartyContext: true,
+      isConfirmedWriteAction: true,
+    });
+    const confirmedResult = await confirmed.runtime.execute(
+      toolCall(pending!.items[0].capabilityName, pending!.items[0].args)
+    );
+
+    expect(JSON.parse(confirmedResult).status).toBe('ok');
+    expect(confirmed.api).toHaveBeenCalledWith('notes/reactions/create', {
+      noteId: 'note1',
+      reaction: '👍',
+    });
+  });
+
+  it('groups actions from the same source message and replaces stale pending actions', () => {
+    setPendingMisskeyActionConfirmation(
+      'master-uid',
+      'msg-1',
+      'misskey_react_note',
+      { noteId: 'note1', reaction: '👍' },
+      1000
+    );
+    setPendingMisskeyActionConfirmation(
+      'master-uid',
+      'msg-1',
+      'misskey_renote_note',
+      { noteId: 'note1' },
+      1001
+    );
+
+    expect(
+      getPendingMisskeyActionConfirmation('master-uid', 1002)?.items
+    ).toHaveLength(2);
+
+    setPendingMisskeyActionConfirmation(
+      'master-uid',
+      'msg-2',
+      'misskey_unreact_note',
+      { noteId: 'note1' },
+      1003
+    );
+    const replacement = getPendingMisskeyActionConfirmation('master-uid', 1004);
+    expect(replacement?.sourceMessageId).toBe('msg-2');
+    expect(replacement?.items).toHaveLength(1);
+  });
+
+  it('consumes only exact confirmation or cancellation text', () => {
+    setPendingMisskeyActionConfirmation(
+      'master-uid',
+      'msg-1',
+      'misskey_react_note',
+      { noteId: 'note1', reaction: '👍' },
+      1000
+    );
+
+    expect(
+      consumePendingMisskeyActionConfirmation('master-uid', '実行します', 1001)
+    ).toBeNull();
+    expect(
+      getPendingMisskeyActionConfirmation('master-uid', 1001)
+    ).not.toBeNull();
+
+    const cancel = consumePendingMisskeyActionConfirmation(
+      'master-uid',
+      ' キャンセル ',
+      1002
+    );
+    expect(cancel?.action).toBe('cancel');
+    expect(getPendingMisskeyActionConfirmation('master-uid', 1003)).toBeNull();
+
+    const expired = setPendingMisskeyActionConfirmation(
+      'master-uid',
+      'msg-1',
+      'misskey_react_note',
+      { noteId: 'note1', reaction: '👍' },
+      1000
+    );
+    expect(
+      consumePendingMisskeyActionConfirmation(
+        'master-uid',
+        '実行',
+        expired.expiresAt
+      )
+    ).toBeNull();
   });
 
   it('denies direct capability execution without verified master user ID', async () => {

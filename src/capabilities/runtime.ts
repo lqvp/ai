@@ -91,7 +91,16 @@ export class ModuleCapabilityRegistry {
     },
     options: ModuleCapabilityRuntimeOptions = {}
   ): ModuleCapabilityRuntime {
-    return new ModuleCapabilityRuntime(this.capabilities, baseCtx, options);
+    return new ModuleCapabilityRuntime(
+      this.capabilities,
+      {
+        ...baseCtx,
+        ...(options.hasThirdPartyContext !== undefined
+          ? { hasThirdPartyContext: options.hasThirdPartyContext === true }
+          : {}),
+      },
+      options
+    );
   }
 }
 

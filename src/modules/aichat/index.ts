@@ -78,6 +78,10 @@ import {
 } from './url-context.js';
 import { WanderRunner } from './wander.js';
 import { WanderStore } from './wander-store.js';
+import {
+  consumePendingMisskeyActionConfirmation,
+  MISSKEY_ACTION_CONFIRM_TEXT,
+} from '../misskey-actions/pending-confirmations.js';
 
 export { buildReplyChainContext };
 
@@ -824,6 +828,103 @@ export default class extends Module {
     });
   }
 
+  private async handleConfirmedMisskeyAction(
+    targetHist: AiChatHist,
+    msg: Message
+  ): Promise<HandlerResult | null> {
+    if (this.ai.relationship.isVerifiedMasterUserId?.(msg.user) !== true) {
+      return null;
+    }
+    const decision = consumePendingMisskeyActionConfirmation(
+      msg.userId,
+      msg.extractedText
+    );
+    if (!decision) return null;
+
+    const subscribeConfirmationReply = (replyNote: unknown): void => {
+      if (msg.isChat || !targetHist.sessionId) return;
+      const replyId =
+        replyNote != null && typeof replyNote === 'object'
+          ? (replyNote as { id?: unknown }).id
+          : undefined;
+      if (typeof replyId !== 'string') return;
+      this.subscribeReply(targetHist.sessionId, false, replyId, {
+        sessionId: targetHist.sessionId,
+      });
+    };
+
+    if (decision.action === 'cancel') {
+      const replyNote = await msg
+        .reply('確認待ちだったMisskey操作をキャンセルしました。', {
+          immediate: true,
+        })
+        .catch(() => undefined);
+      subscribeConfirmationReply(replyNote);
+      return { reaction: 'like' };
+    }
+
+    const runtime = this.capabilityRegistry.createRuntime(
+      {
+        ai: this.ai,
+        msg,
+        isMaster: this.isMasterUser(msg),
+        isVerifiedMasterUserId: true,
+        isConfirmedWriteAction: true,
+        log: (m) => this.log(m),
+      },
+      {
+        maxActionsPerTurn: Math.max(
+          decision.pending.items.length,
+          config.aichat.orchestrator?.maxActionsPerTurn ?? 2
+        ),
+      }
+    );
+
+    const executions: Array<{ status: string; summary: string }> = [];
+    for (const item of decision.pending.items) {
+      const rawResult = await runtime.execute({
+        id: `confirmed-${randomUUID()}`,
+        type: 'function',
+        function: {
+          name: item.capabilityName,
+          arguments: JSON.stringify(item.args),
+        },
+      });
+
+      let status = 'error';
+      let summary = '実行結果を解釈できませんでした。';
+      try {
+        const parsed = JSON.parse(rawResult) as {
+          status?: string;
+          summary?: string;
+        };
+        status = parsed.status ?? status;
+        summary = parsed.summary ?? summary;
+      } catch {
+        summary = rawResult.startsWith('Error:')
+          ? rawResult.replace(/^Error:\s*/, '')
+          : rawResult;
+      }
+      executions.push({ status, summary });
+    }
+
+    const failureCount = executions.filter(
+      (execution) => execution.status !== 'ok'
+    ).length;
+    const prefix =
+      failureCount === 0
+        ? `「${MISSKEY_ACTION_CONFIRM_TEXT}」を受け付けたため、確認済みのMisskey操作を実行しました。`
+        : `確認済みのMisskey操作のうち ${executions.length - failureCount} 件を実行し、${failureCount} 件は実行できませんでした。`;
+    const details = executions
+      .map((execution, index) => `${index + 1}. ${execution.summary}`)
+      .join('\n');
+    const replyNote = await msg
+      .reply(`${prefix}\n${details}`, { immediate: true })
+      .catch(() => undefined);
+    subscribeConfirmationReply(replyNote);
+    return { reaction: failureCount === 0 ? 'like' : null };
+  }
+
   private async executeChatTurn(
     targetHist: AiChatHist,
     msg: Message,
@@ -837,6 +938,12 @@ export default class extends Module {
     // ユーザー発言自体が活動なので、LLM応答を待たずに期限を延長する。
     // 長い生成中にスイーパーが進行中セッションを削除するのを防ぐ。
     targetHist.expiresAt = Date.now() + TIMEOUT_TIME;
+
+    const confirmedActionResult = await this.handleConfirmedMisskeyAction(
+      targetHist,
+      msg
+    );
+    if (confirmedActionResult != null) return confirmedActionResult;
 
     const discardUnansweredSession = () => {
       if (!options.discardIfUnanswered || !targetHist.sessionId) return;

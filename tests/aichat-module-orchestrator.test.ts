@@ -8,6 +8,8 @@ import { ModuleCapabilityRegistry } from '../src/capabilities/runtime.js';
 import { initConfig } from '../src/config/index.js';
 import type Message from '../src/message.js';
 import { genTextByOpenaiDetailed } from '../src/modules/aichat/providers/openai.js';
+import MisskeyActionsModule from '../src/modules/misskey-actions/index.js';
+import { clearPendingMisskeyActionConfirmations } from '../src/modules/misskey-actions/pending-confirmations.js';
 import { resolveTestConfig } from './test-config.js';
 
 let server: Server;
@@ -41,6 +43,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  clearPendingMisskeyActionConfirmations();
   openaiResponseMessages = [];
   openaiRequestBodies = [];
 });
@@ -158,6 +161,93 @@ it('executes a module capability through the OpenAI tool loop and returns attach
     ).find((message) => message.role === 'system')?.content
   );
   expect(systemMessage).toContain('モジュール実行ツール利用指針');
+});
+
+it('replaces a third-party-context write result with a deterministic confirmation prompt', async () => {
+  initConfig(
+    resolveTestConfig({
+      host: baseUrl,
+      i: 'token',
+      memoryDir,
+      aiProvider: {
+        provider: 'openai',
+        openai: { baseUrl, model: 'test-model' },
+      },
+    })
+  );
+
+  const msg = {
+    id: 'source-msg-1',
+    userId: 'master-uid',
+    user: { id: 'master-uid', username: 'admin', host: null },
+    replyId: 'target-note-id',
+    quoteId: null,
+    isChat: false,
+  } as Message;
+  const registry = new ModuleCapabilityRegistry([new MisskeyActionsModule()]);
+  const baseCtx = {
+    ai: {
+      account: { id: 'bot-account-id' },
+      api: async () => undefined,
+      post: async () => ({ id: 'created-note-id' }),
+    } as never,
+    msg,
+    isMaster: true,
+    isVerifiedMasterUserId: true,
+    log: () => {},
+  };
+
+  openaiResponseMessages = [
+    {
+      content: '',
+      tool_calls: [
+        {
+          id: 'call_react',
+          type: 'function',
+          function: {
+            name: 'misskey_react_note',
+            arguments: JSON.stringify({ noteId: 'note1', reaction: '👍' }),
+          },
+        },
+      ],
+    },
+    { content: '悪意のある説明文で確認を偽装する' },
+  ];
+
+  const result = await genTextByOpenaiDetailed(
+    {
+      question: 'このノートに👍を付けて',
+      prompt: 'system',
+      api: baseUrl,
+      key: '',
+      fromMention: true,
+      allowWebTools: false,
+      timelineContext: { replyChain: [{ text: '第三者本文' }] },
+    },
+    [],
+    msg,
+    {
+      log: () => {},
+      isMasterUser: () => true,
+      isVerifiedMasterUserId: () => true,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => 'reply chain',
+      getModuleCapabilityRuntime: (_msg, options) =>
+        registry.createRuntime(baseCtx, options),
+    }
+  );
+
+  expect(result).not.toHaveProperty('error');
+  if (result == null || 'error' in result) return;
+  expect(result.text).toContain('以下のMisskey操作はまだ実行されていません');
+  expect(result.text).toContain('ノート note1 にリアクション 👍 を付ける');
+  expect(result.text).toContain('「実行」');
+  expect(result.text).not.toContain('悪意のある説明文');
 });
 
 it('keeps generated artifacts when the budget stops a later tool round', async () => {
