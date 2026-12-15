@@ -5,7 +5,8 @@ import FollowModule from '../src/modules/follow/index.js';
 import { resolveTestConfig } from './test-config.js';
 
 function createModule(
-  apiImpl?: (endpoint: string, param?: unknown) => unknown
+  apiImpl?: (endpoint: string, param?: unknown) => unknown,
+  options: { isMaster?: boolean; verifiedMasterUserId?: boolean } = {}
 ) {
   const api = vi.fn(async (endpoint: string, param?: unknown) =>
     apiImpl?.(endpoint, param)
@@ -14,7 +15,10 @@ function createModule(
   (module as unknown as { ai: unknown }).ai = {
     account: { username: 'ai' },
     api,
-    relationship: { isMaster: () => false },
+    relationship: {
+      isMaster: () => options.isMaster === true,
+      isVerifiedMasterUserId: () => options.verifiedMasterUserId === true,
+    },
     log: () => {},
   };
   const mentionHook = (
@@ -25,9 +29,14 @@ function createModule(
   return { mentionHook, api };
 }
 
-function message(text: string): Message {
+function message(
+  text: string,
+  options: { replyId?: string | null; quoteId?: string | null } = {}
+): Message {
   return {
     text,
+    replyId: options.replyId ?? null,
+    quoteId: options.quoteId ?? null,
     userId: 'speaker-id',
     user: { id: 'speaker-id', username: 'speaker', host: null },
     friend: { love: 0 },
@@ -52,6 +61,51 @@ describe('follow module mention routing', () => {
 
     expect(result).toBe(false);
     expect(api).not.toHaveBeenCalled();
+  });
+
+  it('defers follow requests in reply context for a verified master', async () => {
+    initConfig(
+      resolveTestConfig({
+        aichat: { orchestrator: { enabled: true, mode: 'hybrid' } },
+      })
+    );
+    const { mentionHook, api } = createModule(undefined, {
+      isMaster: true,
+      verifiedMasterUserId: true,
+    });
+
+    const result = await mentionHook(
+      message('@ai このユーザーをフォローして', { replyId: 'target-note-id' })
+    );
+
+    expect(result).toBe(false);
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('keeps legacy self-follow in reply context without a verified master ID', async () => {
+    initConfig(
+      resolveTestConfig({
+        aichat: { orchestrator: { enabled: true, mode: 'hybrid' } },
+      })
+    );
+    const { mentionHook, api } = createModule(
+      (endpoint) => {
+        if (endpoint === 'users/show') {
+          return { id: 'speaker-id', host: null, isFollowing: false };
+        }
+        return undefined;
+      },
+      { isMaster: true, verifiedMasterUserId: false }
+    );
+
+    const result = await mentionHook(
+      message('@ai フォローして', { replyId: 'target-note-id' })
+    );
+
+    expect(result).toEqual({ reaction: 'like' });
+    expect(api).toHaveBeenCalledWith('following/create', {
+      userId: 'speaker-id',
+    });
   });
 
   it('treats a host-qualified mention of the bot as the bot itself', async () => {

@@ -288,12 +288,18 @@ export default class extends Module {
     }
 
     // 既存の一般ユーザー向けフォロー処理。
-    // orchestrator有効時にbot以外のユーザーmentionを含む場合は、第三者フォロー指示の
-    // 可能性があるため発言者自身のフォローとは解釈せず aichat fallback へ委ねる。
+    // orchestrator有効時にbot以外のユーザーmentionを含む場合、または厳密確認済みmasterが
+    // 返信/引用先を指しうる文脈の場合は、第三者フォロー指示の可能性があるため
+    // 発言者自身のフォローとは解釈せず aichat fallback へ委ねる。
+    const isVerifiedMasterUserId = this.ai.relationship.isVerifiedMasterUserId(
+      msg.user
+    );
+    const hasNoteTargetContext = msg.replyId != null || msg.quoteId != null;
     const deferTargetedFollowToOrchestrator =
       config.aichat.orchestrator?.enabled === true &&
       msg.text != null &&
-      this.extractTargetMentions(msg.text).length > 0;
+      (this.extractTargetMentions(msg.text).length > 0 ||
+        (isVerifiedMasterUserId && hasNoteTargetContext));
     if (
       msg.text &&
       KEYWORDS.FOLLOW.some((keyword) => msg.text.includes(keyword)) &&
