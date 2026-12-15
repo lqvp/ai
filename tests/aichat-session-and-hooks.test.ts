@@ -22,6 +22,7 @@ import AiChatModule, {
 } from '../src/modules/aichat/index.js';
 import MisskeyActionsModule from '../src/modules/misskey-actions/index.js';
 import {
+  bindPendingMisskeyActionConfirmationNote,
   clearPendingMisskeyActionConfirmations,
   getPendingMisskeyActionConfirmation,
   setPendingMisskeyActionConfirmation,
@@ -1658,9 +1659,15 @@ describe('aichat engagement commands and streaming contract', () => {
         reaction: '👍',
       }
     );
+    bindPendingMisskeyActionConfirmationNote(
+      'master-uid',
+      'source-msg-1',
+      'confirmation-prompt-1'
+    );
 
     const replies: string[] = [];
     const msg = createReplyMessage({
+      replyId: 'confirmation-prompt-1',
       userId: 'master-uid',
       user: {
         id: 'master-uid',

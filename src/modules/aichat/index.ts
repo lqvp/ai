@@ -839,7 +839,10 @@ export default class extends Module {
     }
     const decision = consumePendingMisskeyActionConfirmation(
       msg.userId,
-      msg.extractedText
+      msg.extractedText,
+      Date.now(),
+      msg.replyId ?? undefined,
+      !msg.isChat
     );
     if (!decision) return null;
 

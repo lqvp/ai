@@ -6,6 +6,7 @@ import type { CapabilityExecutionContext } from '../src/capabilities/types.js';
 import type Message from '../src/message.js';
 import MisskeyActionsModule from '../src/modules/misskey-actions/index.js';
 import {
+  bindPendingMisskeyActionConfirmationNote,
   clearPendingMisskeyActionConfirmations,
   consumePendingMisskeyActionConfirmation,
   getPendingMisskeyActionConfirmation,
@@ -423,6 +424,58 @@ describe('misskey-actions capabilities', () => {
         expired.expiresAt
       )
     ).toBeNull();
+  });
+
+  it('consumes note confirmations only when they reply to the bound confirmation prompt', () => {
+    setPendingMisskeyActionConfirmation(
+      'master-uid',
+      'msg-2',
+      'misskey_react_note',
+      { noteId: 'note2', reaction: '👍' },
+      1000
+    );
+
+    expect(
+      consumePendingMisskeyActionConfirmation(
+        'master-uid',
+        '実行',
+        1001,
+        'prompt-1',
+        true
+      )
+    ).toBeNull();
+
+    bindPendingMisskeyActionConfirmationNote(
+      'master-uid',
+      'msg-2',
+      'prompt-2',
+      1002
+    );
+    expect(
+      consumePendingMisskeyActionConfirmation(
+        'master-uid',
+        '実行',
+        1003,
+        'prompt-1',
+        true
+      )
+    ).toBeNull();
+    expect(
+      getPendingMisskeyActionConfirmation('master-uid', 1004)
+    ).not.toBeNull();
+
+    const confirmed = consumePendingMisskeyActionConfirmation(
+      'master-uid',
+      '実行',
+      1005,
+      'prompt-2',
+      true
+    );
+    expect(confirmed?.action).toBe('confirm');
+    expect(confirmed?.pending.items[0].args).toEqual({
+      noteId: 'note2',
+      reaction: '👍',
+    });
   });
 
   it('denies direct capability execution without verified master user ID', async () => {

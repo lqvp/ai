@@ -6,6 +6,8 @@ export type PendingMisskeyActionConfirmationItem = {
 export type PendingMisskeyActionConfirmation = {
   userId: string;
   sourceMessageId: string;
+  /** 決定論的な確認文を投稿したノートID。ノートではこの返信だけを受け付ける。 */
+  confirmationNoteId?: string;
   items: PendingMisskeyActionConfirmationItem[];
   createdAt: number;
   expiresAt: number;
@@ -65,10 +67,24 @@ export function getPendingMisskeyActionConfirmation(
   return pendingConfirmations.get(userId) ?? null;
 }
 
+export function bindPendingMisskeyActionConfirmationNote(
+  userId: string,
+  sourceMessageId: string,
+  confirmationNoteId: string,
+  now = Date.now()
+): void {
+  deleteExpired(userId, now);
+  const pending = pendingConfirmations.get(userId);
+  if (pending?.sourceMessageId !== sourceMessageId) return;
+  pending.confirmationNoteId = confirmationNoteId;
+}
+
 export function consumePendingMisskeyActionConfirmation(
   userId: string,
   confirmationText: string,
-  now = Date.now()
+  now = Date.now(),
+  confirmationNoteId?: string,
+  requireConfirmationNote = false
 ): {
   action: 'confirm' | 'cancel';
   pending: PendingMisskeyActionConfirmation;
@@ -81,6 +97,13 @@ export function consumePendingMisskeyActionConfirmation(
   if (
     normalized !== MISSKEY_ACTION_CONFIRM_TEXT &&
     normalized !== MISSKEY_ACTION_CANCEL_TEXT
+  ) {
+    return null;
+  }
+  if (
+    requireConfirmationNote &&
+    (pending.confirmationNoteId == null ||
+      confirmationNoteId !== pending.confirmationNoteId)
   ) {
     return null;
   }
