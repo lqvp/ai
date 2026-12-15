@@ -6,7 +6,11 @@ import { resolveTestConfig } from './test-config.js';
 
 function createModule(
   apiImpl?: (endpoint: string, param?: unknown) => unknown,
-  options: { isMaster?: boolean; verifiedMasterUserId?: boolean } = {}
+  options: {
+    isMaster?: boolean;
+    verifiedMasterUserId?: boolean;
+    aichatActive?: boolean;
+  } = {}
 ) {
   const api = vi.fn(async (endpoint: string, param?: unknown) =>
     apiImpl?.(endpoint, param)
@@ -15,6 +19,13 @@ function createModule(
   (module as unknown as { ai: unknown }).ai = {
     account: { username: 'ai' },
     api,
+    modules: [
+      {
+        name: 'aichat',
+        getInstallState: () =>
+          options.aichatActive === false ? 'disabled' : 'active',
+      },
+    ],
     relationship: {
       isMaster: () => options.isMaster === true,
       isVerifiedMasterUserId: () => options.verifiedMasterUserId === true,
@@ -96,6 +107,36 @@ describe('follow module mention routing', () => {
         return undefined;
       },
       { isMaster: true, verifiedMasterUserId: false }
+    );
+
+    const result = await mentionHook(
+      message('@ai フォローして', { replyId: 'target-note-id' })
+    );
+
+    expect(result).toEqual({ reaction: 'like' });
+    expect(api).toHaveBeenCalledWith('following/create', {
+      userId: 'speaker-id',
+    });
+  });
+
+  it('keeps legacy self-follow when the aichat module is disabled', async () => {
+    initConfig(
+      resolveTestConfig({
+        aichat: { orchestrator: { enabled: true, mode: 'hybrid' } },
+      })
+    );
+    const { mentionHook, api } = createModule(
+      (endpoint) => {
+        if (endpoint === 'users/show') {
+          return { id: 'speaker-id', host: null, isFollowing: false };
+        }
+        return undefined;
+      },
+      {
+        isMaster: true,
+        verifiedMasterUserId: true,
+        aichatActive: false,
+      }
     );
 
     const result = await mentionHook(

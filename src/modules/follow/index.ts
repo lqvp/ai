@@ -46,6 +46,14 @@ export default class extends Module {
     return this.ai.relationship.isMaster(msg.user);
   }
 
+  private canDeferToOrchestrator(): boolean {
+    if (config.aichat.orchestrator?.enabled !== true) return false;
+    const aichatModule = this.ai.modules.find(
+      (module) => module.name === 'aichat'
+    );
+    return aichatModule?.getInstallState() === 'active';
+  }
+
   @bindThis
   private extractTargetMentions(
     text: string
@@ -296,7 +304,7 @@ export default class extends Module {
     );
     const hasNoteTargetContext = msg.replyId != null || msg.quoteId != null;
     const deferTargetedFollowToOrchestrator =
-      config.aichat.orchestrator?.enabled === true &&
+      this.canDeferToOrchestrator() &&
       msg.text != null &&
       (this.extractTargetMentions(msg.text).length > 0 ||
         (isVerifiedMasterUserId && hasNoteTargetContext));
