@@ -3,6 +3,7 @@ import type {
   CapabilityResult,
   ModuleCapability,
 } from '@/capabilities/types.js';
+import config from '@/config/index.js';
 import Module from '@/module.js';
 import type { Note, UserDetailed } from '@/misskey/types.js';
 import { stringifyError } from '@/services/errors.js';
@@ -38,6 +39,8 @@ function optionalNoteId(
   if (/^https?:\/\//i.test(raw)) {
     try {
       const url = new URL(raw);
+      const localHost = new URL(config.server.host).host;
+      if (url.host !== localHost) return undefined;
       const match = url.pathname.match(/^\/notes\/([a-zA-Z0-9]{1,64})\/?$/);
       if (match) return match[1];
     } catch {

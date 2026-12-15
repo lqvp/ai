@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type 藍 from '../src/ai.js';
+import { initConfig } from '../src/config/index.js';
 import { ModuleCapabilityRegistry } from '../src/capabilities/runtime.js';
 import type { CapabilityExecutionContext } from '../src/capabilities/types.js';
 import type Message from '../src/message.js';
 import MisskeyActionsModule from '../src/modules/misskey-actions/index.js';
+import { resolveTestConfig } from './test-config.js';
 
 type ApiCall = {
   endpoint: string;
@@ -71,6 +73,10 @@ function createRuntime(
 }
 
 describe('misskey-actions capabilities', () => {
+  beforeEach(() => {
+    initConfig(resolveTestConfig({ host: 'https://example.com' }));
+  });
+
   it('exposes write actions only to the verified master user ID', () => {
     const unverified = createRuntime({ verifiedMasterUserId: false });
     expect(unverified.runtime.getToolSpecs()).toEqual([]);
@@ -173,7 +179,7 @@ describe('misskey-actions capabilities', () => {
     const result = await runtime.execute(
       toolCall('misskey_create_note', {
         text: '引用テスト',
-        replyId: 'https://misskey.example/notes/reply1',
+        replyId: 'https://example.com/notes/reply1',
         renoteId: 'quote1',
       })
     );
@@ -241,12 +247,26 @@ describe('misskey-actions capabilities', () => {
     expect(calls.some((call) => call.endpoint === 'notes/delete')).toBe(false);
   });
 
+  it('rejects note URLs from other servers instead of treating them as local IDs', async () => {
+    const { runtime, api } = createRuntime();
+
+    const result = await runtime.execute(
+      toolCall('misskey_react_note', {
+        noteId: 'https://remote.example/notes/note1',
+        reaction: '👍',
+      })
+    );
+
+    expect(JSON.parse(result).status).toBe('error');
+    expect(api).not.toHaveBeenCalled();
+  });
+
   it('creates and deletes reactions', async () => {
     const { runtime, calls } = createRuntime();
 
     const createResult = await runtime.execute(
       toolCall('misskey_react_note', {
-        noteId: 'https://misskey.example/notes/note1',
+        noteId: 'https://example.com/notes/note1',
         reaction: '👍',
       })
     );
