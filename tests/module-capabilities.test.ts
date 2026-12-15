@@ -53,11 +53,15 @@ function capability(
   };
 }
 
-function executionContext(isMaster = false): CapabilityExecutionContext {
+function executionContext(
+  isMaster = false,
+  isVerifiedMasterUserId = false
+): CapabilityExecutionContext {
   return {
     ai: {} as never,
     msg: { userId: 'user1' } as Message,
     isMaster,
+    isVerifiedMasterUserId,
     log: () => {},
   };
 }
@@ -219,6 +223,28 @@ describe('ModuleCapabilityRuntime', () => {
     expect(denied).toContain('not available');
     expect(
       registry.createRuntime(executionContext(true)).getToolSpecs()
+    ).toHaveLength(1);
+  });
+
+  it('hides strict master-user-id capabilities unless the configured ID matches', async () => {
+    const cap = capability({
+      masterOnly: true,
+      requiresMasterUserId: true,
+    });
+    const registry = new ModuleCapabilityRegistry([
+      { getModuleCapabilities: () => [cap] },
+    ]);
+
+    expect(
+      registry.createRuntime(executionContext(true)).getToolSpecs()
+    ).toEqual([]);
+    const denied = await registry
+      .createRuntime(executionContext(true))
+      .execute(call('test_capability', { value: 2 }));
+    expect(denied).toContain('not available');
+    expect(cap.execute).not.toHaveBeenCalled();
+    expect(
+      registry.createRuntime(executionContext(true, true)).getToolSpecs()
     ).toHaveLength(1);
   });
 

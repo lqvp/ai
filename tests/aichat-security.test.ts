@@ -410,6 +410,7 @@ describe('Security invariants', () => {
     const ctx: ProviderContext = {
       log: () => {},
       isMasterUser: () => true,
+      isVerifiedMasterUserId: () => true,
       isYoutubeUrl: () => false,
       collectUrlInfo: async () => ({
         youtubeURLs: [],
@@ -451,6 +452,50 @@ describe('Security invariants', () => {
       ctx
     );
     toolNames = (
+      (lastOpenaiRequestBody?.tools as Array<{
+        function?: { name?: string };
+      }>) ?? []
+    ).map((tool) => tool.function?.name);
+    expect(toolNames).toContain('misskey_show_note');
+    expect(toolNames).not.toContain('misskey_create_reaction');
+  });
+
+  it('omits the legacy reaction tool without verified master user ID', async () => {
+    nextOpenaiReply = '了解です';
+    const ctx: ProviderContext = {
+      log: () => {},
+      isMasterUser: () => true,
+      isVerifiedMasterUserId: () => false,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMisskeyTools: () => ({
+        api: async () => [],
+        allowReaction: true,
+      }),
+    };
+    const masterMsg = {
+      user: { id: 'master-uid', username: 'admin', host: null } as User,
+    } as Message;
+
+    await genTextByOpenaiDetailed(
+      {
+        question: 'リアクションして',
+        prompt: 'sys',
+        api: baseUrl,
+        key: '',
+        fromMention: true,
+      },
+      [],
+      masterMsg,
+      ctx
+    );
+
+    const toolNames = (
       (lastOpenaiRequestBody?.tools as Array<{
         function?: { name?: string };
       }>) ?? []

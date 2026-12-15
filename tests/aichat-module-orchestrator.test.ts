@@ -255,3 +255,118 @@ it('keeps generated artifacts when the budget stops a later tool round', async (
   });
   expect(openaiRequestBodies).toHaveLength(2);
 });
+
+it('exposes write capabilities with target IDs only to a verified master in reply context', async () => {
+  async function run(verifiedMasterUserId: boolean) {
+    initConfig(
+      resolveTestConfig({
+        host: baseUrl,
+        i: 'token',
+        memoryDir,
+        aiProvider: {
+          provider: 'openai',
+          openai: { baseUrl, model: 'test-model' },
+        },
+      })
+    );
+
+    const msg = {
+      id: 'request-note-id',
+      userId: 'master-uid',
+      user: { id: 'master-uid', username: 'admin', host: null },
+      isChat: false,
+      replyId: 'target-note-id',
+      quoteId: null,
+    } as Message;
+    const registry = new ModuleCapabilityRegistry([
+      {
+        getModuleCapabilities: () => [
+          {
+            name: 'test_write_action',
+            moduleName: 'test',
+            description: 'write action',
+            parameters: { type: 'object', properties: {}, required: [] },
+            risk: 'public-write',
+            masterOnly: true,
+            execute: async () => ({ status: 'ok' as const, summary: 'done' }),
+          },
+          {
+            name: 'test_strict_master_action',
+            moduleName: 'test',
+            description: 'strict master action',
+            parameters: { type: 'object', properties: {}, required: [] },
+            risk: 'public-write',
+            masterOnly: true,
+            requiresMasterUserId: true,
+            execute: async () => ({ status: 'ok' as const, summary: 'done' }),
+          },
+        ],
+      },
+    ]);
+
+    openaiResponseMessages = [{ content: '了解です' }];
+    openaiRequestBodies = [];
+    await genTextByOpenaiDetailed(
+      {
+        question: 'このノートを操作して',
+        prompt: 'system',
+        api: baseUrl,
+        key: '',
+        fromMention: true,
+        allowWebTools: false,
+        timelineContext: { replyChain: [{ text: '第三者の投稿' }] },
+      },
+      [],
+      msg,
+      {
+        log: () => {},
+        isMasterUser: () => true,
+        isVerifiedMasterUserId: () => verifiedMasterUserId,
+        isYoutubeUrl: () => false,
+        collectUrlInfo: async () => ({
+          youtubeURLs: [],
+          hasYoutubeUrl: false,
+          fallbackUrlInfo: '',
+        }),
+        formatTimelineContext: () => '\n返信チェーンの投稿: 第三者の投稿',
+        getModuleCapabilityRuntime: (runtimeMsg, options) =>
+          registry.createRuntime(
+            {
+              ai: {} as never,
+              msg: runtimeMsg,
+              isMaster: true,
+              isVerifiedMasterUserId: verifiedMasterUserId,
+              log: () => {},
+            },
+            options
+          ),
+      }
+    );
+
+    const firstBody = openaiRequestBodies[0];
+    const toolNames = (
+      (firstBody.tools as Array<{ function?: { name?: string } }>) ?? []
+    ).map((tool) => tool.function?.name);
+    const systemMessage = String(
+      (firstBody.messages as Array<{ role?: string; content?: unknown }>).find(
+        (message) => message.role === 'system'
+      )?.content
+    );
+    return { toolNames, systemMessage };
+  }
+
+  const verified = await run(true);
+  expect(verified.toolNames).toContain('test_write_action');
+  expect(verified.toolNames).toContain('test_strict_master_action');
+  expect(verified.systemMessage).toContain('current_note_id: request-note-id');
+  expect(verified.systemMessage).toContain(
+    'reply_target_note_id: target-note-id'
+  );
+
+  const unverified = await run(false);
+  expect(unverified.toolNames).not.toContain('test_write_action');
+  expect(unverified.toolNames).not.toContain('test_strict_master_action');
+  expect(unverified.systemMessage).not.toContain(
+    'current_note_id: request-note-id'
+  );
+});

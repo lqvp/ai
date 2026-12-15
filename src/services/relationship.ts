@@ -57,4 +57,17 @@ export class RelationshipService {
     if (!this.masterUsername) return false;
     return user.username === this.masterUsername;
   }
+
+  /**
+   * 設定済み masterUserId とローカルユーザーIDが厳密に一致するか。
+   * usernameフォールバックは高権限ツールには使わない。
+   */
+  public isVerifiedMasterUserId(
+    user: (Pick<User, 'host'> & { id?: string }) | null | undefined
+  ): boolean {
+    const configuredId = this.masterUserId?.trim();
+    return Boolean(
+      configuredId && user && user.host == null && user.id === configuredId
+    );
+  }
 }

@@ -28,7 +28,7 @@ PR #511 で導入された追記型エピソード記憶・気分エンジン・
 
 5. **明確な権限境界と永続化信頼性 (`playbook.ts` / `json-file-store.ts`)**
    - `PLAYBOOK.md`（初回自動シード・ホットリロード・最大64KB）と `RelationshipService`（`bot.masterUserId` 優先、ローカル限定）でマスター権限を厳格化。
-   - `misskeyTools` の読み取り系は全ユーザーに開放し、リアクションはマスター専用かつ返信チェーン文脈がない対話に限定、Webツールもデフォルトでマスター専用（`allowNonMasterWebTools` でオプトイン可）。OpenAI の `parseToolCallsFromContent` は許可済みツールだけを実行し、非許可や未定義のツールマークアップは返信本文へ漏らさず除去する。
+   - `misskeyTools` の読み取り系は全ユーザーに開放し、リアクションは `bot.masterUserId` 厳密一致のマスター専用かつ返信チェーン文脈がない対話に限定、Webツールもデフォルトでマスター専用（`allowNonMasterWebTools` でオプトイン可）。OpenAI の `parseToolCallsFromContent` は許可済みツールだけを実行し、非許可や未定義のツールマークアップは返信本文へ漏らさず除去する。
    - `JsonFileStore` によりファイル単位キュー直列化・`tmp + rename` アトミック書き込み・破損JSONの `.bak` 退避・プロトタイプ汚染対策を実施する。
 
 6. **セッションライフサイクル修正 (`history-repository.ts` / `chat-handler.ts` / `ai.ts`)**
@@ -45,10 +45,11 @@ aichat の基礎 system prompt は、毎ターン生成した `[システム時�
 `aichat.orchestrator.enabled = true` の場合、既存 keyword module に一致しなかったメンションを aichat fallback へ通し、OpenAI 互換 tool calling から module capability を実行できる。目的は「LLMが自然言語で発火を判断し、モジュールの決定論的処理を実行し、その結果を同じ会話の自然文へ流し込む」ことである。
 
 - **Capability分離**: 各モジュールは `getModuleCapabilities()` で tool schema・説明・実行関数を公開する。capability は `msg.reply()` せず、`status/summary/data/artifacts` の構造化結果だけを返す。最終的な言い換えと返信投稿は従来どおり aichat が担当する。
-- **Registry/Runtime**: `src/capabilities/runtime.ts` が module instance から capability を集約し、OpenAI tool spec 生成・JSON Schema subset 検証・masterOnly フィルタ・1ターン実行数上限・同一ターン内の重複実行抑制・artifact 収集・機械可読ログを行う。LLMの判断は権限根拠にせず、実行直前にruntimeが再検証する。
-- **hybrid/full**: `mode = "hybrid"` では既存 exact keyword hook を優先し、自然文や言い換えだけをLLM経路で補う。`mode = "full"` では capability 化済みモジュールの legacy mentionHook が無効化され、完全一致コマンドもLLM tool loopへ入る。現行の capability 対象は `fortune` / `dice` / `weather` / `timer` で、それ以外のモジュールは full でも従来 hook を継続する。
+- **Registry/Runtime**: `src/capabilities/runtime.ts` が module instance から capability を集約し、OpenAI tool spec 生成・JSON Schema subset 検証・masterOnly / `requiresMasterUserId` フィルタ・1ターン実行数上限・同一ターン内の重複実行抑制・artifact 収集・機械可読ログを行う。LLMの判断は権限根拠にせず、実行直前にruntimeが再検証する。
+- **hybrid/full**: `mode = "hybrid"` では既存 exact keyword hook を優先し、自然文や言い換えだけをLLM経路で補う。`mode = "full"` では capability 化済みモジュールの legacy mentionHook が無効化され、完全一致コマンドもLLM tool loopへ入る。現行の capability 対象は `fortune` / `dice` / `weather` / `timer` / `kiatsu` / `misskey-actions` で、それ以外のモジュールは full でも従来 hook を継続する。
+- **master限定Misskey操作**: `misskey-actions` はフォロー/解除、ノート作成/削除、RN/解除、リアクション/解除を公開する。これらは `requiresMasterUserId` により `bot.masterUserId` 未設定・usernameだけの一致・リモートユーザーでは tool 自体を公開しない。masterが返信・引用した対象を操作できるよう、masterUserId厳密一致時には返信チェーン文脈でも write capability を公開し、現在/返信先/引用元の note ID を第三者本文と分離したシステムメタデータとして渡す。
 - **結果の返し方**: tool result には装飾済みの最終返信ではなく事実を入れる。例えば天気なら地点・対象日・天気・気温・降水確率を返し、LLMがPLAYBOOKの人格で自然に言い換える。画像などの artifact は runtime が収集し、`ChatHandler` が最終返信へ添付する。
-- **副作用の扱い**: `timer_set` のような状態変更も LLM 本文生成で模倣せず、必ず capability 内で永続化タイマーを登録する。公開投稿・権限操作・複数ターン継続ゲームは現行のpilot対象外であり、capability化する前に confirmation token / capability session / rate limit を追加する。
+- **副作用の扱い**: 状態変更は LLM 本文生成で模倣せず、必ず capability 内で API 実行または永続化タイマー登録を行う。高権限操作は masterUserId 境界と risk フィルタで制御し、対象が曖昧な場合は LLM へ推測実行ではなく確認させる。複数ターン継続ゲームや運用系の不可逆操作は、別途 confirmation token / capability session / rate limit を追加してから capability化する。
 
 ## 外部MCPツールクライアント
 

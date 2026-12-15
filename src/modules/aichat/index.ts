@@ -297,6 +297,8 @@ export default class extends Module {
     this.generator = new TextGenerator({
       log: (message) => this.log(message),
       isMasterUser: (msg) => this.isMasterUser(msg),
+      isVerifiedMasterUserId: (msg) =>
+        this.ai.relationship.isVerifiedMasterUserId(msg.user),
       isYoutubeUrl,
       collectUrlInfo: (aiChat) => collectUrlInfo(aiChat, (m) => this.log(m)),
       formatTimelineContext,
@@ -331,6 +333,9 @@ export default class extends Module {
             ai: this.ai,
             msg,
             isMaster: this.isMasterUser(msg),
+            isVerifiedMasterUserId: this.ai.relationship.isVerifiedMasterUserId(
+              msg.user
+            ),
             log: (m) => this.log(m),
           },
           {

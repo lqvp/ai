@@ -31,6 +31,8 @@ export type CapabilityExecutionContext = {
   ai: 藍;
   msg: Message;
   isMaster: boolean;
+  /** 設定済み masterUserId とローカルユーザーのIDが厳密に一致した場合だけ true。 */
+  isVerifiedMasterUserId?: boolean;
   log: (message: string) => void;
 };
 
@@ -49,6 +51,8 @@ export type ModuleCapability = {
   parameters: OpenaiFunctionParameters;
   risk: CapabilityRisk;
   masterOnly?: boolean;
+  /** true の場合、masterUserId 未設定や username だけの一致では公開しない。 */
+  requiresMasterUserId?: boolean;
   publicEffect?: boolean;
   /** 同義な引数を1ターン重複実行から除くための正規化キー。省略時は引数そのもの。 */
   getDedupeKey?: (args: Record<string, unknown>) => unknown;
