@@ -280,10 +280,13 @@ export default class extends Module {
       }
     }
 
-    // 既存の一般ユーザー向けフォロー処理
+    // 既存の一般ユーザー向けフォロー処理。
+    // bot以外のユーザーmentionを含む場合は第三者フォロー指示の可能性があるため、
+    // 発言者自身のフォローとは解釈せず orchestrator / aichat fallback へ委ねる。
     if (
       msg.text &&
-      KEYWORDS.FOLLOW.some((keyword) => msg.text.includes(keyword))
+      KEYWORDS.FOLLOW.some((keyword) => msg.text.includes(keyword)) &&
+      this.extractTargetMentions(msg.text).length === 0
     ) {
       // ユーザーの詳細情報を取得
       let detailedUser: UserDetailed;
