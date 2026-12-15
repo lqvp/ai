@@ -40,13 +40,34 @@ describe('follow module mention routing', () => {
     initConfig(resolveTestConfig());
   });
 
-  it('does not treat a message mentioning another user as a self-follow request', async () => {
+  it('does not treat a message mentioning another user as a self-follow request when orchestrator is enabled', async () => {
+    initConfig(
+      resolveTestConfig({
+        aichat: { orchestrator: { enabled: true, mode: 'hybrid' } },
+      })
+    );
     const { mentionHook, api } = createModule();
 
     const result = await mentionHook(message('@ai @target をフォローして'));
 
     expect(result).toBe(false);
     expect(api).not.toHaveBeenCalled();
+  });
+
+  it('keeps the legacy targeted-text behavior when orchestrator is disabled', async () => {
+    const { mentionHook, api } = createModule((endpoint) => {
+      if (endpoint === 'users/show') {
+        return { id: 'speaker-id', host: null, isFollowing: false };
+      }
+      return undefined;
+    });
+
+    const result = await mentionHook(message('@ai @target をフォローして'));
+
+    expect(result).toEqual({ reaction: 'like' });
+    expect(api).toHaveBeenCalledWith('following/create', {
+      userId: 'speaker-id',
+    });
   });
 
   it('keeps the legacy self-follow behavior without another user mention', async () => {
