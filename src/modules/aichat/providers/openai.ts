@@ -292,8 +292,22 @@ export async function genTextByOpenaiDetailed(
       item.role === 'user' &&
       item.content.startsWith('ユーザーが与えた前情報である、引用された文章:')
   );
+  const hasThirdPartyHistoryContext = (aiChat.history ?? []).some((item) => {
+    if (item.role !== 'user' || item.contextOnly === true) return false;
+    // speakerUserId が無い旧ノート履歴は参加者を判別できないため第三者扱いにする。
+    // DMは第三者が混ざらないので例外的に本人扱いにする。
+    if (item.speakerUserId == null) return msg != null && !msg.isChat;
+    if (item.speakerUserId === msg?.userId) return false;
+    if (ctx.botUserId != null && item.speakerUserId === ctx.botUserId) {
+      return false;
+    }
+    return true;
+  });
   const hasThirdPartyContext =
-    hasThirdPartyReplyChainContext || hasQuotedContext || msg?.quoteId != null;
+    hasThirdPartyReplyChainContext ||
+    hasQuotedContext ||
+    hasThirdPartyHistoryContext ||
+    msg?.quoteId != null;
   const misskeyTools = baseMisskeyTools
     ? {
         ...baseMisskeyTools,
