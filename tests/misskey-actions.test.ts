@@ -96,6 +96,22 @@ describe('misskey-actions capabilities', () => {
     ]);
   });
 
+  it('hides reaction creation when misskey reactions are disabled', () => {
+    initConfig(
+      resolveTestConfig({
+        host: 'https://example.com',
+        aichat: { tools: { misskey: { allowReaction: false } } },
+      })
+    );
+    const verified = createRuntime();
+    const names = verified.runtime
+      .getToolSpecs()
+      .map((tool) => tool.function.name);
+
+    expect(names).not.toContain('misskey_react_note');
+    expect(names).toContain('misskey_unreact_note');
+  });
+
   it('resolves a remote acct and follows the resolved user', async () => {
     const { runtime, calls } = createRuntime({
       apiImpl: async (endpoint) => {

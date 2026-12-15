@@ -157,7 +157,7 @@ export default class MisskeyActionsModule extends Module {
       requiresMasterUserId: true,
     } as const;
 
-    return [
+    const capabilities: ModuleCapability[] = [
       {
         ...highPrivilege,
         name: 'misskey_follow_user',
@@ -390,6 +390,11 @@ export default class MisskeyActionsModule extends Module {
         execute: async (args, ctx) => this.executeReaction(args, ctx, false),
       },
     ];
+    return capabilities.filter(
+      (capability) =>
+        capability.name !== 'misskey_react_note' ||
+        config.aichat.tools?.misskey?.allowReaction !== false
+    );
   }
 
   public install() {
@@ -564,6 +569,12 @@ export default class MisskeyActionsModule extends Module {
       }
     }
 
+    if (config.aichat.tools?.misskey?.allowReaction === false) {
+      return {
+        status: 'denied',
+        summary: 'リアクションツールは設定で無効化されています。',
+      };
+    }
     const reaction = optionalString(args, 'reaction');
     if (!reaction) return errorResult('reaction を指定してください。');
     if (/\s/.test(reaction)) {
