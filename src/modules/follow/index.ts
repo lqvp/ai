@@ -53,13 +53,20 @@ export default class extends Module {
     const mentionPattern = /@([a-zA-Z0-9_-]+)(?:@([a-zA-Z0-9.-]+))?/g;
     const matches = [...text.matchAll(mentionPattern)];
     const aiName = this.ai.account.username;
+    const localHost = new URL(config.server.host).host.toLowerCase();
 
     return matches
       .map((match) => ({
         username: match[1],
         host: match[2] || undefined,
       }))
-      .filter((mention) => !(mention.username === aiName && !mention.host));
+      .filter((mention) => {
+        const mentionHost = mention.host?.toLowerCase();
+        const isAiMention =
+          mention.username === aiName &&
+          (mentionHost == null || mentionHost === localHost);
+        return !isAiMention;
+      });
   }
 
   @bindThis

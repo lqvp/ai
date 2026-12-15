@@ -54,6 +54,27 @@ describe('follow module mention routing', () => {
     expect(api).not.toHaveBeenCalled();
   });
 
+  it('treats a host-qualified mention of the bot as the bot itself', async () => {
+    initConfig(
+      resolveTestConfig({
+        aichat: { orchestrator: { enabled: true, mode: 'hybrid' } },
+      })
+    );
+    const { mentionHook, api } = createModule((endpoint) => {
+      if (endpoint === 'users/show') {
+        return { id: 'speaker-id', host: null, isFollowing: false };
+      }
+      return undefined;
+    });
+
+    const result = await mentionHook(message('@ai@example.com フォローして'));
+
+    expect(result).toEqual({ reaction: 'like' });
+    expect(api).toHaveBeenCalledWith('following/create', {
+      userId: 'speaker-id',
+    });
+  });
+
   it('keeps the legacy targeted-text behavior when orchestrator is disabled', async () => {
     const { mentionHook, api } = createModule((endpoint) => {
       if (endpoint === 'users/show') {
