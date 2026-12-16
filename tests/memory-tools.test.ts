@@ -141,7 +141,7 @@ describe('memory_search tool', () => {
     expect(result).toContain('対象ユーザーは公開投稿でMisskey開発をしている');
     expect(result).not.toContain('別ユーザーは紅茶が好き');
     expect(result).toContain('privacy_notice');
-    expect(result).toContain('抽象化した助言');
+    expect(result).toContain('抽象化された助言');
   });
 
   it('does not expose memories after the target user opts out', async () => {
@@ -176,7 +176,7 @@ describe('memory_search tool', () => {
     const result = await executeMemoryToolCall(
       call(MEMORY_TOOL_SEARCH, {
         user: '@target@example.com',
-        query: '最近の生活について',
+        query: '最近の様子・悩み・活動について',
       }),
       ctx
     );

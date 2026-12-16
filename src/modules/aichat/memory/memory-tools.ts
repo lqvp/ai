@@ -34,6 +34,12 @@ const BROAD_PROFILE_QUERY_TOKENS = new Set([
   '人柄',
   '最近',
   '様子',
+  '活動',
+  '近況',
+  '趣味',
+  '好み',
+  '性格',
+  '傾向',
   '紹介',
   '助言',
   '励まし',
@@ -64,7 +70,7 @@ export function buildMemoryToolSpecs(): OpenaiFunctionTool[] {
       function: {
         name: MEMORY_TOOL_SEARCH,
         description:
-          'masterが明示的に依頼したときだけ、指定ユーザーの長期記憶を検索します。userは必須です。他ユーザーについて記憶から助言・紹介・確認を求められたときに使い、記憶が無い場合は公開情報ツールへ切り替えてください。private memoryは公開返信で直接開示せず、抽象化した助言の材料にだけ使ってください。',
+          'masterが明示的に依頼したときだけ、指定ユーザーの長期記憶を検索します。userは必須です。他ユーザーについて記憶から助言・紹介・確認を求められたときに使い、記憶が無い場合は公開情報ツールへ切り替えてください。private memoryも助言・励ましの材料に使えますが、公開返信では敏感な具体事情や逐語引用を伏せ、行動改善へ言い換えてください。',
         parameters: {
           type: 'object',
           properties: {
@@ -246,7 +252,7 @@ export async function executeMemoryToolCall(
     );
   }
   sections.push(
-    'privacy_notice: この結果にはprivate memoryが含まれることがあります。公開返信ではprivate memoryの逐語引用・具体的な秘匿事実・内部ID/visibility/confidenceを出さず、相手を特定して晒さない抽象化した助言に留めてください。public memoryと公開投稿は根拠として使えます。'
+    'privacy_notice: この結果にはprivate memoryが含まれることがあります。memoryは助言・励ましの材料に使えますが、公開返信では医療・金銭・家族/恋愛/性・信条・住所/連絡先・トラウマ等の敏感な具体事情、逐語引用、内部ID/visibility/confidenceを出さず、行動改善へ言い換えた抽象化された助言にしてください。public memoryと公開投稿は根拠として使えます。'
   );
   return sections.join('\n').slice(0, MAX_RESULT_CHARS);
 }

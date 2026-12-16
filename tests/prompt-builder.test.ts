@@ -42,6 +42,8 @@ describe('buildBaseInstruction', () => {
     expect(text).toContain('timezone: Asia/Tokyo');
     expect(text).toContain('(true)');
     expect(text).toContain('感情表現を豊かにし');
+    expect(text).toContain('プライバシーを理由に拒否して終わらず');
+    expect(text).toContain('memory toolで確認したうえで');
   });
 
   it('marks non-master users and mentions the sanitized friend name', () => {
