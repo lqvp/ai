@@ -183,6 +183,24 @@ describe('memory_search tool', () => {
     expect(result).toContain('対象ユーザーは紅茶が好き');
   });
 
+  it('keeps メモリ as a topic token for PC memory queries', async () => {
+    const ctx = await memoryContext([
+      entry({
+        content: '対象ユーザーはメモリを32GBに交換した',
+        memoryKey: 'event:memory_upgrade',
+        tags: ['pc', 'メモリ'],
+      }),
+    ]);
+    const result = await executeMemoryToolCall(
+      call(MEMORY_TOOL_SEARCH, {
+        user: '@target@example.com',
+        query: 'メモリの増設',
+      }),
+      ctx
+    );
+    expect(result).toContain('対象ユーザーはメモリを32GBに交換した');
+  });
+
   it('returns no memories for a specific query that does not match the target topic', async () => {
     const ctx = await memoryContext([
       entry({
