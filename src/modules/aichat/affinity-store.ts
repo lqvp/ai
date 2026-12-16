@@ -279,6 +279,68 @@ export class AffinityStore {
     };
   }
 
+  /** 藍チャット応答停止（affinity opt-out）済みのユーザーIDか判定する。 */
+  public async isUserOptedOut(userId: string): Promise<boolean> {
+    const file = await this.store.load();
+    return Object.values(file.users).some(
+      (entry) => entry.userId === userId && entry.optedOut === true
+    );
+  }
+
+  /**
+   * memory tool 用に、acct/ユーザー名/ユーザーIDから既知のユーザーIDを引く。
+   * 同名ユーザーが複数 host に居て一意に決められない場合は null を返す。
+   */
+  public async resolveUserReference(
+    reference: string
+  ): Promise<{ userId: string; acct: string } | null> {
+    const cleaned = reference
+      .trim()
+      .replace(/^`+|`+$/g, '')
+      .replace(/[。、,，\s]+$/g, '')
+      .toLowerCase();
+    if (!cleaned) return null;
+
+    const file = await this.store.load();
+    const entries = Object.entries(file.users);
+
+    const directId = cleaned.startsWith('id:') ? cleaned.slice(3) : cleaned;
+    if (/^[a-z0-9][a-z0-9_-]{5,}$/.test(directId)) {
+      const byId = entries.find(
+        ([, entry]) => entry.userId?.toLowerCase() === directId
+      );
+      if (byId?.[1].userId) {
+        return { userId: byId[1].userId, acct: byId[0] };
+      }
+    }
+
+    const mention = /^@?([a-z0-9_]+)(?:@([a-z0-9][a-z0-9.-]*))?$/.exec(cleaned);
+    if (!mention) return null;
+    const username = mention[1];
+    const host = mention[2] ?? null;
+
+    if (host) {
+      const key = `@${username}@${host}`;
+      const entry = file.users[key];
+      return entry?.userId ? { userId: entry.userId, acct: key } : null;
+    }
+
+    const localKey = `@${username}`;
+    const local = file.users[localKey];
+    if (local?.userId) return { userId: local.userId, acct: localKey };
+
+    const remoteMatches = entries.filter(
+      ([key, entry]) => key.startsWith(`${localKey}@`) && entry.userId
+    );
+    if (remoteMatches.length === 1 && remoteMatches[0][1].userId) {
+      return {
+        userId: remoteMatches[0][1].userId as string,
+        acct: remoteMatches[0][0],
+      };
+    }
+    return null;
+  }
+
   /**
    * 対話（chat / wander）の結果を反映して好感度・1行メモを更新する。
    */
