@@ -18,6 +18,12 @@ import {
   WEB_SOURCE_READ,
 } from './constants.js';
 import {
+  buildMemoryToolSpecs,
+  executeMemoryToolCall,
+  MEMORY_TOOL_SEARCH,
+  type MemoryToolContext,
+} from './memory/memory-tools.js';
+import {
   buildMisskeyToolSpecs,
   executeMisskeyToolCall,
   MISSKEY_TOOL_CREATE_REACTION,
@@ -50,6 +56,8 @@ export type BuildOpenaiToolsOptions = {
   maxRounds?: number;
   moduleRuntime?: ModuleCapabilityRuntime | null;
   mcpRuntime?: McpToolRuntime | null;
+  /** verified master限定の長期記憶検索。非masterでは渡さない。 */
+  memoryTools?: MemoryToolContext | null;
 };
 
 function objectTool(
@@ -258,6 +266,11 @@ export function buildOpenaiTools(
     tools.push(...buildMisskeyToolSpecs(misskeyTools));
   }
 
+  // 長期記憶はmaster専用コンテキストが渡されたときだけ公開する。
+  if (options.memoryTools) {
+    tools.push(...buildMemoryToolSpecs());
+  }
+
   if (options.moduleRuntime) {
     tools.push(...options.moduleRuntime.getToolSpecs());
   }
@@ -302,7 +315,8 @@ export async function executeToolCall(
   allowedTools?: ReadonlySet<string>,
   webContext?: WebToolContext,
   moduleRuntime?: ModuleCapabilityRuntime | null,
-  mcpRuntime?: McpToolRuntime | null
+  mcpRuntime?: McpToolRuntime | null,
+  memoryTools?: MemoryToolContext | null
 ): Promise<string> {
   if (allowedTools && !allowedTools.has(call.function.name)) {
     return `Error: tool "${call.function.name}" is not allowed.`;
@@ -331,6 +345,9 @@ export async function executeToolCall(
   }
   if (call.function.name === KAGI_TOOL_SUMMARIZE) {
     return executeKagiSummarizeCall(call, integrations?.kagi);
+  }
+  if (memoryTools && call.function.name === MEMORY_TOOL_SEARCH) {
+    return executeMemoryToolCall(call, memoryTools);
   }
   // 無効化されたリアクションツールへの呼び出しもルーティングできるよう
   // 定義からではなく静的な名前一覧で判定する

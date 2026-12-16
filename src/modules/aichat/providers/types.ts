@@ -2,6 +2,7 @@ import type { ModuleCapabilityRuntimeOptions } from '@/capabilities/types.js';
 import type { ModuleCapabilityRuntime } from '@/capabilities/runtime.js';
 import type Message from '@/message.js';
 import type { McpToolRuntimeProvider } from '../mcp-tools.js';
+import type { MemoryToolContext } from '../memory/memory-tools.js';
 import type { MisskeyToolContext } from '../misskey-tools.js';
 import type { AiChat, TimelineContext } from '../types.js';
 
@@ -25,6 +26,8 @@ export type ProviderContext = {
   formatTimelineContext: (context?: TimelineContext | null) => string;
   /** OpenAI 互換経路で Misskey 操作ツールを使う場合にコンテキストを返す。 */
   getMisskeyTools?: () => MisskeyToolContext | null;
+  /** verified master の明示参照用に長期記憶ツールのコンテキストを返す。 */
+  getMemoryTools?: () => MemoryToolContext | null;
   /** 自然言語モジュール実行用 capability runtime を返す。無効時は null。 */
   getModuleCapabilityRuntime?: (
     msg: Message,

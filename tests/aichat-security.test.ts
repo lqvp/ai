@@ -13,6 +13,7 @@ import type Message from '../src/message.js';
 import type { User } from '../src/misskey/types.js';
 import AiChatModule from '../src/modules/aichat/index.js';
 import { auditInteraction } from '../src/modules/aichat/interaction-auditor.js';
+import { AichatMemoryStore } from '../src/modules/aichat/memory/memory-store.js';
 import { genTextByOpenaiDetailed } from '../src/modules/aichat/providers/openai.js';
 import type { ProviderContext } from '../src/modules/aichat/providers/types.js';
 import { RelationshipService } from '../src/services/relationship.js';
@@ -164,6 +165,171 @@ describe('Security invariants', () => {
       text: '',
       metadataSuffix: '',
     });
+  });
+
+  it('exposes memory_search only to a verified master user id', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ai-memory-tool-security-'));
+    tempDirs.push(dir);
+    const memoryStore = new AichatMemoryStore({
+      filePath: join(dir, 'memory.json'),
+    });
+    const memoryTools = {
+      store: memoryStore,
+      resolveUser: async () => null,
+    };
+    const makeCtx = (verified: boolean): ProviderContext => ({
+      log: () => {},
+      isMasterUser: () => true,
+      isVerifiedMasterUserId: () => verified,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMemoryTools: () => memoryTools,
+    });
+    const masterMsg = {
+      id: 'n-master',
+      userId: 'master-uid',
+      user: { id: 'master-uid', username: 'admin', host: null } as User,
+      isChat: false,
+    } as Message;
+    const aiChat = {
+      question: 'r_caの記憶を見て',
+      prompt: 'sys',
+      api: baseUrl,
+      key: '',
+      fromMention: true,
+      allowWebTools: false,
+    };
+    const toolNamesFromRequest = () =>
+      (
+        (lastOpenaiRequestBody?.tools as Array<{
+          function?: { name?: string };
+        }>) ?? []
+      ).map((tool) => tool.function?.name);
+
+    openaiResponseMessages = [{ content: '確認します' }];
+    await genTextByOpenaiDetailed(aiChat, [], masterMsg, makeCtx(true));
+    expect(toolNamesFromRequest()).toContain('memory_search');
+    expect(JSON.stringify(lastOpenaiRequestBody?.messages)).toContain(
+      'masterの最新の直接発言'
+    );
+
+    openaiResponseMessages = [{ content: '確認しません' }];
+    await genTextByOpenaiDetailed(aiChat, [], masterMsg, makeCtx(false));
+    expect(toolNamesFromRequest()).not.toContain('memory_search');
+  });
+
+  it('executes memory_search as read-only and redacts memory contents from logs', async () => {
+    const now = 1_800_000_000_000;
+    const dir = mkdtempSync(join(tmpdir(), 'ai-memory-tool-loop-security-'));
+    tempDirs.push(dir);
+    const memoryStore = new AichatMemoryStore({
+      filePath: join(dir, 'memory.json'),
+      now: () => now,
+    });
+    const secretMemory = '対象ユーザーは個人的な持病の通院を控えている';
+    await memoryStore.upsertEntries([
+      {
+        id: 'mem-target-private',
+        schemaVersion: 1,
+        scope: 'user',
+        userId: 'target-user',
+        kind: 'fact',
+        content: secretMemory,
+        memoryKey: 'fact:personal',
+        tags: ['生活'],
+        importance: 4,
+        confidence: 0.8,
+        firstSeenAt: now,
+        lastConfirmedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        status: 'active',
+        visibility: 'private',
+        source: { extraction: 'conversation-extraction' },
+      },
+    ]);
+
+    openaiRequestBodies = [];
+    openaiResponseMessages = [
+      {
+        content: '',
+        tool_calls: [
+          {
+            id: 'memory-call',
+            type: 'function',
+            function: {
+              name: 'memory_search',
+              arguments: '{"user":"@target@example.com","query":"普段の生活"}',
+            },
+          },
+        ],
+      },
+      { content: '抽象化して励まします' },
+    ];
+    const logs: string[] = [];
+    let writeToolStarted = false;
+    const ctx: ProviderContext = {
+      log: (message) => logs.push(message),
+      isMasterUser: () => true,
+      isVerifiedMasterUserId: () => true,
+      isYoutubeUrl: () => false,
+      collectUrlInfo: async () => ({
+        youtubeURLs: [],
+        hasYoutubeUrl: false,
+        fallbackUrlInfo: '',
+      }),
+      formatTimelineContext: () => '',
+      getMemoryTools: () => ({
+        store: memoryStore,
+        resolveUser: async () => ({
+          userId: 'target-user',
+          acct: '@target@example.com',
+        }),
+      }),
+    };
+    const masterMsg = {
+      id: 'n-master-memory',
+      userId: 'master-uid',
+      user: { id: 'master-uid', username: 'admin', host: null } as User,
+      isChat: false,
+    } as Message;
+
+    const res = await genTextByOpenaiDetailed(
+      {
+        question: '@target@example.com の記憶から励まして',
+        prompt: 'sys',
+        api: baseUrl,
+        key: '',
+        fromMention: true,
+        allowWebTools: false,
+      },
+      [],
+      masterMsg,
+      ctx,
+      { onWriteToolStart: () => (writeToolStarted = true) }
+    );
+
+    expect(res).toEqual({
+      text: '抽象化して励まします',
+      metadataSuffix: '',
+    });
+    expect(writeToolStarted).toBe(false);
+    expect(openaiRequestBodies).toHaveLength(2);
+    const secondMessages = openaiRequestBodies[1].messages as Array<{
+      role?: string;
+      content?: unknown;
+    }>;
+    const toolMessage = secondMessages.find(
+      (message) => message.role === 'tool'
+    );
+    expect(String(toolMessage?.content)).toContain(secretMemory);
+    expect(logs.join('\n')).not.toContain(secretMemory);
+    expect(logs.join('\n')).toContain('[memory search result redacted]');
   });
 
   it('deduplicates structured and content tool-call ids in tool result messages', async () => {

@@ -14,6 +14,7 @@ import { hasLeadingMentionOf } from '@/utils/mentions.js';
 import {
   AffinityStore,
   formatAffinityPromptContext,
+  normalizeAcct,
 } from './affinity-store.js';
 import { postAutoNote } from './auto-note.js';
 import {
@@ -330,6 +331,14 @@ export default class extends Module {
             return result;
           },
           allowReaction: toolsConfig?.allowReaction !== false,
+        };
+      },
+      getMemoryTools: () => {
+        if (!this.memoryStore) return null;
+        if (config.aichat?.memory?.readEnabled === false) return null;
+        return {
+          store: this.memoryStore,
+          resolveUser: (reference) => this.resolveMemoryToolUser(reference),
         };
       },
       getModuleCapabilityRuntime: (msg, runtimeOptions) => {
@@ -789,6 +798,59 @@ export default class extends Module {
   @bindThis
   private isMasterUser(msg: Message): boolean {
     return this.ai.relationship.isMaster(msg.user);
+  }
+
+  private async resolveMemoryToolUser(
+    reference: string
+  ): Promise<{ userId: string; acct?: string } | null> {
+    const affinityResolved =
+      await this.affinityStore.resolveUserReference(reference);
+    if (affinityResolved) return affinityResolved;
+
+    const cleaned = reference
+      .trim()
+      .replace(/^`+|`+$/g, '')
+      .replace(/[。、,，\s]+$/g, '');
+    if (!cleaned) return null;
+    const directId = cleaned.startsWith('id:') ? cleaned.slice(3) : cleaned;
+    if (/^[a-z0-9][a-z0-9_-]{5,}$/i.test(directId) && this.memoryStore) {
+      const entries = await this.memoryStore.getEntries();
+      const memoryOwned = entries.find(
+        (entry) => entry.userId?.toLowerCase() === directId.toLowerCase()
+      )?.userId;
+      if (memoryOwned) return { userId: memoryOwned };
+    }
+
+    if (/^[a-z0-9][a-z0-9_-]{5,}$/i.test(directId) && !cleaned.includes('@')) {
+      try {
+        const user = await this.ai.api<{
+          id: string;
+          username: string;
+          host?: string | null;
+        }>('users/show', { userId: directId });
+        return { userId: user.id, acct: normalizeAcct(user) };
+      } catch {
+        // IDではなく長めのusernameだった可能性があるため、mention解釈へ進む。
+      }
+    }
+
+    const mention = /^@?([A-Za-z0-9_]+)(?:@([A-Za-z0-9][A-Za-z0-9.-]*))?$/.exec(
+      cleaned
+    );
+    if (!mention) return null;
+    try {
+      const user = await this.ai.api<{
+        id: string;
+        username: string;
+        host?: string | null;
+      }>('users/show', {
+        username: mention[1],
+        ...(mention[2] ? { host: mention[2] } : {}),
+      });
+      return { userId: user.id, acct: normalizeAcct(user) };
+    } catch {
+      return null;
+    }
   }
 
   private checkPreLlmIgnore(msg: Message): Promise<boolean> {
