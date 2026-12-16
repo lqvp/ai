@@ -179,6 +179,20 @@ const KNOWN_READ_ONLY_TOOLS = new Set([
   'kiatsu_status',
 ]);
 
+const MEMORY_REFERENCE_PATTERN =
+  /(?:memory|メモリ|記憶|覚えて|覚えている|覚えてる|思い出して)/i;
+
+function hasExplicitMemoryReference(aiChat: AiChat, msg: Message): boolean {
+  if (MEMORY_REFERENCE_PATTERN.test(aiChat.question)) return true;
+  return (aiChat.history ?? []).slice(-8).some((item) => {
+    if (item.role !== 'user' || item.contextOnly === true) return false;
+    const isDirectMasterTurn =
+      item.speakerUserId === msg.userId ||
+      (item.speakerUserId == null && msg.isChat);
+    return isDirectMasterTurn && MEMORY_REFERENCE_PATTERN.test(item.content);
+  });
+}
+
 const RESIDUAL_TOOL_MARKUP_PATTERN =
   /functions\.[a-zA-Z_][a-zA-Z0-9_]*:\d+|<tool_call>|\{\s*"tool_calls"\s*:/i;
 
@@ -323,9 +337,11 @@ export async function genTextByOpenaiDetailed(
       }
     : null;
   // 長期記憶は他人のprivate情報を含みうるため、username一致ではなく
-  // 設定済みmasterUserIdへ厳密一致したmasterだけへ公開する。
+  // 設定済みmasterUserId厳密一致かつ明示参照があるターンだけへ公開する。
   const memoryTools =
-    msg != null && isVerifiedMasterUserId
+    msg != null &&
+    isVerifiedMasterUserId &&
+    hasExplicitMemoryReference(aiChat, msg)
       ? (ctx.getMemoryTools?.() ?? null)
       : null;
   const moduleCapabilityRuntime =

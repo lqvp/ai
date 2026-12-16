@@ -221,6 +221,15 @@ describe('Security invariants', () => {
     openaiResponseMessages = [{ content: '確認しません' }];
     await genTextByOpenaiDetailed(aiChat, [], masterMsg, makeCtx(false));
     expect(toolNamesFromRequest()).not.toContain('memory_search');
+
+    openaiResponseMessages = [{ content: '公開情報だけで確認します' }];
+    await genTextByOpenaiDetailed(
+      { ...aiChat, question: 'r_caの公開投稿を見て' },
+      [],
+      masterMsg,
+      makeCtx(true)
+    );
+    expect(toolNamesFromRequest()).not.toContain('memory_search');
   });
 
   it('executes memory_search as read-only and redacts memory contents from logs', async () => {
