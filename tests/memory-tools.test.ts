@@ -165,6 +165,24 @@ describe('memory_search tool', () => {
     expect(result).not.toContain('対象ユーザーは紅茶が好き');
   });
 
+  it('treats について as filler in broad life-profile queries', async () => {
+    const ctx = await memoryContext([
+      entry({
+        content: '対象ユーザーは紅茶が好き',
+        memoryKey: 'fact:tea',
+        tags: ['紅茶'],
+      }),
+    ]);
+    const result = await executeMemoryToolCall(
+      call(MEMORY_TOOL_SEARCH, {
+        user: '@target@example.com',
+        query: '最近の生活について',
+      }),
+      ctx
+    );
+    expect(result).toContain('対象ユーザーは紅茶が好き');
+  });
+
   it('returns no memories for a specific query that does not match the target topic', async () => {
     const ctx = await memoryContext([
       entry({

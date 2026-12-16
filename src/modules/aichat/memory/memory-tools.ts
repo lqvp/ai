@@ -9,6 +9,19 @@ export const MEMORY_TOOL_SEARCH = 'memory_search';
 const MAX_RESULTS = 8;
 const MAX_RESULT_CHARS = 6000;
 const DAY_MS = 86_400_000;
+const GENERIC_MEMORY_QUERY_TOKENS = new Set([
+  'について',
+  '教えて',
+  'おしえて',
+  'ください',
+  '確認',
+  '調べて',
+  '見て',
+  '知りたい',
+  '聞きたい',
+  'メモリ',
+  '記憶',
+]);
 const BROAD_PROFILE_QUERY_TOKENS = new Set([
   '普段',
   '日常',
@@ -170,7 +183,11 @@ export async function executeMemoryToolCall(
     return `対象ユーザー ${resolved.acct ?? resolved.userId} は長期記憶の保存・参照または藍チャット応答を停止しています。memoryは使わず、公開情報だけを使うか、できない旨を簡潔に伝えてください。`;
   }
 
-  const queryTokens = tokenizeForRetrieval(query);
+  const queryTokens = new Set(
+    [...tokenizeForRetrieval(query)].filter(
+      (token) => !GENERIC_MEMORY_QUERY_TOKENS.has(token)
+    )
+  );
   const isBroadProfileQuery =
     queryTokens.size === 0 ||
     [...queryTokens].every((token) => BROAD_PROFILE_QUERY_TOKENS.has(token));
