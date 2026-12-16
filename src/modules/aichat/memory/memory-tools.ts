@@ -20,6 +20,8 @@ const GENERIC_MEMORY_QUERY_TOKENS = new Set([
   '知りたい',
   '聞きたい',
 ]);
+const MEMORY_META_REFERENCE_PATTERN =
+  /(?:メモリ|記憶)\s*(?:から|の中(?:から|に)?|を\s*(?:参照|見|検索|調べ|確認|思い出))/;
 const BROAD_PROFILE_QUERY_TOKENS = new Set([
   '普段',
   '日常',
@@ -184,6 +186,7 @@ export async function executeMemoryToolCall(
   const contentTokens = [...tokenizeForRetrieval(query)].filter(
     (token) => !GENERIC_MEMORY_QUERY_TOKENS.has(token)
   );
+  const usesMemoryMetaReference = MEMORY_META_REFERENCE_PATTERN.test(query);
   const hasSpecificTopicToken = contentTokens.some(
     (token) =>
       token !== 'メモリ' &&
@@ -193,7 +196,8 @@ export async function executeMemoryToolCall(
   const queryTokens = new Set(
     contentTokens.filter(
       (token) =>
-        hasSpecificTopicToken || (token !== 'メモリ' && token !== '記憶')
+        (hasSpecificTopicToken && !usesMemoryMetaReference) ||
+        (token !== 'メモリ' && token !== '記憶')
     )
   );
   const isBroadProfileQuery =

@@ -201,6 +201,25 @@ describe('memory_search tool', () => {
     expect(result).toContain('対象ユーザーはメモリを32GBに交換した');
   });
 
+  it('does not treat メモリから as a PC memory topic reference', async () => {
+    const ctx = await memoryContext([
+      entry({
+        content: '対象ユーザーはメモリを32GBに交換した',
+        memoryKey: 'event:memory_upgrade',
+        tags: ['pc', 'メモリ'],
+      }),
+    ]);
+    const result = await executeMemoryToolCall(
+      call(MEMORY_TOOL_SEARCH, {
+        user: '@target@example.com',
+        query: 'メモリから就活の進捗',
+      }),
+      ctx
+    );
+    expect(result).toContain('memories: []');
+    expect(result).not.toContain('対象ユーザーはメモリを32GBに交換した');
+  });
+
   it('returns no memories for a specific query that does not match the target topic', async () => {
     const ctx = await memoryContext([
       entry({
