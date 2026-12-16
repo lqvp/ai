@@ -5,6 +5,7 @@ import type { AffinityStore } from './affinity-store.js';
 import { FALLBACK_REACTION } from './constants.js';
 import type { EmojiCatalog } from './emoji-catalog.js';
 import { auditInteraction } from './interaction-auditor.js';
+import type { FinalReactionReplacement } from './presence-signaler.js';
 import type { PromptTemplateLoader } from './prompt-templates.js';
 
 const TOOL_REACTED_TTL_MS = 3_600_000;
@@ -23,7 +24,7 @@ export type Step2AuditDeps = {
     noteId: string,
     nextEmoji: string | null,
     createReaction: (emoji: string) => Promise<void>
-  ) => Promise<void>;
+  ) => Promise<FinalReactionReplacement>;
   log: (message: string) => void;
 };
 
@@ -148,21 +149,28 @@ export class Step2AuditCoordinator {
 
       if (this.deps.replaceReaction) {
         let finalApplied: string | null = null;
-        await this.deps.replaceReaction(msg.id, validated, async (emoji) => {
-          const reacted = await this.deps.react(msg.id, emoji, msg.friend);
-          if (reacted) {
-            finalApplied = emoji;
-            return;
+        const replacement = await this.deps.replaceReaction(
+          msg.id,
+          validated,
+          async (emoji) => {
+            const reacted = await this.deps.react(msg.id, emoji, msg.friend);
+            if (reacted) {
+              finalApplied = emoji;
+              return;
+            }
+            if (emoji.startsWith(':')) {
+              const fallbackReacted = await this.deps.react(
+                msg.id,
+                FALLBACK_REACTION,
+                msg.friend
+              );
+              if (fallbackReacted) finalApplied = FALLBACK_REACTION;
+            }
           }
-          if (emoji.startsWith(':')) {
-            const fallbackReacted = await this.deps.react(
-              msg.id,
-              FALLBACK_REACTION,
-              msg.friend
-            );
-            if (fallbackReacted) finalApplied = FALLBACK_REACTION;
-          }
-        });
+        );
+        if (finalApplied == null && replacement === 'already-present') {
+          finalApplied = validated;
+        }
         if (finalApplied != null) this.rememberReaction(finalApplied);
         return finalApplied;
       }
@@ -197,6 +205,7 @@ export class Step2AuditCoordinator {
     turnSeq: number
   ): Promise<string> {
     if (config.aichat?.audit?.enabled === false) {
+      this.rememberReaction(FALLBACK_REACTION);
       return FALLBACK_REACTION;
     }
     try {
@@ -207,18 +216,19 @@ export class Step2AuditCoordinator {
         turnSeq,
         { allowReaction: !this.toolReactedNoteIds.has(msg.id) }
       );
-      return validated ?? FALLBACK_REACTION;
+      const reaction = validated ?? FALLBACK_REACTION;
+      this.rememberReaction(reaction);
+      return reaction;
     } catch (err: unknown) {
       this.deps.log(
         `Step2(react_only)監査エラー: ${err instanceof Error ? err.message : String(err)}`
       );
+      this.rememberReaction(FALLBACK_REACTION);
       return FALLBACK_REACTION;
     }
   }
 
   private rememberReaction(reaction: string): void {
-    const existing = this.recentReactions.indexOf(reaction);
-    if (existing !== -1) this.recentReactions.splice(existing, 1);
     this.recentReactions.push(reaction);
     if (this.recentReactions.length > 8) this.recentReactions.shift();
   }

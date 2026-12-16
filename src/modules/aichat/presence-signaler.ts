@@ -8,6 +8,11 @@ export type PresenceReactionConfig = {
   searchingEmoji?: string;
 };
 
+export type FinalReactionReplacement =
+  | 'already-present'
+  | 'create-attempted'
+  | 'none';
+
 export type PresenceSignalerDeps = {
   api: <T>(endpoint: string, param?: Record<string, unknown>) => Promise<T>;
   isEnabled: () => boolean;
@@ -99,14 +104,16 @@ export class PresenceSignaler {
     noteId: string,
     nextEmoji: string | null,
     createReaction: (emoji: string) => Promise<void>
-  ): Promise<void> {
+  ): Promise<FinalReactionReplacement> {
     this.cancelTimer(noteId);
     this.bumpEpoch(noteId);
+    let replacement: FinalReactionReplacement = 'none';
     await this.enqueue(noteId, async () => {
       const prevEmoji = this.activeReactions.get(noteId);
       if (prevEmoji) {
         this.activeReactions.delete(noteId);
         if (nextEmoji === prevEmoji) {
+          replacement = 'already-present';
           return;
         }
         try {
@@ -118,6 +125,7 @@ export class PresenceSignaler {
         }
       }
       if (!nextEmoji) return;
+      replacement = 'create-attempted';
       try {
         await createReaction(nextEmoji);
       } catch (err: unknown) {
@@ -126,6 +134,7 @@ export class PresenceSignaler {
         );
       }
     });
+    return replacement;
   }
 
   public hasActivePresence(noteId: string): boolean {
