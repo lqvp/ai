@@ -1,3 +1,4 @@
+import { FALLBACK_REACTION } from './constants.js';
 import { callStructuredJson } from './structured-llm.js';
 
 export type InteractionAuditResult = {
@@ -79,7 +80,7 @@ export async function auditInteraction(
 
   const trimmedText = userText.trim();
   const fallback: InteractionAuditResult = {
-    reaction: allowReaction ? 'like' : null,
+    reaction: allowReaction ? FALLBACK_REACTION : null,
     delta: 0,
     note: null,
   };

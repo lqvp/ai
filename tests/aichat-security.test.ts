@@ -808,4 +808,19 @@ describe('Security invariants', () => {
     });
     expect(imageOnly).toEqual({ reaction: '👀', delta: 0, note: null });
   });
+
+  it('uses a warm Unicode fallback when the audit LLM call fails', async () => {
+    const res = await auditInteraction({
+      userText: '家事やれ',
+      currentNote: '',
+      currentScore: 50,
+      isMaster: true,
+      emojiPalette: [':okdesu:'],
+      allowNoteUpdate: false,
+      allowReaction: true,
+      callLlm: async () => null,
+    });
+
+    expect(res).toEqual({ reaction: '❤️', delta: 0, note: null });
+  });
 });

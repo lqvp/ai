@@ -344,4 +344,191 @@ describe('Step2AuditCoordinator', () => {
     expect(resAfterPrune).toBe('👀');
     expect(react).toHaveBeenCalledWith('note-reacted', '👀', null);
   });
+
+  it('passes the last eight reaction applications to the palette, including repeats', async () => {
+    const dir = createTempDir();
+    const affinityStore = new AffinityStore({
+      filePath: join(dir, 'affinity.json'),
+      log: () => {},
+    });
+    const emojiCatalog = new EmojiCatalog({
+      cacheFilePath: join(dir, 'emojis.json'),
+      fetchEmojis: async () => [],
+      log: () => {},
+    });
+    const paletteOptions: Array<{
+      isRemoteNote?: boolean;
+      recentEmojis?: readonly string[];
+      maxCount?: number;
+    }> = [];
+    const selectPalette = vi.fn(
+      async (
+        _contextText: string,
+        options: {
+          isRemoteNote?: boolean;
+          recentEmojis?: readonly string[];
+          maxCount?: number;
+        }
+      ) => {
+        paletteOptions.push({
+          ...options,
+          recentEmojis: [...(options.recentEmojis ?? [])],
+        });
+        return [];
+      }
+    );
+    const applied = ['🍎', '🍌', '🍌', '🍇', '🍓', '🍑', '🥝', '🍍', '🥭'];
+    const validateReaction = vi.fn(async () => applied.shift() ?? '👀');
+    emojiCatalog.selectPalette =
+      selectPalette as unknown as EmojiCatalog['selectPalette'];
+    emojiCatalog.validateReaction =
+      validateReaction as unknown as EmojiCatalog['validateReaction'];
+    const promptTemplateLoader = new PromptTemplateLoader({
+      directory: join(dir, 'prompts'),
+      aiName: '藍',
+      master: 'admin',
+      log: () => {},
+    });
+    const coordinator = new Step2AuditCoordinator({
+      affinityStore,
+      emojiCatalog,
+      promptTemplateLoader,
+      lookupFriend: () => null,
+      react: vi.fn(async () => true),
+      log: () => {},
+    });
+    const msg = {
+      id: 'note-recent-reaction',
+      userId: 'u-1',
+      user: { id: 'u-1', username: 'alice', host: null } as User,
+      isChat: false,
+      friend: null,
+    } as unknown as Message;
+
+    for (let turn = 1; turn <= 10; turn++) {
+      await coordinator.runBackgroundAudit(msg, '', false, turn, {
+        react: true,
+      });
+    }
+
+    expect(selectPalette).toHaveBeenCalledTimes(10);
+    expect(paletteOptions[9]).toMatchObject({
+      recentEmojis: ['🍌', '🍌', '🍇', '🍓', '🍑', '🥝', '🍍', '🥭'],
+    });
+  });
+
+  it('treats a final reaction inherited from presence as applied', async () => {
+    const dir = createTempDir();
+    const affinityStore = new AffinityStore({
+      filePath: join(dir, 'affinity.json'),
+      log: () => {},
+    });
+    const emojiCatalog = new EmojiCatalog({
+      cacheFilePath: join(dir, 'emojis.json'),
+      fetchEmojis: async () => [],
+      log: () => {},
+    });
+    const promptTemplateLoader = new PromptTemplateLoader({
+      directory: join(dir, 'prompts'),
+      aiName: '藍',
+      master: 'admin',
+      log: () => {},
+    });
+    const react = vi.fn(async () => true);
+    const replaceReaction = vi.fn(
+      async (
+        _noteId: string,
+        nextEmoji: string | null,
+        _createReaction: (emoji: string) => Promise<void>
+      ) => (nextEmoji === '👀' ? 'already-present' : 'none')
+    );
+    const coordinator = new Step2AuditCoordinator({
+      affinityStore,
+      emojiCatalog,
+      promptTemplateLoader,
+      lookupFriend: () => null,
+      react,
+      replaceReaction,
+      log: () => {},
+    });
+    const msg = {
+      id: 'note-inherited-reaction',
+      userId: 'u-1',
+      user: { id: 'u-1', username: 'alice', host: null } as User,
+      isChat: false,
+      friend: null,
+    } as unknown as Message;
+
+    const result = await coordinator.runBackgroundAudit(msg, '', false, 1, {
+      react: true,
+    });
+
+    expect(result).toBe('👀');
+    expect(react).not.toHaveBeenCalled();
+  });
+
+  it('records react-only reactions so the next palette can avoid them', async () => {
+    const dir = createTempDir();
+    const affinityStore = new AffinityStore({
+      filePath: join(dir, 'affinity.json'),
+      log: () => {},
+    });
+    const emojiCatalog = new EmojiCatalog({
+      cacheFilePath: join(dir, 'emojis.json'),
+      fetchEmojis: async () => [],
+      log: () => {},
+    });
+    const paletteOptions: Array<{
+      isRemoteNote?: boolean;
+      recentEmojis?: readonly string[];
+      maxCount?: number;
+    }> = [];
+    const selectPalette = vi.fn(
+      async (
+        _contextText: string,
+        options: {
+          isRemoteNote?: boolean;
+          recentEmojis?: readonly string[];
+          maxCount?: number;
+        }
+      ) => {
+        paletteOptions.push({
+          ...options,
+          recentEmojis: [...(options.recentEmojis ?? [])],
+        });
+        return [];
+      }
+    );
+    emojiCatalog.selectPalette =
+      selectPalette as unknown as EmojiCatalog['selectPalette'];
+    const promptTemplateLoader = new PromptTemplateLoader({
+      directory: join(dir, 'prompts'),
+      aiName: '藍',
+      master: 'admin',
+      log: () => {},
+    });
+    const coordinator = new Step2AuditCoordinator({
+      affinityStore,
+      emojiCatalog,
+      promptTemplateLoader,
+      lookupFriend: () => null,
+      react: vi.fn(async () => true),
+      log: () => {},
+    });
+    const msg = {
+      id: 'note-react-only',
+      userId: 'u-1',
+      user: { id: 'u-1', username: 'alice', host: null } as User,
+      isChat: false,
+      friend: null,
+    } as unknown as Message;
+
+    await coordinator.resolveReactOnlyReaction(msg, '', false, 1);
+    await coordinator.resolveReactOnlyReaction(msg, '', false, 2);
+
+    expect(selectPalette).toHaveBeenCalledTimes(2);
+    expect(paletteOptions[1]).toMatchObject({
+      recentEmojis: ['👀'],
+    });
+  });
 });

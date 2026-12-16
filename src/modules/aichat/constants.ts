@@ -10,6 +10,9 @@ export const KAGI_TOOL_FASTGPT = 'kagi_fastgpt';
 export const KAGI_TOOL_SUMMARIZE = 'kagi_summarize';
 export const WEB_SOURCE_READ = 'web_source_read';
 
+/** 感情監査が失敗したときでも会話の温度を残す既定リアクション */
+export const FALLBACK_REACTION = '❤️';
+
 /** タイミング関連定数 */
 export const TIMEOUT_TIME = 1000 * 60 * 30; // 30分（0.5時間）
 export const MINUTES_TO_MS = 60 * 1000;

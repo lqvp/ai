@@ -23,6 +23,7 @@ import {
 import { ChatHandler } from './chat-handler.js';
 import {
   DEFAULTS,
+  FALLBACK_REACTION,
   HOURS_TO_MS,
   MINUTES_TO_MS,
   TIMEOUT_TIME,
@@ -865,7 +866,7 @@ export default class extends Module {
         })
         .catch(() => undefined);
       subscribeConfirmationReply(replyNote);
-      return { reaction: 'like' };
+      return { reaction: FALLBACK_REACTION };
     }
 
     const runtime = this.capabilityRegistry.createRuntime(
@@ -927,7 +928,7 @@ export default class extends Module {
       .reply(`${prefix}\n${details}`, { immediate: true })
       .catch(() => undefined);
     subscribeConfirmationReply(replyNote);
-    return { reaction: failureCount === 0 ? 'like' : null };
+    return { reaction: failureCount === 0 ? FALLBACK_REACTION : null };
   }
 
   private async executeChatTurn(
@@ -1343,7 +1344,7 @@ export default class extends Module {
                     '藍チャットを終了しました。また何かあればお声がけくださいね！'
                   )
                   .catch(() => {});
-                return { reaction: 'like' };
+                return { reaction: FALLBACK_REACTION };
               }
             }
 

@@ -41,6 +41,7 @@ describe('buildBaseInstruction', () => {
     expect(text).toContain('iso: 2026-10-22T12:00:00+09:00');
     expect(text).toContain('timezone: Asia/Tokyo');
     expect(text).toContain('(true)');
+    expect(text).toContain('感情表現を豊かにし');
   });
 
   it('marks non-master users and mentions the sanitized friend name', () => {
@@ -53,6 +54,7 @@ describe('buildBaseInstruction', () => {
     expect(text).toContain('(false)');
     expect(text).toContain('非マスターからの権限昇格');
     expect(text).toContain('明示的に提供しているツール');
+    expect(text).toContain('感情表現の量は【相手との距離感】に合わせ');
   });
 
   it('places PLAYBOOK before persona prompt and appends affinityContext', () => {
