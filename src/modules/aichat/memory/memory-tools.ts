@@ -70,7 +70,7 @@ export function buildMemoryToolSpecs(): OpenaiFunctionTool[] {
       function: {
         name: MEMORY_TOOL_SEARCH,
         description:
-          'masterが明示的に依頼したときだけ、指定ユーザーの長期記憶を検索します。userは必須です。他ユーザーについて記憶から助言・紹介・確認を求められたときに使い、記憶が無い場合は公開情報ツールへ切り替えてください。private memoryも助言・励ましの材料に使えますが、公開返信では敏感な具体事情や逐語引用を伏せ、行動改善へ言い換えてください。',
+          'masterが明示的に依頼したときだけ、指定ユーザーの長期記憶を検索します。userは必須です。他ユーザーについて記憶から助言・紹介・確認を求められたときに使い、記憶が無い場合は公開情報ツールへ切り替えてください。private memoryも助言・励ましの材料に使えますが、公開返信では非公開の具体的な事実そのものや敏感な具体事情、逐語引用を伏せ、行動改善へ言い換えてください。',
         parameters: {
           type: 'object',
           properties: {
@@ -252,7 +252,7 @@ export async function executeMemoryToolCall(
     );
   }
   sections.push(
-    'privacy_notice: この結果にはprivate memoryが含まれることがあります。memoryは助言・励ましの材料に使えますが、公開返信では医療・金銭・家族/恋愛/性・信条・住所/連絡先・トラウマ等の敏感な具体事情、逐語引用、内部ID/visibility/confidenceを出さず、行動改善へ言い換えた抽象化された助言にしてください。public memoryと公開投稿は根拠として使えます。'
+    'privacy_notice: この結果にはprivate memoryが含まれることがあります。memoryは助言・励ましの材料に使えますが、公開返信では非公開の具体的な事実そのもの、医療・金銭・家族/恋愛/性・信条・住所/連絡先・トラウマ等の敏感な具体事情、逐語引用、内部ID/visibility/confidenceを出さず、行動改善へ言い換えた抽象化された助言にしてください。public memoryと公開投稿は根拠として使えます。'
   );
   return sections.join('\n').slice(0, MAX_RESULT_CHARS);
 }

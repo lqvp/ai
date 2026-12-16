@@ -142,6 +142,7 @@ describe('memory_search tool', () => {
     expect(result).not.toContain('別ユーザーは紅茶が好き');
     expect(result).toContain('privacy_notice');
     expect(result).toContain('抽象化された助言');
+    expect(result).toContain('非公開の具体的な事実そのもの');
   });
 
   it('does not expose memories after the target user opts out', async () => {
