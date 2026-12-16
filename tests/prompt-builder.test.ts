@@ -33,6 +33,7 @@ describe('buildBaseInstruction', () => {
   it('includes the prompt, constraints, current time and master flag', () => {
     const text = buildBaseInstruction(baseChat(), {
       isMaster: true,
+      isVerifiedMasterUserId: true,
       now: new Date('2026-10-22T03:00:00Z'),
     });
 
@@ -42,6 +43,18 @@ describe('buildBaseInstruction', () => {
     expect(text).toContain('timezone: Asia/Tokyo');
     expect(text).toContain('(true)');
     expect(text).toContain('感情表現を豊かにし');
+    expect(text).toContain('プライバシーを理由に拒否して終わらず');
+    expect(text).toContain('memory toolで確認したうえで');
+  });
+
+  it('omits memory tool guidance for username-only master fallback', () => {
+    const text = buildBaseInstruction(baseChat(), {
+      isMaster: true,
+      isVerifiedMasterUserId: false,
+    });
+
+    expect(text).toContain('(true)');
+    expect(text).not.toContain('memory toolで確認したうえで');
   });
 
   it('marks non-master users and mentions the sanitized friend name', () => {
