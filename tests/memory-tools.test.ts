@@ -130,7 +130,7 @@ describe('memory_search tool', () => {
     const result = await executeMemoryToolCall(
       call(MEMORY_TOOL_SEARCH, {
         user: '@target@example.com',
-        query: '普段の生活や開発',
+        query: '普段の生活や人柄',
         limit: 5,
       }),
       ctx
@@ -150,7 +150,38 @@ describe('memory_search tool', () => {
       call(MEMORY_TOOL_SEARCH, { user: '@target@example.com' }),
       ctx
     );
-    expect(result).toContain('保存・参照を停止しています');
+    expect(result).toContain('保存・参照または藍チャット応答を停止しています');
+    expect(result).not.toContain('対象ユーザーは紅茶が好き');
+  });
+
+  it('honors the combined engagement opt-out callback', async () => {
+    const ctx = await memoryContext([entry()]);
+    ctx.isUserOptedOut = async (userId) => userId === 'target-user';
+    const result = await executeMemoryToolCall(
+      call(MEMORY_TOOL_SEARCH, { user: '@target@example.com' }),
+      ctx
+    );
+    expect(result).toContain('藍チャット応答を停止しています');
+    expect(result).not.toContain('対象ユーザーは紅茶が好き');
+  });
+
+  it('returns no memories for a specific query that does not match the target topic', async () => {
+    const ctx = await memoryContext([
+      entry({
+        content: '対象ユーザーは紅茶が好き',
+        memoryKey: 'fact:tea',
+        tags: ['紅茶'],
+      }),
+    ]);
+    const result = await executeMemoryToolCall(
+      call(MEMORY_TOOL_SEARCH, {
+        user: '@target@example.com',
+        query: '就活の進捗',
+      }),
+      ctx
+    );
+    expect(result).toContain('memories: []');
+    expect(result).toContain('misskey_user_notes');
     expect(result).not.toContain('対象ユーザーは紅茶が好き');
   });
 

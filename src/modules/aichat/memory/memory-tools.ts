@@ -1,5 +1,5 @@
 import { tokenizeForRetrieval } from './memory-normalize.js';
-import { scoreMemoryForQuery } from './memory-retriever.js';
+import { hasQueryRelevance, scoreMemoryForQuery } from './memory-retriever.js';
 import type { AichatMemoryStore } from './memory-store.js';
 import type { MemoryEntry } from './types.js';
 import type { OpenaiFunctionTool, OpenaiToolCall } from '../types.js';
@@ -9,6 +9,24 @@ export const MEMORY_TOOL_SEARCH = 'memory_search';
 const MAX_RESULTS = 8;
 const MAX_RESULT_CHARS = 6000;
 const DAY_MS = 86_400_000;
+const BROAD_PROFILE_QUERY_TOKENS = new Set([
+  '普段',
+  '日常',
+  '生活',
+  '生活リズム',
+  'リズム',
+  '習慣',
+  '悩み',
+  '相談',
+  '人柄',
+  '最近',
+  '様子',
+  '紹介',
+  '助言',
+  '励まし',
+  '応援',
+  'アドバイス',
+]);
 
 export type MemoryToolUserResolution = {
   userId: string;
@@ -18,6 +36,10 @@ export type MemoryToolUserResolution = {
 export type MemoryToolContext = {
   store: AichatMemoryStore;
   resolveUser: (reference: string) => Promise<MemoryToolUserResolution | null>;
+  /** memory opt-outと藍チャット応答停止の両方を判定する。 */
+  isUserOptedOut?: (userId: string) => Promise<boolean>;
+  /** private memoryを返した際に、公開返答の漏えい検査用へ内容を共有する。 */
+  onPrivateMemoriesRead?: (contents: string[]) => void;
   now?: () => number;
 };
 
@@ -141,17 +163,24 @@ export async function executeMemoryToolCall(
   if (!resolved) {
     return `Error: ユーザー "${userReference}" を解決できませんでした。ユーザー名/hostまたはユーザーIDを確認し、必要なら misskey_search_users や misskey_user_notes で公開情報を調べてください。`;
   }
-  if (await ctx.store.isMemoryOptedOut(resolved.userId)) {
-    return `対象ユーザー ${resolved.acct ?? resolved.userId} は長期記憶の保存・参照を停止しています。memoryは使わず、公開情報だけを使うか、できない旨を簡潔に伝えてください。`;
+  const optedOut = ctx.isUserOptedOut
+    ? await ctx.isUserOptedOut(resolved.userId)
+    : await ctx.store.isMemoryOptedOut(resolved.userId);
+  if (optedOut) {
+    return `対象ユーザー ${resolved.acct ?? resolved.userId} は長期記憶の保存・参照または藍チャット応答を停止しています。memoryは使わず、公開情報だけを使うか、できない旨を簡潔に伝えてください。`;
   }
 
   const queryTokens = tokenizeForRetrieval(query);
+  const isBroadProfileQuery =
+    queryTokens.size === 0 ||
+    [...queryTokens].every((token) => BROAD_PROFILE_QUERY_TOKENS.has(token));
   const entries = (await ctx.store.getEntries())
     .filter(
       (entry) =>
         entry.userId === resolved.userId &&
         entry.scope !== 'bot' &&
-        isRetrievable(entry, now)
+        isRetrievable(entry, now) &&
+        (isBroadProfileQuery || hasQueryRelevance(entry, queryTokens, now))
     )
     .sort((a, b) => {
       const diff =
@@ -163,6 +192,13 @@ export async function executeMemoryToolCall(
     .slice(0, limit);
 
   const profileSummary = await ctx.store.getProfileSummary(resolved.userId);
+  const privateContents = entries
+    .filter((entry) => (entry.visibility ?? 'private') === 'private')
+    .map((entry) => entry.content);
+  if (profileSummary?.content) privateContents.push(profileSummary.content);
+  if (privateContents.length > 0) {
+    ctx.onPrivateMemoriesRead?.(privateContents);
+  }
   const sections: string[] = [
     `target_user: ${resolved.acct ?? '(acct不明)'}`,
     `target_user_id: ${resolved.userId}`,

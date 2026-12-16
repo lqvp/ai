@@ -279,6 +279,14 @@ export class AffinityStore {
     };
   }
 
+  /** 藍チャット応答停止（affinity opt-out）済みのユーザーIDか判定する。 */
+  public async isUserOptedOut(userId: string): Promise<boolean> {
+    const file = await this.store.load();
+    return Object.values(file.users).some(
+      (entry) => entry.userId === userId && entry.optedOut === true
+    );
+  }
+
   /**
    * memory tool 用に、acct/ユーザー名/ユーザーIDから既知のユーザーIDを引く。
    * 同名ユーザーが複数 host に居て一意に決められない場合は null を返す。

@@ -80,7 +80,7 @@ export function scoreMemoryForQuery(
   );
 }
 
-function hasQueryRelevance(
+export function hasQueryRelevance(
   entry: MemoryEntry,
   queryTokens: Set<string>,
   now: number

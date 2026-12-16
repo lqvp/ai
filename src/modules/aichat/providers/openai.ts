@@ -204,6 +204,41 @@ function stripToolMarkupFromText(text: string): string {
   return parsed.cleanedContent;
 }
 
+const PRIVATE_MEMORY_EXACT_MIN_CHARS = 10;
+const PRIVATE_MEMORY_FRAGMENT_MIN_CHARS = 16;
+
+function canonicalPrivateMemoryText(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+}
+
+function privateMemoryLeakFragments(contents: string[]): string[] {
+  const fragments = new Set<string>();
+  for (const content of contents) {
+    const normalized = content.replace(/\s+/g, ' ').trim();
+    if (!normalized) continue;
+    if (normalized.length >= PRIVATE_MEMORY_EXACT_MIN_CHARS) {
+      fragments.add(normalized);
+    }
+    for (const part of normalized.split(/[。！？!?\n]/)) {
+      const trimmed = part.trim();
+      if (trimmed.length >= PRIVATE_MEMORY_FRAGMENT_MIN_CHARS) {
+        fragments.add(trimmed);
+      }
+    }
+  }
+  return [...fragments]
+    .map((fragment) => canonicalPrivateMemoryText(fragment))
+    .filter(Boolean);
+}
+
+function containsPrivateMemoryLeak(text: string, contents: string[]): boolean {
+  if (contents.length === 0) return false;
+  const canonicalText = canonicalPrivateMemoryText(text);
+  return privateMemoryLeakFragments(contents).some((fragment) =>
+    canonicalText.includes(fragment)
+  );
+}
+
 /** got のエラーから HTTP ステータスとメッセージを取り出す。 */
 function toHttpError(err: unknown): {
   errorCode: number | null;
@@ -338,12 +373,24 @@ export async function genTextByOpenaiDetailed(
     : null;
   // 長期記憶は他人のprivate情報を含みうるため、username一致ではなく
   // 設定済みmasterUserId厳密一致かつ明示参照があるターンだけへ公開する。
-  const memoryTools =
+  // 引用・返信チェーン・第三者発言が混ざる文脈ではプロンプト注入を避けるため開放しない。
+  const privateMemoryContents: string[] = [];
+  const baseMemoryToolContext =
     msg != null &&
     isVerifiedMasterUserId &&
-    hasExplicitMemoryReference(aiChat, msg)
+    hasExplicitMemoryReference(aiChat, msg) &&
+    !hasThirdPartyContext
       ? (ctx.getMemoryTools?.() ?? null)
       : null;
+  const memoryTools = baseMemoryToolContext
+    ? {
+        ...baseMemoryToolContext,
+        onPrivateMemoriesRead: (contents: string[]) => {
+          privateMemoryContents.push(...contents);
+          baseMemoryToolContext.onPrivateMemoriesRead?.(contents);
+        },
+      }
+    : null;
   const moduleCapabilityRuntime =
     msg != null
       ? (ctx.getModuleCapabilityRuntime?.(msg, {
@@ -550,8 +597,17 @@ export async function genTextByOpenaiDetailed(
       pendingConfirmation.sourceMessageId === msg?.id
         ? formatPendingMisskeyActionConfirmation(pendingConfirmation)
         : null;
+    const responseText =
+      deterministicConfirmationText ?? stripThinkingTags(text);
+    const leaksPrivateMemory =
+      deterministicConfirmationText == null &&
+      msg != null &&
+      !msg.isChat &&
+      containsPrivateMemoryLeak(responseText, privateMemoryContents);
     return {
-      text: deterministicConfirmationText ?? stripThinkingTags(text),
+      text: leaksPrivateMemory
+        ? 'ごめんなさい、記憶の具体的な内容を公開返信へそのまま書けないので、抽象化した助言に留めます。'
+        : responseText,
       metadataSuffix: attributions.join('\n'),
       ...(attachments.length > 0 ? { attachments } : {}),
     };

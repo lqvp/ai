@@ -339,6 +339,13 @@ export default class extends Module {
         return {
           store: this.memoryStore,
           resolveUser: (reference) => this.resolveMemoryToolUser(reference),
+          isUserOptedOut: async (userId) => {
+            if (!this.memoryStore) return false;
+            return (
+              (await this.memoryStore.isMemoryOptedOut(userId)) ||
+              (await this.affinityStore.isUserOptedOut(userId))
+            );
+          },
         };
       },
       getModuleCapabilityRuntime: (msg, runtimeOptions) => {
@@ -803,24 +810,21 @@ export default class extends Module {
   private async resolveMemoryToolUser(
     reference: string
   ): Promise<{ userId: string; acct?: string } | null> {
-    const affinityResolved =
-      await this.affinityStore.resolveUserReference(reference);
-    if (affinityResolved) return affinityResolved;
-
     const cleaned = reference
       .trim()
       .replace(/^`+|`+$/g, '')
       .replace(/[。、,，\s]+$/g, '');
     if (!cleaned) return null;
-    const directId = cleaned.startsWith('id:') ? cleaned.slice(3) : cleaned;
-    if (/^[a-z0-9][a-z0-9_-]{5,}$/i.test(directId) && this.memoryStore) {
-      const entries = await this.memoryStore.getEntries();
-      const memoryOwned = entries.find(
-        (entry) => entry.userId?.toLowerCase() === directId.toLowerCase()
-      )?.userId;
-      if (memoryOwned) return { userId: memoryOwned };
-    }
 
+    const affinityFallback = () =>
+      this.affinityStore.resolveUserReference(reference);
+    const mention = /^@?([A-Za-z0-9_]+)(?:@([A-Za-z0-9][A-Za-z0-9.-]*))?$/.exec(
+      cleaned
+    );
+
+    // acct/ID指定では現在のMisskeyユーザーを優先する。削除済み等で解決できない場合だけ、
+    // 過去に覚えたユーザーへの参照としてaffinity/memoryへfallbackする。
+    const directId = cleaned.startsWith('id:') ? cleaned.slice(3) : cleaned;
     if (/^[a-z0-9][a-z0-9_-]{5,}$/i.test(directId) && !cleaned.includes('@')) {
       try {
         const user = await this.ai.api<{
@@ -834,23 +838,31 @@ export default class extends Module {
       }
     }
 
-    const mention = /^@?([A-Za-z0-9_]+)(?:@([A-Za-z0-9][A-Za-z0-9.-]*))?$/.exec(
-      cleaned
-    );
-    if (!mention) return null;
-    try {
-      const user = await this.ai.api<{
-        id: string;
-        username: string;
-        host?: string | null;
-      }>('users/show', {
-        username: mention[1],
-        ...(mention[2] ? { host: mention[2] } : {}),
-      });
-      return { userId: user.id, acct: normalizeAcct(user) };
-    } catch {
-      return null;
+    if (mention) {
+      try {
+        const user = await this.ai.api<{
+          id: string;
+          username: string;
+          host?: string | null;
+        }>('users/show', {
+          username: mention[1],
+          ...(mention[2] ? { host: mention[2] } : {}),
+        });
+        return { userId: user.id, acct: normalizeAcct(user) };
+      } catch {
+        // APIで現在ユーザーを解決できない場合だけ、既知の過去データへ進む。
+      }
     }
+
+    if (/^[a-z0-9][a-z0-9_-]{5,}$/i.test(directId) && this.memoryStore) {
+      const entries = await this.memoryStore.getEntries();
+      const memoryOwned = entries.find(
+        (entry) => entry.userId?.toLowerCase() === directId.toLowerCase()
+      )?.userId;
+      if (memoryOwned) return { userId: memoryOwned };
+    }
+
+    return await affinityFallback();
   }
 
   private checkPreLlmIgnore(msg: Message): Promise<boolean> {
