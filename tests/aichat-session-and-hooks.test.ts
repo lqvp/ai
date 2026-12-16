@@ -1697,7 +1697,7 @@ describe('aichat engagement commands and streaming contract', () => {
       }
     ).executeChatTurn(targetHist, msg);
 
-    expect(result).toEqual({ reaction: 'like' });
+    expect(result).toEqual({ reaction: '❤️' });
     expect(api).toHaveBeenCalledWith('notes/reactions/create', {
       noteId: 'note1',
       reaction: '👍',

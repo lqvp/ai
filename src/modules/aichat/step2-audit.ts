@@ -2,6 +2,7 @@ import config from '@/config/index.js';
 import type Friend from '@/friend.js';
 import type Message from '@/message.js';
 import type { AffinityStore } from './affinity-store.js';
+import { FALLBACK_REACTION } from './constants.js';
 import type { EmojiCatalog } from './emoji-catalog.js';
 import { auditInteraction } from './interaction-auditor.js';
 import type { PromptTemplateLoader } from './prompt-templates.js';
@@ -32,6 +33,7 @@ export type Step2AuditDeps = {
  */
 export class Step2AuditCoordinator {
   private readonly toolReactedNoteIds = new Map<string, number>();
+  private readonly recentReactions: string[] = [];
 
   constructor(private readonly deps: Step2AuditDeps) {}
 
@@ -64,6 +66,7 @@ export class Step2AuditCoordinator {
     const palette = options.allowReaction
       ? await this.deps.emojiCatalog.selectPalette(userText, {
           isRemoteNote: isRemote,
+          recentEmojis: this.recentReactions,
           maxCount: 25,
         })
       : [];
@@ -107,7 +110,7 @@ export class Step2AuditCoordinator {
     if (!options.allowReaction) return null;
     return this.deps.emojiCatalog.validateReaction(audit.reaction, {
       isRemoteNote: isRemote,
-      fallback: 'like',
+      fallback: FALLBACK_REACTION,
     });
   }
 
@@ -144,22 +147,39 @@ export class Step2AuditCoordinator {
       }
 
       if (this.deps.replaceReaction) {
-        let finalApplied = validated;
+        let finalApplied: string | null = null;
         await this.deps.replaceReaction(msg.id, validated, async (emoji) => {
           const reacted = await this.deps.react(msg.id, emoji, msg.friend);
-          if (!reacted && emoji.startsWith(':')) {
-            await this.deps.react(msg.id, 'like', msg.friend);
-            finalApplied = 'like';
+          if (reacted) {
+            finalApplied = emoji;
+            return;
+          }
+          if (emoji.startsWith(':')) {
+            const fallbackReacted = await this.deps.react(
+              msg.id,
+              FALLBACK_REACTION,
+              msg.friend
+            );
+            if (fallbackReacted) finalApplied = FALLBACK_REACTION;
           }
         });
+        if (finalApplied != null) this.rememberReaction(finalApplied);
         return finalApplied;
       }
 
       const reacted = await this.deps.react(msg.id, validated, msg.friend);
       if (!reacted && validated.startsWith(':')) {
-        await this.deps.react(msg.id, 'like', msg.friend);
-        return 'like';
+        const fallbackReacted = await this.deps.react(
+          msg.id,
+          FALLBACK_REACTION,
+          msg.friend
+        );
+        if (!fallbackReacted) return null;
+        this.rememberReaction(FALLBACK_REACTION);
+        return FALLBACK_REACTION;
       }
+      if (!reacted) return null;
+      this.rememberReaction(validated);
       return validated;
     } catch (err: unknown) {
       this.deps.log(
@@ -177,7 +197,7 @@ export class Step2AuditCoordinator {
     turnSeq: number
   ): Promise<string> {
     if (config.aichat?.audit?.enabled === false) {
-      return 'like';
+      return FALLBACK_REACTION;
     }
     try {
       const validated = await this.auditAndUpdateAffinity(
@@ -187,12 +207,19 @@ export class Step2AuditCoordinator {
         turnSeq,
         { allowReaction: !this.toolReactedNoteIds.has(msg.id) }
       );
-      return validated ?? 'like';
+      return validated ?? FALLBACK_REACTION;
     } catch (err: unknown) {
       this.deps.log(
         `Step2(react_only)監査エラー: ${err instanceof Error ? err.message : String(err)}`
       );
-      return 'like';
+      return FALLBACK_REACTION;
     }
+  }
+
+  private rememberReaction(reaction: string): void {
+    const existing = this.recentReactions.indexOf(reaction);
+    if (existing !== -1) this.recentReactions.splice(existing, 1);
+    this.recentReactions.push(reaction);
+    if (this.recentReactions.length > 8) this.recentReactions.shift();
   }
 }

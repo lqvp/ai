@@ -344,4 +344,63 @@ describe('Step2AuditCoordinator', () => {
     expect(resAfterPrune).toBe('👀');
     expect(react).toHaveBeenCalledWith('note-reacted', '👀', null);
   });
+
+  it('passes recently applied reactions to the palette so selections do not repeat', async () => {
+    const dir = createTempDir();
+    const affinityStore = new AffinityStore({
+      filePath: join(dir, 'affinity.json'),
+      log: () => {},
+    });
+    const emojiCatalog = new EmojiCatalog({
+      cacheFilePath: join(dir, 'emojis.json'),
+      fetchEmojis: async () => [],
+      log: () => {},
+    });
+    const selectPalette = vi.fn(
+      async (
+        _contextText: string,
+        _options: {
+          isRemoteNote?: boolean;
+          recentEmojis?: readonly string[];
+          maxCount?: number;
+        }
+      ) => [':blobcatheart:']
+    );
+    const validateReaction = vi.fn(async (raw: unknown) =>
+      typeof raw === 'string' ? raw : null
+    );
+    emojiCatalog.selectPalette =
+      selectPalette as unknown as EmojiCatalog['selectPalette'];
+    emojiCatalog.validateReaction =
+      validateReaction as unknown as EmojiCatalog['validateReaction'];
+    const promptTemplateLoader = new PromptTemplateLoader({
+      directory: join(dir, 'prompts'),
+      aiName: '藍',
+      master: 'admin',
+      log: () => {},
+    });
+    const coordinator = new Step2AuditCoordinator({
+      affinityStore,
+      emojiCatalog,
+      promptTemplateLoader,
+      lookupFriend: () => null,
+      react: vi.fn(async () => true),
+      log: () => {},
+    });
+    const msg = {
+      id: 'note-recent-reaction',
+      userId: 'u-1',
+      user: { id: 'u-1', username: 'alice', host: null } as User,
+      isChat: false,
+      friend: null,
+    } as unknown as Message;
+
+    await coordinator.runBackgroundAudit(msg, '', false, 1, { react: true });
+    await coordinator.runBackgroundAudit(msg, '', false, 2, { react: true });
+
+    expect(selectPalette).toHaveBeenCalledTimes(2);
+    expect(selectPalette.mock.calls[1][1]).toMatchObject({
+      recentEmojis: ['👀'],
+    });
+  });
 });
