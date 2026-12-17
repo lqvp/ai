@@ -87,6 +87,7 @@ describe('buildBaseInstruction', () => {
     expect(text).toContain('user_note: 紅茶が好き');
     expect(text).toContain('Advent Calendar');
     expect(text).toContain('現在の状態を観測していない場合は断定しない');
+    expect(text).toContain('朝の「眠い」に「こんな時間まで起きている」と返す');
   });
 
   it('adds the random-talk notice only when not from a mention', () => {
@@ -123,7 +124,10 @@ describe('buildBaseInstruction', () => {
     expect(text).toContain('iso: 2026-12-06T22:07:00+09:00');
     expect(text).toContain('timezone: Asia/Tokyo');
     expect(text).toContain('weekday: Sunday');
+    expect(text).toContain('weekday_ja: 日曜日');
     expect(text).toContain('daypart: night');
+    expect(text).toContain('daypart_ja: 夜');
+    expect(text).toContain('「眠い」「疲れた」という発言だけで夜更かし');
     expect(text).toContain('host_container_clock');
   });
 });

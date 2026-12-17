@@ -70,6 +70,14 @@ export function daypartForHour(hour: number): string {
   return 'late_night';
 }
 
+const DAYPART_JA: Record<string, string> = {
+  morning: '朝',
+  daytime: '昼',
+  evening: '夕方',
+  night: '夜',
+  late_night: '深夜',
+};
+
 /** DSH time-context 相当の、timezone/曜日/権威を明示した機械生成時刻ブロック。 */
 export function formatTemporalContext(
   date: Date = new Date(),
@@ -93,7 +101,13 @@ export function formatTemporalContext(
   const minute = datePart(parts, 'minute');
   const second = datePart(parts, 'second');
   const weekday = datePart(parts, 'weekday');
+  const weekdayJa = new Intl.DateTimeFormat('ja-JP', {
+    timeZone,
+    weekday: 'long',
+  }).format(date);
   const hourNumber = Number.parseInt(hour, 10);
+  const daypart = daypartForHour(hourNumber);
+  const daypartJa = DAYPART_JA[daypart] ?? daypart;
   const offset = timeZone === 'Asia/Tokyo' ? '+09:00' : 'Z';
 
   return [
@@ -101,12 +115,14 @@ export function formatTemporalContext(
     `iso: ${year}-${month}-${day}T${hour}:${minute}:${second}${offset}`,
     `timezone: ${timeZone}`,
     `weekday: ${weekday}`,
+    `weekday_ja: ${weekdayJa}`,
     `date: ${year}-${month}-${day}`,
     `time: ${hour}:${minute}`,
-    `daypart: ${daypartForHour(hourNumber)}`,
+    `daypart: ${daypart}`,
+    `daypart_ja: ${daypartJa}`,
     'clock_source: host_container_clock',
     '',
-    'この時刻はホストコンテナの現在時刻であり、日付・曜日・時間帯・季節・相対時間の判断では常にこれを正とすること。ただし、ユーザーから時刻を聞かれた場合を除き、現在時刻そのものを回答に書かないこと。過去の投稿や記憶の日時と現在日時を混同しないこと。',
+    'この時刻はホストコンテナの現在時刻であり、日付・曜日・時間帯・季節・相対時間の判断では常にこれを正とすること。ただし、ユーザーから時刻を聞かれた場合を除き、現在時刻そのものを回答に書かないこと。過去の投稿や記憶の日時と現在日時を混同しないこと。「眠い」「疲れた」という発言だけで夜更かし・起床直後・これから寝るなどの状態を断定せず、daypartと矛盾する時間帯として扱わないこと。',
     '[/システム時刻]',
   ].join('\n');
 }
@@ -114,6 +130,7 @@ export function formatTemporalContext(
 export const FACTUAL_GROUNDING_RULES = [
   'ユーザーが現在どこにいるか、何をしているか、起きたばかりか、疲れているか、体調や気分がどうかなど、現在の状態を観測していない場合は断定しないでください。',
   '過去の記憶・時間帯・話題から、ユーザーの現在状態を推測して作らないでください。明示された内容とツール結果だけを現在の事実として扱ってください。',
+  '「眠い」「疲れた」だけでは夜更かししている・起きたばかり・これから寝るとは断定しないでください。例えば朝の「眠い」に「こんな時間まで起きている」と返すなど、現在のdaypartと矛盾する反応はしないでください。',
 ].join('\n');
 
 export type BaseInstructionOptions = {

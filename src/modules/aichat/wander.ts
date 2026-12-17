@@ -32,6 +32,9 @@ import {
   type PromptTemplateLoader,
 } from './prompt-templates.js';
 import {
+  FACTUAL_GROUNDING_RULES,
+  formatNow,
+  formatTemporalContext,
   MISSKEY_FORMAT_CONSTRAINTS,
   SAFETY_CONSTRAINTS,
 } from './prompt-builder.js';
@@ -769,6 +772,10 @@ export class WanderRunner {
     const systemPrompt = [
       SAFETY_CONSTRAINTS,
       '',
+      formatTemporalContext(new Date(nowMs)),
+      '',
+      FACTUAL_GROUNDING_RULES,
+      '',
       MISSKEY_FORMAT_CONSTRAINTS,
       '',
       '【交流ルール (PLAYBOOK)】',
@@ -795,10 +802,14 @@ export class WanderRunner {
         const imageFiles = (c.note.files ?? []).filter((file) =>
           isImageAttachment(file)
         );
+        const createdMs = Date.parse(c.note.createdAt);
         return {
           index,
           acct: c.acct,
           name: c.note.user.name || c.note.user.username,
+          posted_at_jst: Number.isFinite(createdMs)
+            ? formatNow(new Date(createdMs))
+            : undefined,
           age_min: c.ageMin,
           can_react: c.canReact,
           can_reply: c.canReply,
