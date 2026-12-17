@@ -17,6 +17,8 @@ import {
   type PromptTemplateLoader,
 } from './prompt-templates.js';
 import {
+  FACTUAL_GROUNDING_RULES,
+  formatTemporalContext,
   MISSKEY_FORMAT_CONSTRAINTS,
   SAFETY_CONSTRAINTS,
 } from './prompt-builder.js';
@@ -367,6 +369,10 @@ export class ReactionFollowUpHandler {
     ]);
     const systemPrompt = [
       SAFETY_CONSTRAINTS,
+      '',
+      formatTemporalContext(new Date(this.now())),
+      '',
+      FACTUAL_GROUNDING_RULES,
       '',
       MISSKEY_FORMAT_CONSTRAINTS,
       '',

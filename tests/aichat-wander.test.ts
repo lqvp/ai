@@ -935,12 +935,22 @@ describe('WanderRunner', () => {
       now: () => nowMs,
       // rng: 0.25 -> sampleReactionBudget(0.25) = 1
       rng: () => 0.25,
-      callLlm: async (_sys, userPayload) => {
+      callLlm: async (sys, userPayload) => {
         const parsed = JSON.parse(userPayload) as {
-          candidates: Array<{ index: number; acct: string }>;
+          candidates: Array<{
+            index: number;
+            acct: string;
+            posted_at_jst?: string;
+          }>;
         };
+        expect(sys).toContain('[システム時刻]');
+        expect(sys).toContain('iso: 2026-11-24T12:00:00+09:00');
+        expect(sys).toContain('daypart: daytime');
+        expect(sys).toContain('daypart_ja: 昼');
+        expect(sys).toContain('「眠い」「疲れた」だけでは夜更かし');
         // 不適格な5件は候補に含まれず、2件だけが渡される
         expect(parsed.candidates).toHaveLength(2);
+        expect(parsed.candidates[0].posted_at_jst).toBe('2026/11/24 11:55');
         const remoteIdx = parsed.candidates.find((c) =>
           c.acct.includes('other.example')
         )!.index;

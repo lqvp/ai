@@ -1383,7 +1383,12 @@ describe('ReactionFollowUpHandler persistence', () => {
         }),
         config: { userCooldownMinutes: 360 },
         now: () => nowMs,
-        callLlm: async () => ({ shouldReply: true, text: 'ありがとう！' }),
+        callLlm: async (system) => {
+          expect(system).toContain('[システム時刻]');
+          expect(system).toContain('daypart_ja: 夜');
+          expect(system).toContain('「眠い」「疲れた」だけでは夜更かし');
+          return { shouldReply: true, text: 'ありがとう！' };
+        },
       });
 
     const posts: unknown[] = [];
