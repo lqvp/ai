@@ -132,7 +132,7 @@ describe('earthquake messages', () => {
     expect(text).toContain('**マグニチュード** 5.2');
     expect(text).toContain('**震源の深さ** 約60km');
     expect(text).toContain(
-      '---\n**2026/01/01 00:00:00 JST、気象庁緊急地震速報（予報）を受信しました**'
+      '──────────\n**2026/01/01 00:00:00 JST、気象庁 緊急地震速報（予報）を受信しました**'
     );
     expect(text).toContain(
       '出典：気象庁（Wolfx API経由・加工して表示 / 非公式Bot）'
@@ -141,7 +141,7 @@ describe('earthquake messages', () => {
 
   it('labels EEW warnings explicitly as JMA warnings', () => {
     const text = generateEarthquakeMessage({ ...quake, isWarn: true }, true);
-    expect(text).toContain('気象庁緊急地震速報（警報）を受信しました');
+    expect(text).toContain('気象庁 緊急地震速報（警報）を受信しました');
     expect(text).toContain('警報対象地域では強い揺れに警戒してください');
   });
 

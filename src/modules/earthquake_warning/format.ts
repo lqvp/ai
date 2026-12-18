@@ -300,12 +300,12 @@ export function generateEarthquakeMessage(
       message += randomChoice(['！！　大地震です！！']);
     }
 
-    message += '\n\n---\n';
+    message += '\n\n──────────\n';
   }
 
   const announcedTime = formatJSTDateTime(parseJSTDateTime(data.AnnouncedTime));
   const eewKind = data.isWarn ? '緊急地震速報（警報）' : '緊急地震速報（予報）';
-  message += `**${announcedTime}、気象庁${eewKind}を受信しました**\n\n`;
+  message += `**${announcedTime}、気象庁 ${eewKind}を受信しました**\n\n`;
   message += `**震源地** ${data.Hypocenter}付近\n`;
   message += `**最大予測震度** ${formatIntensityBadge(data.MaxIntensity)}\n`;
   message += `**マグニチュード** ${formatEarthquakeMagnitude(data)}\n`;
