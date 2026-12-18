@@ -33,7 +33,7 @@ describe('earthquake warning HTTP access', () => {
     vi.clearAllMocks();
   });
 
-  it('sends User-Agent and reuses feed validators for conditional GETs', async () => {
+  it('sends User-Agent, reuses feed validators, and keeps the cached feed on 304', async () => {
     const gotMock = vi.mocked(got) as unknown as Mock;
     gotMock.mockResolvedValueOnce({
       statusCode: 200,
@@ -51,7 +51,7 @@ describe('earthquake warning HTTP access', () => {
 
     const mod = createModule();
     await expect(mod.fetchJmaXmlFeed()).resolves.toBe('<feed />');
-    await expect(mod.fetchJmaXmlFeed()).resolves.toBeNull();
+    await expect(mod.fetchJmaXmlFeed()).resolves.toBe('<feed />');
 
     expect(gotMock).toHaveBeenNthCalledWith(
       1,

@@ -135,6 +135,7 @@ export default class extends Module<EarthquakeWarningData> {
   private jmaXmlProcessing: Promise<void> = Promise.resolve();
   private jmaXmlFeedEtag: string | null = null;
   private jmaXmlFeedLastModified: string | null = null;
+  private jmaXmlFeedBody: string | null = null;
   private earthquakeInfoEvents: Map<string, EarthquakeInfoEvent> = new Map();
   private wolfxTsunamiEvents: Map<string, WolfxTsunamiEvent> = new Map();
   private wolfxTsunamiSkipLogSignatures: Map<string, string> = new Map();
@@ -286,7 +287,7 @@ export default class extends Module<EarthquakeWarningData> {
       headers,
       throwHttpErrors: false,
     });
-    if (response.statusCode === 304) return null;
+    if (response.statusCode === 304) return this.jmaXmlFeedBody;
     if (response.statusCode >= 400) {
       throw new Error(`HTTP ${response.statusCode}`);
     }
@@ -297,6 +298,7 @@ export default class extends Module<EarthquakeWarningData> {
     if (typeof lastModified === 'string') {
       this.jmaXmlFeedLastModified = lastModified;
     }
+    this.jmaXmlFeedBody = response.body;
     return response.body;
   }
 
