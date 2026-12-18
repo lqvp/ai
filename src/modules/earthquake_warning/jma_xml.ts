@@ -1,5 +1,10 @@
 import { XMLParser } from 'fast-xml-parser';
-import { formatJSTDateTime } from './format.js';
+import {
+  appendSourceFooter,
+  EXCERPT_NOTE,
+  formatJSTDateTime,
+  JMA_SOURCE_FOOTER,
+} from './format.js';
 
 export interface JmaXmlFeedEntry {
   id: string;
@@ -25,7 +30,9 @@ export interface JmaXmlReport {
   maxIntensity?: string;
   maxLongPeriod?: string;
   longPeriodAreas: string[];
+  longPeriodAreaCount?: number;
   comments: string[];
+  commentCount?: number;
   headlineText?: string;
   bodyText?: string;
 }
@@ -185,7 +192,9 @@ export function parseJmaXmlReport(
     maxIntensity: text(observation.MaxInt),
     maxLongPeriod: longPeriods[0],
     longPeriodAreas: longPeriodAreas.slice(0, 8),
+    longPeriodAreaCount: longPeriodAreas.length,
     comments,
+    commentCount: comments.length,
     headlineText: text(headline.Text),
     bodyText: text(body.Text),
   };
@@ -208,7 +217,7 @@ export function isJmaXmlSupplementalReport(report: JmaXmlReport): boolean {
 }
 
 export function formatJmaXmlSupplementMessage(report: JmaXmlReport): string {
-  const lines = [`**【地震情報】公式XML補足**`];
+  const lines = [`**【地震情報】気象庁XML補足**`];
   if (report.infoType === '訂正') {
     lines[0] = '**【地震情報】訂正**';
   }
@@ -238,13 +247,21 @@ export function formatJmaXmlSupplementMessage(report: JmaXmlReport): string {
   if (report.longPeriodAreas.length > 0) {
     lines.push('', '**長周期地震動の観測地域**');
     for (const row of report.longPeriodAreas) lines.push(`- ${row}`);
+    const omittedAreas =
+      (report.longPeriodAreaCount ?? report.longPeriodAreas.length) -
+      report.longPeriodAreas.length;
+    if (omittedAreas > 0) lines.push(`- ほか${omittedAreas}地域`, EXCERPT_NOTE);
   }
 
   if (report.comments.length > 0) {
     lines.push('', ...report.comments.slice(0, 3));
+    const omittedComments =
+      (report.commentCount ?? report.comments.length) -
+      Math.min(report.comments.length, 3);
+    if (omittedComments > 0) lines.push(EXCERPT_NOTE);
   } else if (report.bodyText || report.headlineText) {
     lines.push('', report.bodyText || report.headlineText || '');
   }
 
-  return lines.join('\n');
+  return appendSourceFooter(lines.join('\n'), JMA_SOURCE_FOOTER);
 }

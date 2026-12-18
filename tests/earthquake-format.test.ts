@@ -100,8 +100,12 @@ describe('earthquake messages', () => {
         { grade: 'Watch', name: '小笠原諸島' },
       ],
     });
+    expect(text).toContain('気象庁から津波警報が発表されました');
     expect(text).toContain('津波警報 1地域');
     expect(text).toContain('伊豆諸島');
+    expect(text).toContain(
+      '出典：気象庁（P2P地震情報経由・加工して表示 / 非公式Bot）'
+    );
     expect(text).toContain('直ちに津波来襲');
   });
 
@@ -113,7 +117,10 @@ describe('earthquake messages', () => {
       cancelled: true,
       issue: { time: '2026-01-01T00:00:00+09:00', type: '解除' },
     });
-    expect(text).toContain('解除されました');
+    expect(text).toContain('津波警報・注意報等は解除されました');
+    expect(text).toContain(
+      '出典：気象庁（P2P地震情報経由・加工して表示 / 非公式Bot）'
+    );
   });
 
   it('formats a first earthquake report', () => {
@@ -124,6 +131,18 @@ describe('earthquake messages', () => {
     );
     expect(text).toContain('**マグニチュード** 5.2');
     expect(text).toContain('**震源の深さ** 約60km');
+    expect(text).toContain(
+      '──────────\n**2026/01/01 00:00:00 JST、気象庁 緊急地震速報（予報）を受信しました**'
+    );
+    expect(text).toContain(
+      '出典：気象庁（Wolfx API経由・加工して表示 / 非公式Bot）'
+    );
+  });
+
+  it('labels EEW warnings explicitly as JMA warnings', () => {
+    const text = generateEarthquakeMessage({ ...quake, isWarn: true }, true);
+    expect(text).toContain('気象庁 緊急地震速報（警報）を受信しました');
+    expect(text).toContain('警報対象地域では強い揺れに警戒してください');
   });
 
   it('shows update deltas against previous report', () => {
@@ -161,6 +180,25 @@ describe('earthquake messages', () => {
       true
     );
     expect(text).toContain('千葉県北西部: 震度4～5弱 (予想・未到達)');
+  });
+
+  it('notes when warning areas are excerpted', () => {
+    const warnArea = {
+      Chiiki: '千葉県北西部',
+      Shindo1: '5-',
+      Shindo2: '4',
+      Time: '2026-01-01T00:00:00+09:00',
+      Type: '予想',
+      Arrive: '未到達',
+    };
+    const text = generateEarthquakeMessage(
+      { ...quake, WarnArea: Array.from({ length: 6 }, () => warnArea) },
+      true
+    );
+    expect(text).toContain('他1地域...');
+    expect(text).toContain(
+      '（一部抜粋。全対象地域・全文は気象庁の公式情報を確認してください）'
+    );
   });
 
   it('uses high-contrast text for JMA intensity badges', () => {
@@ -214,6 +252,9 @@ describe('earthquake messages', () => {
 
     expect(text).toContain('**津波** 津波予報（種類不明）');
     expect(text).not.toContain('**津波** 津波警報');
+    expect(text).toContain(
+      '出典：気象庁（P2P地震情報経由・加工して表示 / 非公式Bot）'
+    );
   });
 
   it('formats Wolfx tsunami information with level badges and waves', () => {
@@ -258,6 +299,9 @@ describe('earthquake messages', () => {
       '奄美群島・トカラ列島: 予想高さ １ｍ / 津波到達中と推測'
     );
     expect(text).toContain('ただちに避難してください。');
+    expect(text).toContain(
+      '出典：気象庁（Wolfx API経由・加工して表示 / 非公式Bot）'
+    );
   });
 
   it('formats confirmed earthquake information', () => {
@@ -281,5 +325,8 @@ describe('earthquake messages', () => {
       '**最大震度** $[bg.color=ffe600 $[fg.color=000000 **震度5弱**]]'
     );
     expect(text).toContain('熊本県天草・芦北地方');
+    expect(text).toContain(
+      '出典：気象庁（Wolfx API経由・加工して表示 / 非公式Bot）'
+    );
   });
 });

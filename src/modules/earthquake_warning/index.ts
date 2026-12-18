@@ -4,6 +4,7 @@ import config from '@/config/index.js';
 import { bindThis } from '@/decorators.js';
 import Module from '@/module.js';
 import {
+  appendSourceFooter,
   convertP2PScale,
   generateEarthquakeMessage as formatEarthquakeMessage,
   generateEarthquakeInfoMessage,
@@ -13,6 +14,7 @@ import {
   generateWolfxTsunamiMessage,
   getEarthquakeMagnitude,
   parseJSTDateTime,
+  WOLFX_SOURCE_FOOTER,
 } from './format.js';
 import {
   formatJmaXmlSupplementMessage,
@@ -131,6 +133,9 @@ export default class extends Module<EarthquakeWarningData> {
   private failedJmaXmlIds: Map<string, number> = new Map();
   private pendingJmaXmlEntries: Map<string, PendingJmaXmlEntry> = new Map();
   private jmaXmlProcessing: Promise<void> = Promise.resolve();
+  private jmaXmlFeedEtag: string | null = null;
+  private jmaXmlFeedLastModified: string | null = null;
+  private jmaXmlFeedBody: string | null = null;
   private earthquakeInfoEvents: Map<string, EarthquakeInfoEvent> = new Map();
   private wolfxTsunamiEvents: Map<string, WolfxTsunamiEvent> = new Map();
   private wolfxTsunamiSkipLogSignatures: Map<string, string> = new Map();
@@ -260,6 +265,41 @@ export default class extends Module<EarthquakeWarningData> {
       reconnectDelay: config.earthquakeWarning?.websocketReconnectDelay ?? 5000,
       maxReconnectDelay: config.earthquakeWarning?.maxReconnectDelay ?? 300000,
     };
+  }
+
+  private get httpHeaders() {
+    return {
+      'User-Agent':
+        config.bot.userAgent?.http ||
+        'Misskey-Ai-Bot(https://github.com/lqvp/ai)',
+    };
+  }
+
+  private async fetchJmaXmlFeed(): Promise<string | null> {
+    const headers: Record<string, string> = { ...this.httpHeaders };
+    if (this.jmaXmlFeedEtag) headers['If-None-Match'] = this.jmaXmlFeedEtag;
+    if (this.jmaXmlFeedLastModified) {
+      headers['If-Modified-Since'] = this.jmaXmlFeedLastModified;
+    }
+
+    const response = await got(this.JMA_XML_FEED_URL, {
+      timeout: { request: 10_000 },
+      headers,
+      throwHttpErrors: false,
+    });
+    if (response.statusCode === 304) return this.jmaXmlFeedBody;
+    if (response.statusCode >= 400) {
+      throw new Error(`HTTP ${response.statusCode}`);
+    }
+
+    const etag = response.headers.etag;
+    const lastModified = response.headers['last-modified'];
+    if (typeof etag === 'string') this.jmaXmlFeedEtag = etag;
+    if (typeof lastModified === 'string') {
+      this.jmaXmlFeedLastModified = lastModified;
+    }
+    this.jmaXmlFeedBody = response.body;
+    return response.body;
   }
 
   @bindThis
@@ -589,7 +629,10 @@ export default class extends Module<EarthquakeWarningData> {
       existing?.initialPostId ||
       this.findTsunamiReplyTarget(data);
     const text = isCancellation
-      ? 'さきほどの津波情報は取り消されました。最新の公式情報を確認してください。'
+      ? appendSourceFooter(
+          'さきほどの津波情報は取り消されました。最新の公式情報を確認してください。',
+          WOLFX_SOURCE_FOOTER
+        )
       : generateWolfxTsunamiMessage(data);
 
     try {
@@ -616,6 +659,7 @@ export default class extends Module<EarthquakeWarningData> {
     try {
       const payload = await got(this.WOLFX_SPECIAL_EQ_SNAPSHOT_URL, {
         timeout: { request: 10_000 },
+        headers: this.httpHeaders,
       }).json<WolfxSpecialEqData>();
       for (const report of payload.reports ?? []) {
         if (!report.product) continue;
@@ -930,6 +974,7 @@ export default class extends Module<EarthquakeWarningData> {
     try {
       const xml = await got(this.JMA_XML_FEED_URL, {
         timeout: { request: 10_000 },
+        headers: this.httpHeaders,
       }).text();
       for (const entry of parseJmaXmlFeed(xml)) {
         this.processedJmaXmlIds.set(entry.id, Date.now());
@@ -948,11 +993,9 @@ export default class extends Module<EarthquakeWarningData> {
   }
 
   private async processJmaXmlFeed(): Promise<void> {
-    let xml: string | undefined;
+    let xml: string | null | undefined;
     try {
-      xml = await got(this.JMA_XML_FEED_URL, {
-        timeout: { request: 10_000 },
-      }).text();
+      xml = await this.fetchJmaXmlFeed();
     } catch (error) {
       this.log(`気象庁XML feed取得エラー: ${stringifyError(error)}`);
     }
@@ -1000,7 +1043,10 @@ export default class extends Module<EarthquakeWarningData> {
 
     let report: JmaXmlReport;
     try {
-      const xml = await got(entry.url, { timeout: { request: 10_000 } }).text();
+      const xml = await got(entry.url, {
+        timeout: { request: 10_000 },
+        headers: this.httpHeaders,
+      }).text();
       report = parseJmaXmlReport(xml, entry);
     } catch (error) {
       this.processedJmaXmlIds.delete(entry.id);
@@ -1146,11 +1192,7 @@ export default class extends Module<EarthquakeWarningData> {
     try {
       const payload = await got(this.WOLFX_EARTHQUAKE_INFO_SNAPSHOT_URL, {
         timeout: { request: 10_000 },
-        headers: {
-          'User-Agent':
-            config.bot.userAgent?.http ||
-            'Misskey-Ai-Bot(https://github.com/lqvp/ai)',
-        },
+        headers: this.httpHeaders,
       }).json<WolfxEarthquakeListData>();
 
       this.markEarthquakeInfoBaseline(payload);
@@ -1351,9 +1393,12 @@ export default class extends Module<EarthquakeWarningData> {
   private async processEarthquakeData(
     data: WolfxEarthquakeData
   ): Promise<void> {
-    // トレーニングデータは無視
-    if (data.isTraining) {
-      this.log('トレーニングデータを受信しました（処理をスキップ）');
+    // トレーニング・試験データは無視
+    if (
+      data.isTraining ||
+      (data.Issue?.Status && data.Issue.Status !== '通常')
+    ) {
+      this.log('トレーニングまたは試験データを受信しました（処理をスキップ）');
       return;
     }
 
@@ -1514,7 +1559,10 @@ export default class extends Module<EarthquakeWarningData> {
     data: WolfxEarthquakeData,
     existingEvent: EarthquakeEvent
   ): Promise<void> {
-    const message = `さっきの地震速報は取り消されました。実際の揺れはなかったようです。`;
+    const message = appendSourceFooter(
+      'さきほどの緊急地震速報は取り消されました。最新の公式情報を確認してください。',
+      WOLFX_SOURCE_FOOTER
+    );
 
     try {
       const post = await this.ai.post({
