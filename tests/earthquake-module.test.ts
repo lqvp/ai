@@ -210,6 +210,37 @@ describe('earthquake_warning module state machine', () => {
     expect(posts[2].replyId).toBe('note-2');
   });
 
+  it('cancels EEW without asserting that no shaking occurred', async () => {
+    const { harness, posts } = createHarness();
+
+    await harness.processEarthquakeData(earthquake({ Serial: 1 }));
+    await harness.processEarthquakeData(
+      earthquake({ Serial: 2, isCancel: true })
+    );
+
+    expect(posts).toHaveLength(2);
+    expect(posts[1].text).toContain(
+      'さきほどの緊急地震速報は取り消されました。最新の公式情報を確認してください。'
+    );
+    expect(posts[1].text).not.toContain('実際の揺れはなかった');
+    expect(posts[1].text).toContain(
+      '出典：気象庁（Wolfx API経由・加工して表示 / 非公式Bot）'
+    );
+  });
+
+  it('ignores non-normal JMA issue statuses even when isTraining is false', async () => {
+    const { harness, posts } = createHarness();
+
+    await harness.processEarthquakeData(
+      earthquake({
+        isTraining: false,
+        Issue: { Source: '気象庁', Status: '訓練' },
+      })
+    );
+
+    expect(posts).toHaveLength(0);
+  });
+
   it('does not post updates after the final report', async () => {
     const { harness, posts } = createHarness();
 

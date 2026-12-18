@@ -42,6 +42,11 @@ describe('JMA XML parser', () => {
     const text = formatJmaXmlSupplementMessage(report);
     expect(text).toContain('最大長周期地震動階級');
     expect(text).toContain('鹿児島県薩摩: 長周期地震動階級2');
+    expect(text).toContain('【地震情報】気象庁XML補足');
+    expect(text).not.toContain('公式XML補足');
+    expect(text).toContain(
+      '出典：気象庁防災情報XML（加工して表示 / 非公式Bot）'
+    );
     expect(text).not.toContain('情報源:');
   });
   it('does not treat training or test reports as real earthquake information', () => {

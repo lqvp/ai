@@ -15,15 +15,38 @@ import type {
   WolfxTsunamiWave,
 } from './types.js';
 
+export const JMA_SOURCE_FOOTER =
+  '出典：気象庁防災情報XML（加工して表示 / 非公式Bot）';
+export const WOLFX_SOURCE_FOOTER =
+  '出典：気象庁（Wolfx API経由・加工して表示 / 非公式Bot）';
+export const P2P_SOURCE_FOOTER =
+  '出典：気象庁（P2P地震情報経由・加工して表示 / 非公式Bot）';
+
+export const EXCERPT_NOTE =
+  '（一部抜粋。全対象地域・全文は気象庁の公式情報を確認してください）';
+
+export function appendSourceFooter(message: string, footer: string): string {
+  return `${message.trimEnd()}\n\n${footer}`;
+}
+
+function highestTsunamiGrade(areas: TsunamiArea[]): string {
+  const grades = areas.map((area) => convertTsunamiGrade(area.grade));
+  if (grades.includes('大津波警報')) return '大津波警報';
+  if (grades.includes('津波警報')) return '津波警報';
+  if (grades.includes('津波注意報')) return '津波注意報';
+  return '津波予報';
+}
+
 export function generateTsunamiMessage(data: P2PQuakeTsunamiData): string {
   const issueTime = formatP2PDateTime(data.issue.time || data.time);
   const issueSource = data.issue.source || '気象庁';
 
   if (data.cancelled) {
-    return (
+    return appendSourceFooter(
       `🌊 津波情報\n\n` +
-      `${issueTime}、${issueSource}の津波予報は解除されました。\n` +
-      `念のため沿岸部では安全確認を続けてください。`
+        `${issueTime}、${issueSource}の津波警報・注意報等は解除されました。\n` +
+        `念のため沿岸部では安全確認を続けてください。`,
+      P2P_SOURCE_FOOTER
     );
   }
 
@@ -40,7 +63,7 @@ export function generateTsunamiMessage(data: P2PQuakeTsunamiData): string {
     .join(' / ');
 
   let message = '🌊 津波情報を受信しました\n\n';
-  message += `${issueTime}、${issueSource}から津波予報が発表されました。\n`;
+  message += `${issueTime}、${issueSource}から${highestTsunamiGrade(areas)}が発表されました。\n`;
 
   if (gradeSummary) {
     message += `区分: ${gradeSummary}\n`;
@@ -48,7 +71,7 @@ export function generateTsunamiMessage(data: P2PQuakeTsunamiData): string {
 
   if (areas.length === 0) {
     message += '\n対象地域の詳細は確認できませんでした。';
-    return message;
+    return appendSourceFooter(message, P2P_SOURCE_FOOTER);
   }
 
   message += '\n対象地域:\n';
@@ -60,10 +83,11 @@ export function generateTsunamiMessage(data: P2PQuakeTsunamiData): string {
 
   if (areas.length > displayAreas.length) {
     message += `・他${areas.length - displayAreas.length}地域\n`;
+    message += `${EXCERPT_NOTE}\n`;
   }
 
   message += '\n海岸や河口付近から離れ、自治体の避難情報に従ってください。';
-  return message;
+  return appendSourceFooter(message, P2P_SOURCE_FOOTER);
 }
 
 export function formatTsunamiArea(area: TsunamiArea): string {
@@ -276,11 +300,12 @@ export function generateEarthquakeMessage(
       message += randomChoice(['！！　大地震です！！']);
     }
 
-    message += '\n\n';
+    message += '\n\n---\n';
   }
 
   const announcedTime = formatJSTDateTime(parseJSTDateTime(data.AnnouncedTime));
-  message += `**${announcedTime}、地震速報を受信しました！**\n\n`;
+  const eewKind = data.isWarn ? '緊急地震速報（警報）' : '緊急地震速報（予報）';
+  message += `**${announcedTime}、気象庁${eewKind}を受信しました**\n\n`;
   message += `**震源地** ${data.Hypocenter}付近\n`;
   message += `**最大予測震度** ${formatIntensityBadge(data.MaxIntensity)}\n`;
   message += `**マグニチュード** ${formatEarthquakeMagnitude(data)}\n`;
@@ -288,7 +313,7 @@ export function generateEarthquakeMessage(
 
   // 警報の場合は特別な表示
   if (data.isWarn) {
-    message += `\n⚠️ これは警報です！強い揺れに注意してください ⚠️\n`;
+    message += `\n⚠️ 警報対象地域では強い揺れに警戒してください ⚠️\n`;
   }
 
   // 震源精度情報がある場合
@@ -387,10 +412,11 @@ export function generateEarthquakeMessage(
     }
     if (data.WarnArea.length > 5) {
       message += `他${data.WarnArea.length - 5}地域...\n`;
+      message += `${EXCERPT_NOTE}\n`;
     }
   }
 
-  return message;
+  return appendSourceFooter(message, WOLFX_SOURCE_FOOTER);
 }
 
 export function generateEarthquakeInfoMessage(
@@ -413,7 +439,7 @@ export function generateEarthquakeInfoMessage(
     lines.push('', entry.info);
   }
 
-  return lines.join('\n');
+  return appendSourceFooter(lines.join('\n'), WOLFX_SOURCE_FOOTER);
 }
 
 function tsunamiKindLabel(value?: string): string {
@@ -469,7 +495,7 @@ export function generateP2PQuakeEarthquakeInfoMessage(
       );
     }
     if (points.length > 8) {
-      lines.push(`- ほか${points.length - 8}地点`);
+      lines.push(`- ほか${points.length - 8}地点`, EXCERPT_NOTE);
     }
   }
 
@@ -482,7 +508,7 @@ export function generateP2PQuakeEarthquakeInfoMessage(
     lines.push('', `訂正情報: ${data.issue.correct}`);
   }
 
-  return lines.join('\n');
+  return appendSourceFooter(lines.join('\n'), P2P_SOURCE_FOOTER);
 }
 
 const TSUNAMI_LEVEL_META: Record<
@@ -566,17 +592,23 @@ function formatTsunamiWave(area: WolfxTsunamiArea): string {
 
 function compactOfficialComment(text: string | undefined, maxLength = 420) {
   if (!text) return '';
-  const compact = text
+  const sourceLines = text
     .split('\n')
     .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 8)
-    .join('\n');
-  if (compact.length <= maxLength) return compact;
-  return `${compact.slice(0, maxLength)}…`;
+    .filter(Boolean);
+  let compact = sourceLines.slice(0, 8).join('\n');
+  const truncated = sourceLines.length > 8 || compact.length > maxLength;
+  if (compact.length > maxLength) {
+    compact = `${compact.slice(0, maxLength)}…`;
+  }
+  if (!truncated) return compact;
+  return `${compact}\n${EXCERPT_NOTE}`;
 }
 
-function observationRows(data: WolfxTsunamiData): string[] {
+function observationRows(data: WolfxTsunamiData): {
+  rows: string[];
+  total: number;
+} {
   const rows: string[] = [];
   for (const observation of data.observations ?? []) {
     for (const area of observation.areas ?? []) {
@@ -590,11 +622,10 @@ function observationRows(data: WolfxTsunamiData): string[] {
         } else if (station.name && station.firstWave?.condition) {
           rows.push(`${station.name}: ${station.firstWave.condition}`);
         }
-        if (rows.length >= 5) return rows;
       }
     }
   }
-  return rows;
+  return { rows: rows.slice(0, 5), total: rows.length };
 }
 
 export function generateWolfxTsunamiMessage(data: WolfxTsunamiData): string {
@@ -647,14 +678,20 @@ export function generateWolfxTsunamiMessage(data: WolfxTsunamiData): string {
       .filter(([level]) => level !== 'cleared')
       .reduce((count, [, areas]) => count + areas.length, 0);
     if (total > detailAreas.length) {
-      lines.push(`- ほか${total - detailAreas.length}地域`);
+      lines.push(`- ほか${total - detailAreas.length}地域`, EXCERPT_NOTE);
     }
   }
 
   const observations = observationRows(data);
-  if (observations.length > 0) {
+  if (observations.rows.length > 0) {
     lines.push('', '**観測**');
-    for (const row of observations) lines.push(`- ${row}`);
+    for (const row of observations.rows) lines.push(`- ${row}`);
+    if (observations.total > observations.rows.length) {
+      lines.push(
+        `- ほか${observations.total - observations.rows.length}観測点`,
+        EXCERPT_NOTE
+      );
+    }
   }
 
   const comment = compactOfficialComment(
@@ -664,7 +701,7 @@ export function generateWolfxTsunamiMessage(data: WolfxTsunamiData): string {
     lines.push('', comment);
   }
 
-  return lines.join('\n');
+  return appendSourceFooter(lines.join('\n'), WOLFX_SOURCE_FOOTER);
 }
 
 const SPECIAL_EQ_PRODUCT_LABELS: Record<string, string> = {
@@ -704,5 +741,5 @@ export function generateWolfxSpecialEqMessage(
     900
   );
   if (body) lines.push('', body);
-  return lines.join('\n');
+  return appendSourceFooter(lines.join('\n'), WOLFX_SOURCE_FOOTER);
 }
